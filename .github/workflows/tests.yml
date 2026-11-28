@@ -368,6 +368,11 @@ jobs:
       # sends a customer the same bill twice, and a mark read too early waives their fee.
       - name: Invoice given by hand
         run: npm run test:invoice-by-hand
+      # The invoice as a PDF file the office can attach to an email going anywhere (EM-44).
+      # Named because its failures are quiet: a PDF a reader refuses to open, or a PDF that
+      # names a figure the emailed invoice does not — both read as "the download worked".
+      - name: The invoice as a PDF
+        run: npm run test:invoice-pdf
       - name: Addie's rulings (the questions map)
         run: npm run test:questions
 

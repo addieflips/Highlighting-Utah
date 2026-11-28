@@ -396,7 +396,9 @@ module.exports = [
       { file: 'server', fn: 'houseBillingRow', where: 'Invoices › Nightly Automation', when: 'the nightly run bills' },
       /* ⭐ DECLARED 2026-10-15 (batch 9): the last named readers on this field. */
       { file: 'admin', el: 'fixMissingInvoicesBtn', where: 'Invoices › Invoice List', when: 'Fix Missing Invoices makes a bill for everybody priced' },
-      { file: 'admin', fn: 'invTestSend', where: 'Invoices › Invoice List', when: 'the office sends themselves or the customer one invoice' },
+      /* ⭐ MOVED 2026-11-28 ([[EM-44]]): the figures the test copy sends — and the PDF download
+         saves — are assembled once, in invoiceEmailValues, so that is the reader now. */
+      { file: 'admin', fn: 'invoiceEmailValues', where: 'Invoices › Invoice List', when: 'the office sends themselves or the customer one invoice, or downloads it as a PDF' },
       { file: 'admin', fn: 'quoteLinkToCustomerUpdates', where: 'Quote Requests', when: 'a quote is linked to an existing customer' },
       { file: 'server', fn: 'createNextYearCustomerFromQuote', where: 'Quote Requests', when: 'a next-year quote becomes a customer' },
     ]
@@ -1082,7 +1084,7 @@ module.exports = [
        test invoice, which is a diagnostic rather than a connection; and `resolveLinkTokens`
        fills {{feet_line}} in an email body, which is the message templater's business. */
     ignore: ['^(buildTestPerson|qBuildTestBtn handler|rbCollectMissingCustomers|rbCustomerToSheetRow)$',
-             '^(messageFeetEstimate|resolveLinkTokens|invTestSend)$'],
+             '^(messageFeetEstimate|resolveLinkTokens|invTestSend|invoiceEmailValues)$'],
     areas: ['Quote Requests', 'Customers', 'Warehouse'], record: 'cust',
     title: 'How many feet of roofline',
     plain: 'The measurement the whole job is sized from.',

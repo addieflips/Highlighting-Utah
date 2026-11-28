@@ -4414,7 +4414,8 @@
           </div>
           <button type="button" class="btn btn-gold" id="invTestSendBtn">Send me this invoice</button>
           <button type="button" class="btn btn-outline" id="invRealSendBtn" style="margin-left:8px;">Send it to the customer</button>
-          <p style="font-size:12.5px; color:var(--slate); margin:10px 0 0;">Both buttons send exactly the email the customer would get, to the address in the box. <strong>Send me this invoice</strong> changes nothing on their record. <strong>Send it to the customer</strong> also marks their bill as given by hand, so the 7 PM run does not email it again.</p>
+          <button type="button" class="btn btn-outline" id="invDownloadBtn" style="margin-left:8px;" title="Save this customer's invoice as a PDF file, to attach to an email going anywhere">Download PDF</button>
+          <p style="font-size:12.5px; color:var(--slate); margin:10px 0 0;">Both send buttons send exactly the email the customer would get, to the address in the box. <strong>Send me this invoice</strong> changes nothing on their record. <strong>Send it to the customer</strong> also marks their bill as given by hand, so the 7 PM run does not email it again. <strong>Download PDF</strong> saves the same invoice as a file you can attach to an email to a new address &mdash; it sends nothing and marks nothing.</p>
           <div id="invTestStatus" style="font-size:13px; margin-top:10px;"></div>
         </div>
         <div id="invPreviewDoc" style="margin-top:20px;"><div class="empty-note">Check one or more customers above to see their invoices.</div></div>
@@ -7055,6 +7056,10 @@ import { fetchPano as rmFetchPano, cameraHeight as rmDepthCameraHeight } from '.
    each other. So if there not all in Lehi that is okay just as long as the houses are
    next to each other." See seasonAreasFor. */
 import { planBlocks as gridPlanBlocks } from './js/grid.js';
+/* ⭐ THE INVOICE AS A PDF FILE ([[EM-44]], 2026-11-28) — drawn from the same figures the
+   invoice email carries (invoiceEmailValues), so the office can attach a bill to an email
+   going to any address. No library: js/invoice-pdf.js writes the file itself. */
+import { invoicePdfBytes, invoicePdfFilename } from './js/invoice-pdf.js';
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
   getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut
@@ -24222,6 +24227,123 @@ function invoiceEmailPlace(body, block){
   return out;
 }
 /* invoice-email-block:end */
+/* ⭐ THE FIGURES ON THE INVOICE, ASSEMBLED ONCE ([[EM-44]], 2026-11-28). This is the object
+   `invoiceEmailBlock` draws the emailed invoice from — and now the object `invoicePdfBytes`
+   (js/invoice-pdf.js) draws the downloadable PDF from. It used to be built inline in
+   invTestSend; a second assembly for the PDF would be two opinions about one bill, and the
+   one nobody looks at is the one that goes out as a file.
+   ⚠ OUTSIDE THE PAIRED BLOCK ABOVE ON PURPOSE. invoice-email.test.js requires the text
+   between the markers to be identical in admin.html and functions/index.js, and the 7 PM
+   run assembles its own figures from the invoice it has just written — this reads the
+   office's caches (jobAddresses, perFootRate, siteContentCache), which the server has no
+   copy of. What is shared is the DRAWING, and that stays inside the markers.
+   `d` is the payer's record (or a stand-in built off the invoice when no customer is left
+   behind it), `inv` the invoice document, `key` its id. */
+function invoiceEmailValues(d, inv, key){
+  d = d || {}; inv = inv || {};
+  const total = (Number(inv.install)||0) + (Number(inv.removal)||0) + (Number(inv.changeFees)||0);
+  const credits = Number(inv.credits)||0;
+  const deposit = Number(inv.deposit)||0;
+  const amountDue = Math.max(0, total - credits - deposit);
+  const status = computeInvoiceStatus(inv.install, inv.removal, inv.deposit, inv.credits, inv.changeFees);
+  const issuedOn = invoiceIssuedAt(inv) || new Date();
+  /* The houses are the ones the bill was summed from. */
+  let billHouses = (Array.isArray(inv.billedHouseIds) ? inv.billedHouseIds : [])
+    .map(function(hid){ return jobAddresses.find(function(a){ return a.id === hid; }); })
+    .filter(Boolean).map(function(a){ return a.data; });
+  if(billHouses.length < 2) billHouses = [d];
+  const paidAt = toJsDate(inv.lastPaymentAt);
+  return {
+    rows: invoiceEmailRows({
+      rate: perFootRate,
+      houses: billHouses.map(function(h){
+        return { address: h.address || h.street || '', feet: h.measuredFeet, price: h.housePrice };
+      }),
+      removal: inv.removal,
+      newMemberFee: inv.newMemberFeeApplied ? NEW_MEMBER_FEE : 0,
+      feeNotes: inv.changeFeeNotes,
+      creditNotes: inv.creditNotes
+    }),
+    total: Math.max(0, total - credits), paid: deposit, amountDue: amountDue, status: status,
+    issued: niceDate(issuedOn), due: niceDate(invoiceDueDate(issuedOn)),
+    season: issuedOn.getFullYear(),
+    invoiceNo: invoiceEmailNumber(key, issuedOn.getFullYear()),
+    properties: billHouses.length,
+    billTo: { name: d.name, address: d.address, phone: d.phone },
+    biz: { phone: siteContentCache.phoneDisplay || '(801) 901-0011', email: siteContentCache.email || 'service@highlightingutah.com', site: PORTAL_ADDRESS },
+    venmo: VENMO_HANDLE,
+    paidOn: paidAt ? niceDate(paidAt) : '',
+    /* Read by neither renderer; invTestSend fills the template's own {{due_date}} from it. */
+    issuedOn: issuedOn
+  };
+}
+/* ⭐ THE INVOICE AS A FILE ([[EM-44]], 2026-11-28). Addie: "we need to make invoices
+   downloadable on the admin invoice page and costumers so we can send it to a new email if
+   necessary." The invoice email only ever goes to the address on the record; this gives
+   the office the same invoice as a PDF to attach to an email going anywhere.
+   Four doors, one function: Download PDF on every Invoice List row, on the Send yourself one
+   customer's invoice card, above each previewed invoice (Automation Emails › Invoices), and
+   beside Open invoice on Edit Customer. Each hands a bill's key here.
+   ⚠ IT IS THE PAYER'S BILL, WHICHEVER HOUSE IT WAS PRESSED FROM. A house billed to somebody
+   else has no invoice of its own worth a file — its own document is zeroed — so the key is
+   the bill's (billToPhone first, then the customer's own key), and the Bill to is the payer,
+   found by the rule the money list names its rows by (payerHouseOf).
+   ⚠ AN ARCHIVED BILL STILL DOWNLOADS. No customer is left behind it, so Bill to comes off the
+   invoice document itself and its one row is priced from the install total.
+   ⚠ NOTHING IS WRITTEN. A download is a read; the activity log line is the only trace. */
+function invoicePdfKeyFor(d){
+  d = d || {};
+  return String(d.billToPhone || '').replace(/\D/g, '') || custInvoiceKey(d);
+}
+function invoicePdfTarget(key){
+  key = String(key || '').trim();
+  const invEntry = key ? invoiceById.get(key) : null;
+  if(!invEntry) return null;
+  const inv = invEntry.data || {};
+  const payer = payerHouseOf(key, billedHousesFor(key));
+  const d = payer ? payer.data : {
+    name: inv.name || '', phone: inv.phone || key, email: inv.email || '', address: '',
+    housePrice: Math.max(0, (Number(inv.install) || 0) - (inv.newMemberFeeApplied ? NEW_MEMBER_FEE : 0))
+  };
+  return { key: key, inv: inv, d: d };
+}
+function downloadFileBytes(bytes, filename, type){
+  const blob = new Blob([bytes], {type: type || 'application/octet-stream'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  /* Revoked once the browser has had time to start the save — revoked at once, some
+     browsers hand over an empty file. */
+  setTimeout(function(){ URL.revokeObjectURL(url); }, 60000);
+}
+function downloadInvoicePdf(key){
+  const t = invoicePdfTarget(key);
+  if(!t){
+    toast('No invoice on file for them yet — they get one the night their house is marked Done.');
+    return false;
+  }
+  const v = invoiceEmailValues(t.d, t.inv, t.key);
+  if(!v.rows.length){
+    toast('That invoice has nothing on it yet, so there is nothing to download.');
+    return false;
+  }
+  let bytes;
+  try{
+    bytes = invoicePdfBytes(v);
+  } catch(err){
+    console.error('[HU] invoice PDF failed', err);
+    toast('Could not build the PDF — ' + (err && err.message ? err.message : 'try again') + '.');
+    return false;
+  }
+  downloadFileBytes(bytes, invoicePdfFilename(v), 'application/pdf');
+  logActivity('Downloaded an invoice as a PDF', 'invoices', t.key);
+  return true;
+}
 async function invTestSend(toCustomer){
   /* ⭐ THE SAME EMAIL, TWO BUTTONS (EM-28, 2026-10-12). Addie: "If I send it to someone
      manually it also shouldn't show test copy at the top." toCustomer === true is the
@@ -24309,35 +24431,13 @@ async function invTestSend(toCustomer){
     const feeLines = (Array.isArray(inv.changeFeeNotes) ? inv.changeFeeNotes : [])
       .map(function(f){ return (f.reason||'Light change fee') + ' = ' + fmtMoney(Number(f.amount)||0); }).join('<br>');
     let body = tpl.data.body || '';
-    const issuedOn = invoiceIssuedAt(inv) || new Date();
     /* The invoice itself, under the wording (EM-27) — the same block the 7 PM run
        places, from the same figures. ⚠ BEFORE any code is filled in: the placing
-       rule reads the codes. The houses are the ones the bill was summed from. */
-    let billHouses = (Array.isArray(inv.billedHouseIds) ? inv.billedHouseIds : [])
-      .map(function(hid){ return jobAddresses.find(function(a){ return a.id === hid; }); })
-      .filter(Boolean).map(function(a){ return a.data; });
-    if(billHouses.length < 2) billHouses = [d];
-    body = invoiceEmailPlace(body, invoiceEmailBlock({
-      rows: invoiceEmailRows({
-        rate: perFootRate,
-        houses: billHouses.map(function(h){
-          return { address: h.address || h.street || '', feet: h.measuredFeet, price: h.housePrice };
-        }),
-        removal: inv.removal,
-        newMemberFee: inv.newMemberFeeApplied ? NEW_MEMBER_FEE : 0,
-        feeNotes: inv.changeFeeNotes,
-        creditNotes: inv.creditNotes
-      }),
-      total: Math.max(0, total - credits), paid: deposit, amountDue: amountDue, status: status,
-      issued: niceDate(issuedOn), due: niceDate(invoiceDueDate(issuedOn)),
-      season: issuedOn.getFullYear(),
-      invoiceNo: invoiceEmailNumber(key, issuedOn.getFullYear()),
-      properties: billHouses.length,
-      billTo: { name: d.name, address: d.address, phone: d.phone },
-      biz: { phone: siteContentCache.phoneDisplay || '(801) 901-0011', email: siteContentCache.email || 'service@highlightingutah.com', site: PORTAL_ADDRESS },
-      venmo: VENMO_HANDLE,
-      paidOn: toJsDate(inv.lastPaymentAt) ? niceDate(toJsDate(inv.lastPaymentAt)) : ''
-    }));
+       rule reads the codes. The figures are assembled by invoiceEmailValues, the one
+       assembly the PDF download reads too ([[EM-44]]). */
+    const v = invoiceEmailValues(d, inv, key);
+    const issuedOn = v.issuedOn;
+    body = invoiceEmailPlace(body, invoiceEmailBlock(v));
     body = body.split('{{feet_line}}').join(feetLine);
     body = body.split('{{new_member_fee_line}}').join(inv.newMemberFeeApplied ? ('Installation fee = ' + fmtMoney(NEW_MEMBER_FEE)) : '');
     body = body.split('{{credit_lines}}').join(creditLines);
@@ -24376,6 +24476,23 @@ async function invTestSend(toCustomer){
 }
 if(document.getElementById('invTestSendBtn')) document.getElementById('invTestSendBtn').addEventListener('click', function(){ invTestSend(false); });
 if(document.getElementById('invRealSendBtn')) document.getElementById('invRealSendBtn').addEventListener('click', function(){ invTestSend(true); });
+/* Download PDF on the same card ([[EM-44]]): the chosen customer's bill as a file, through
+   the bill's key, so a sibling billed elsewhere downloads the payer's invoice. */
+if(document.getElementById('invDownloadBtn')) document.getElementById('invDownloadBtn').addEventListener('click', function(){
+  const custId = document.getElementById('invTestWho').value;
+  const statusEl = document.getElementById('invTestStatus');
+  const member = custId ? etGetMembers().find(function(m){ return m.id === custId; }) : null;
+  if(!member){
+    if(statusEl) statusEl.innerHTML = '<span style="color:#9A2A1F; font-weight:600;">Choose a customer first.</span>';
+    return;
+  }
+  if(downloadInvoicePdf(invoicePdfKeyFor(member.data)) && statusEl){
+    statusEl.innerHTML = '<span style="color:#2E6B3E; font-weight:600;">' +
+      esc((member.data.name ? member.data.name + '’s invoice' : 'The invoice') +
+        ' is downloading as a PDF — attach it to an email to whichever address you like. Nothing was sent and nothing on their record changed.') +
+      '</span>';
+  }
+});
 /* Every box a person types an email address into, watched from load. */
 emailTypoWatchAll();
 function invRenderRecipientList(){
@@ -24407,9 +24524,21 @@ function invUpdatePreview(){
   if(!checkedIds.length){ box.innerHTML = '<div class="empty-note">Check one or more customers above to see their invoices.</div>'; return; }
   box.innerHTML = checkedIds.map(function(id){
     const member = jobAddresses.find(m => m.id === id);
-    return member ? buildInvoiceDocHtml(member) : '';
+    if(!member) return '';
+    /* Download PDF above each invoice ([[EM-44]]) — through the bill's key, so a house
+       billed elsewhere downloads the payer's invoice, which is the one that exists. */
+    return '<div style="max-width:640px; display:flex; justify-content:flex-end; margin:0 0 6px;">' +
+      '<button type="button" class="btn btn-outline btn-sm" data-invpdf="' + esc(invoicePdfKeyFor(member.data)) +
+      '" style="padding:3px 10px; font-size:11.5px;">Download PDF</button></div>' +
+      buildInvoiceDocHtml(member);
   }).join('');
 }
+/* ⚠ DELEGATED: the preview is rebuilt by innerHTML on every tick, and a listener bound to
+   the button goes with the row it was on (the recycle "bin says" box, 2026-08-21). */
+document.getElementById('invPreviewDoc')?.addEventListener('click', function(e){
+  const btn = e.target && e.target.closest ? e.target.closest('[data-invpdf]') : null;
+  if(btn) downloadInvoicePdf(btn.dataset.invpdf);
+});
 document.getElementById('invRecipientSearch')?.addEventListener('input', function(){
   invRecipientSearchTerm = this.value.trim();
   invRenderRecipientList();
@@ -31478,6 +31607,7 @@ function renderInvoicesList(){
         '<select class="paystatus-select" data-setpaystatus="'+item.id+'" data-total="'+((item.data.install||0)+(item.data.removal||0)+(item.data.changeFees||0)-(item.data.credits||0))+'" style="border-radius:8px; border:1px solid var(--line); padding:6px 10px; font-size:12px; font-weight:600; background:var(--snow); color:var(--ink);">'+
           ['Unpaid','Partial Payment','Paid in Full'].map(function(opt){ return '<option value="'+opt+'"'+(liveStatus===opt?' selected':'')+'>'+opt+'</option>'; }).join('')+
         '</select>'+
+        '<button class="icon-btn" data-invpdf="'+esc(item.id)+'" title="Download this invoice as a PDF, to attach to an email" style="width:auto; padding:0 10px; font-size:11.5px; font-weight:700;">Download PDF</button>'+
         '<button class="icon-btn" data-edit="invoices" data-id="'+item.id+'">'+editIcon()+'</button>'+
       '</div>'+
     '</div>';
@@ -31502,6 +31632,10 @@ function renderInvoicesList(){
   });
   list.querySelectorAll('[data-invbyhand]').forEach(function(cb){
     cb.addEventListener('change', function(){ setInvoiceSentByHand(cb.dataset.invbyhand, cb.checked, cb); });
+  });
+  /* Download PDF on every row ([[EM-44]]). */
+  list.querySelectorAll('[data-invpdf]').forEach(function(btn){
+    btn.addEventListener('click', function(){ downloadInvoicePdf(btn.dataset.invpdf); });
   });
   list.querySelectorAll('[data-approveprice]').forEach(function(btn){
     btn.addEventListener('click', function(){
@@ -61899,6 +62033,13 @@ function editCustRenderHouseTabs(){
   if(key){
     bits.push('<button type="button" class="btn btn-outline btn-sm" data-ectinvoice="' + esc(key) +
       '" style="padding:2px 10px; font-size:11.5px;">Open invoice</button>');
+    /* ⭐ AND THE SAME BILL AS A FILE ([[EM-44]]). Only when there is an invoice to draw, and
+       it leaves the form open: a download is a read, so there is no second editor to worry
+       about, unlike Open invoice above. */
+    if(inv){
+      bits.push('<button type="button" class="btn btn-outline btn-sm" data-ectinvpdf="' + esc(key) +
+        '" style="padding:2px 10px; font-size:11.5px;" title="Save this bill as a PDF, to attach to an email">Download PDF</button>');
+    }
   }
   line.style.display = 'flex';
   line.style.flexWrap = 'wrap';
@@ -62228,6 +62369,9 @@ function editCustSwitchHouse(id){
 function editCustTabsClick(e){
   const tab = e.target.closest && e.target.closest('[data-ecthouse]');
   if(tab){ editCustSwitchHouse(tab.dataset.ecthouse); return; }
+  /* Download PDF ([[EM-44]]) — the form stays open; nothing here is an editor. */
+  const pdfBtn = e.target.closest && e.target.closest('[data-ectinvpdf]');
+  if(pdfBtn){ downloadInvoicePdf(pdfBtn.dataset.ectinvpdf); return; }
   const openInv = e.target.closest && e.target.closest('[data-ectinvoice]');
   if(openInv){
     /* Leaving the form open behind the Invoices panel would put two editors on

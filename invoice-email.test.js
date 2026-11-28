@@ -176,9 +176,19 @@ function orderedCalls(body, place, block, rows, feet) {
   return p !== -1 && f !== -1 && p < f && body.indexOf(block + '(') !== -1 && body.indexOf(rows + '(') !== -1;
 }
 const testSend = stripComments(between(adminSrc, 'async function invTestSend(toCustomer){', "getElementById('invTestSendBtn')"));
+/* ⚠ REPOINTED 2026-11-28, NOT WEAKENED ([[EM-44]]). The figures moved out of invTestSend into
+   invoiceEmailValues — the one assembly the PDF download reads too — so the rows and the
+   houses are asserted THERE, and the test copy is required to go through it rather than
+   build a second set of figures beside it. */
+const values = stripComments(between(adminSrc, 'function invoiceEmailValues(d, inv, key){', 'function invoicePdfKeyFor('));
 check('the test copy places the invoice, before any code is filled in',
-  orderedCalls(testSend, 'invoiceEmailPlace', 'invoiceEmailBlock', 'invoiceEmailRows', "body.split('{{feet_line}}')"));
-check('the test copy reads the houses the bill was summed from', testSend.indexOf('billedHouseIds') !== -1);
+  orderedCalls(testSend, 'invoiceEmailPlace', 'invoiceEmailBlock', 'invoiceEmailValues', "body.split('{{feet_line}}')"));
+check('the figures are assembled once, in invoiceEmailValues, from the shared rows builder',
+  values.length > 200 && values.indexOf('invoiceEmailRows(') !== -1 && values.indexOf('invoiceEmailNumber(') !== -1);
+check('the test copy reads the houses the bill was summed from', values.indexOf('billedHouseIds') !== -1);
+check('the test copy builds no figures of its own beside the shared assembly',
+  testSend.indexOf('invoiceEmailRows(') === -1 && testSend.indexOf('billedHouseIds') === -1,
+  'a second assembly in invTestSend is a second opinion about the bill the PDF does not share');
 const nightly = stripComments(between(fnsSrc, 'const feetLine = active.length === 1', "template_params: { to_email: email"));
 check('the 7 PM run places the invoice, before any code is filled in',
   orderedCalls(nightly, 'invoiceEmailPlaceServer', 'invoiceEmailBlockServer', 'invoiceEmailRowsServer', "body.split('{{feet_line}}')"));
