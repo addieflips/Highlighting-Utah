@@ -77942,29 +77942,63 @@ function takeOffPrintedDay(day, h){
    list can be anywhere on schedule". Brooks Bostick #319 sat on the Color Change list AND on the printed Oct 5 sheet,
    and Kate Johnson / Ogden Mills were timer-only Build rows on Oct 5 / Oct 6 — every one of them on a locked day, which
    only an unbuilt bundle could leave. The name is kept (the harness, the suites and the Inbox note all reach it by it),
-   the question is `isInWarehouse`. Still REMOVAL ONLY, still today-or-later, still never a day already worked. */
+   the question is `isInWarehouse`. Still REMOVAL ONLY, still today-or-later, still never a day already worked.
+   ⭐⭐ [[SCH-172]] WIDENED AGAIN 2026-11-30: ANYBODY THE BADGE SAYS IS OFF THE SCHEDULE. The owner, on Jerry Pulsipher #697 —
+   Back in 2027 on his row, and still on the printed Wed 2 Dec sheet: "This person should no longer be on the schedule."
+   Until now a customer who said No or Back Next Year on one of the next two days was REPORTED ("ring them", [[SCH-78]]) and
+   left on the sheet, so the row read "Hang Wed, Dec 2" and "Not scheduled — back next year" one above the other, and the crew
+   would have driven to a house nobody wanted lit. The question is `isOffTheSchedule` now — the same answer the five-minute
+   sync and customersMissingFromSeason ask ([[SCH-105]]'s rule: one list of who is off, read everywhere) — so a No, a Back
+   Next Year, an office switch to pending, a Warehouse list or an open sides re-quote all leave a printed day the same way.
+   ⚠ STILL REMOVAL ONLY, STILL TODAY OR LATER, STILL NEVER A DAY ALREADY WORKED, and the office is still told by name, with
+   the reason, in the Inbox. ⚠ NOTHING HERE PUTS ANYBODY ON: a customer who changes their answer back to Yes is placed by the
+   next sync onto an OPEN day, never a printed one ([[SCH-106]]). The old name stays for the same reason as before. */
 function unbuiltNewHangOnPrintedDay(h){
   if(!h || h.isFix || h.isTakedown || h.done) return false;
   const c = (typeof planCustomerFor === 'function') ? planCustomerFor(h) : null;
   if(!(c && c.data)) return false;
+  if(typeof isOffTheSchedule === 'function') return !!isOffTheSchedule(c.data);
+  if(typeof isOutForSeason === 'function' && isOutForSeason(c.data)) return true;
   if(typeof isInWarehouse === 'function') return isInWarehouse(c.data);
   return !!(typeof isWaitingOnBuild === 'function' && isWaitingOnBuild(c.data));
+}
+/* [[SCH-172]] WHY they came off, in the words the row already uses — a line in the Inbox reading "taken off" with no reason
+   sends the office hunting through the record. Words only: the decision was made by unbuiltNewHangOnPrintedDay above, and
+   this never disagrees with it because it is only ever asked about a house that function has already said must leave. */
+function printedDayLeaveReason(h){
+  const c = (typeof planCustomerFor === 'function') ? planCustomerFor(h) : null;
+  const d = (c && c.data) || null;
+  if(!d) return 'no customer record';
+  if(typeof isOutForSeason === 'function' && isOutForSeason(d)){
+    const hold = (typeof seasonHold === 'function') ? seasonHold(d) : null;
+    if(hold && hold.why) return hold.why;
+    const said = String(d.rsvpStatus || '').toLowerCase();
+    if(said === 'no') return 'they said no';
+    if(d.maybeNextYear || said === 'backnextyear') return 'back next year';
+    return 'not confirmed for the season';
+  }
+  if(typeof isInWarehouse === 'function' && isInWarehouse(d)) return 'still on a Warehouse list (a build, a timer job or a colour change)';
+  if(typeof isWaitingOnSidesRequote === 'function' && isWaitingOnSidesRequote(d)) return 'waiting on a sides re-quote';
+  return 'no longer to be scheduled';
 }
 function noticeUnbuiltOffPrinted(list){
   if(!list || !list.length) return;
   if(typeof addDoc !== 'function' || typeof collection !== 'function' || typeof db === 'undefined') return;
-  const lines = list.map(function(x){ return x.name + ' — ' + x.date; });
+  const lines = list.map(function(x){ return x.name + ' — ' + x.date + (x.why ? ' — ' + x.why : ''); });
   addDoc(collection(db, 'messages'), {
     topic: 'A Route Sheet Is Out Of Date', folder: 'System',
-    name: list.length === 1 ? list[0].name : (list.length + ' still in the warehouse'), phone: '', email: '', contactMethod: '',
-    message: 'Taken off a printed day because they are still on a Warehouse list (a build, a timer job or a colour change) — ' +
-      'nobody is scheduled while the warehouse has a job open for them, and the moment it is marked done they are put back ' +
-      'on a day by themselves.\n\n' + lines.join('\n') +
+    name: list.length === 1 ? list[0].name : (list.length + ' taken off printed days'), phone: '', email: '', contactMethod: '',
+    /* [[SCH-172]] the reason rides on each line now: a No, a Back Next Year, a switch to pending and a Warehouse job all
+       leave a printed day the same way, and they want different phone calls. */
+    message: 'Taken off a printed day because they are no longer to be hung this season — somebody who said No or Back Next ' +
+      'Year, was switched to pending, or is still on a Warehouse list (a build, a timer job or a colour change) is never left ' +
+      'on a crew\'s sheet, printed or not.\n\n' + lines.join('\n') +
       '\n\nIf that sheet is already with the crew, tell them to skip ' + (list.length === 1 ? 'this house' : 'these houses') +
-      '. Nothing else on those days was moved.',
+      '. Nothing else on those days was moved. Anybody who changes their answer back to Yes, or whose warehouse job is marked ' +
+      'done, is put back on an open day by the next sync by themselves — never onto a printed day.',
     autoQueuedToWarehouse: false, needsReassign: false,
     createdAt: (typeof serverTimestamp === 'function') ? serverTimestamp() : new Date()
-  }).catch(function(err){ console.error('[HU] could not raise the note about an unbuilt house taken off a printed day', err); });
+  }).catch(function(err){ console.error('[HU] could not raise the note about a house taken off a printed day', err); });
 }
 function freezePrintedDays(){
   let n = 0;
@@ -83477,10 +83511,12 @@ function rebuildSeasonDays(){
       (scheduledLock ? routeDayIsLocked(isoOf(dt))
                      : ((dt <= pinHorizon()) || (typeof routeDayIsLocked==='function' && routeDayIsLocked(isoOf(dt)))));
     if(setSoon){
-      /* [[SCH-113]] the only house that may leave a printed day — see takeOffPrintedDay. */
+      /* [[SCH-113]] the only house that may leave a printed day — see takeOffPrintedDay. [[SCH-172]]: anybody the badge
+         says is off the schedule, a No or a Back Next Year included, and the reason travels with the name. */
       (d.houses||[]).slice().forEach(function(h){
         if(typeof unbuiltNewHangOnPrintedDay==='function' && unbuiltNewHangOnPrintedDay(h)){
-          takeOffPrintedDay(d, h); PRINTED_UNBUILT_OFF.push({name:h.name||'(no name)', date:isoOf(dt)});
+          takeOffPrintedDay(d, h); PRINTED_UNBUILT_OFF.push({name:h.name||'(no name)', date:isoOf(dt),
+            why:(typeof printedDayLeaveReason==='function') ? printedDayLeaveReason(h) : ''});
         }
       });
       /* ⭐ [[SCH-130]] a finished house leaves a locked day for the front of the season too. Dax, 2026-10-13: "all the
@@ -87037,9 +87073,16 @@ function rehomeMovedHouses(ids){
    login and empty again if the listener fails, and an ungated version would read that as
    "nobody is a customer" and clear the whole plan with nobody watching.
 
-   ⚠ A LOCKED DAY IS REPORTED, NEVER EMPTIED. Inside 48 hours the sheet is printed and
-   the truck is loaded, and un-printing paper is not something a background sweep can do.
-   The office is told instead, so they ring the crew rather than finding out from them.
+   ⛔ SUPERSEDED 2026-11-30 → [[SCH-172]]: "A LOCKED DAY IS REPORTED, NEVER EMPTIED. Inside 48
+   hours the sheet is printed and the truck is loaded, and un-printing paper is not something a
+   background sweep can do. The office is told instead, so they ring the crew rather than finding
+   out from them." That stood until the owner found Jerry Pulsipher — Back in 2027 — still on the
+   printed Wed 2 Dec sheet: "This person should no longer be on the schedule." A locked day that is
+   today or later now loses them the way it already lost a Warehouse-list house ([[SCH-113]],
+   [[SCH-117]]): removal only, through takeOffPrintedDay, with an Inbox note naming who, which day
+   and why. The old reasoning is kept because its first half is still right — paper cannot be
+   un-printed, which is exactly why the note exists — and because a day ALREADY WORKED is still
+   reported rather than emptied.
 
    ⚠ AND TAKEDOWNS AND FIXES STAY. Both are work on lights that are already up, so
    somebody sitting the season out may still need theirs taking down — the same exemption
@@ -87063,10 +87106,13 @@ function dropHousesWhoLeftSeason(){
       if(!cd) return;
       if(!(typeof isOffTheSchedule === 'function' ? isOffTheSchedule(cd) : (typeof isOutForSeason === 'function' && isOutForSeason(cd)))) return;
       if(typeof routeDayIsLocked === 'function' && routeDayIsLocked(here)){
-        /* [[SCH-113]] a house whose lights are not built yet comes off even a printed day (today or later — never history). */
+        /* [[SCH-113]] a house whose lights are not built yet comes off even a printed day (today or later — never history).
+           [[SCH-172]] and so does anybody the badge says is off the schedule — a No, a Back Next Year, a switch to pending —
+           which is everybody this loop reaches, so the `locked` list below is now only ever a day already worked. */
         if(here >= todayStr && typeof unbuiltNewHangOnPrintedDay === 'function' && unbuiltNewHangOnPrintedDay(h)){
           takeOffPrintedDay(day, h);
-          out.unbuiltOff.push({name: h.name || '(no name)', date: here});
+          out.unbuiltOff.push({name: h.name || '(no name)', date: here,
+            why: (typeof printedDayLeaveReason === 'function') ? printedDayLeaveReason(h) : ''});
           return;
         }
         out.locked.push({name: h.name || '(no name)', date: here});
@@ -88265,8 +88311,8 @@ RT.addEventListener('click',e=>{const t=e.target;
        day after this press; this line says which ones only got there because of the net,
        so the rule that dropped them is not hidden. */
     if(PRINTED_UNBUILT_OFF.length){
-      parts.push(PRINTED_UNBUILT_OFF.length+' customer'+(PRINTED_UNBUILT_OFF.length===1?'':'s')+' still in the warehouse taken off a printed day: '+
-        PRINTED_UNBUILT_OFF.slice(0,5).map(function(x){ return x.name+' ('+x.date+')'; }).join(', ')+' — tell the crew; a note is in the Inbox');
+      parts.push(PRINTED_UNBUILT_OFF.length+' customer'+(PRINTED_UNBUILT_OFF.length===1?'':'s')+' no longer to be hung taken off a printed day: '+
+        PRINTED_UNBUILT_OFF.slice(0,5).map(function(x){ return x.name+' ('+x.date+(x.why ? ', '+x.why : '')+')'; }).join(', ')+' — tell the crew; a note is in the Inbox');
       noticeUnbuiltOffPrinted(PRINTED_UNBUILT_OFF);
     }
     /* [[SCH-119]] said, so a list that suddenly got shorter is explained rather than alarming. */
@@ -90233,12 +90279,12 @@ function exportCSV(){
         ? (tdGone[0].name+(tdGone[0].why==='deleted'?' was deleted':' said no')+" \u2014 takedowns rescheduled")
         : (tdGone.length+" will not be hung \u2014 takedowns rescheduled"));
       if(leftSeason.locked.length) bits.push(leftSeason.locked.length+
-        " out for the season but still on a day the crew has \u2014 ring them");
+        " out for the season but still on a day already worked \u2014 ring them");
       /* [[SCH-113]] named, and written to the Inbox — see noticeUnbuiltOffPrinted. */
       if((leftSeason.unbuiltOff||[]).length){
         bits.push(leftSeason.unbuiltOff.length===1
-          ? (leftSeason.unbuiltOff[0].name+" taken off "+leftSeason.unbuiltOff[0].date+" \u2014 still in the warehouse, tell the crew")
-          : (leftSeason.unbuiltOff.length+" taken off printed days, still in the warehouse \u2014 see the Inbox"));
+          ? (leftSeason.unbuiltOff[0].name+" taken off "+leftSeason.unbuiltOff[0].date+" \u2014 "+(leftSeason.unbuiltOff[0].why||"no longer to be hung")+", tell the crew")
+          : (leftSeason.unbuiltOff.length+" taken off printed days \u2014 no longer to be hung, see the Inbox"));
         noticeUnbuiltOffPrinted(leftSeason.unbuiltOff);
       }
       /* ⚠ A MOVE IS NAMED, ALWAYS. "Somebody left Tuesday" with no explanation is how

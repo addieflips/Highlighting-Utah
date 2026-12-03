@@ -64378,14 +64378,19 @@ suite('Suite 334. Somebody who leaves the season comes off the plan on its own')
   /* isOutForSeason is LIFTED, never stubbed: the one claim worth more than all the
      others is that this sweep asks the same rule the route generator and the build
      queue ask. A stub here would decide the very thing under test. */
-  const run = (season, book, locked) => new Function('SEASON', 'jobAddresses', '__locked',
+  /* [[SCH-172]] the printed-day removal is LIFTED too (takeOffPrintedDay, unbuiltNewHangOnPrintedDay,
+     printedDayLeaveReason), and "today" is handed in — the sweep reads scheduleTodayStr, and left to the wall clock
+     these fixtures would read as history or as ahead depending on the day the suite happens to run. */
+  const run = (season, book, locked, today) => new Function('SEASON', 'jobAddresses', '__locked', '__today',
     seasonRuleSrc() + extractFn(admin, 'isOutForSeason') +
+    extractFn(admin, 'takeOffPrintedDay') + extractFn(admin, 'unbuiltNewHangOnPrintedDay') + extractFn(admin, 'printedDayLeaveReason') +
     'function dayDate(d){ return d._date; }\n' +
     'function isoOf(dt){ return dt.toISOString().slice(0,10); }\n' +
+    'function scheduleTodayStr(){ return __today; }\n' +
     'function routeDayIsLocked(iso){ return __locked.indexOf(iso) !== -1; }\n' +
     'function planCustomerFor(h){ return jobAddresses.find(function(a){ return a.id === h.custId; }) || null; }\n' +
     dropSrc + '\nreturn dropHousesWhoLeftSeason();'
-  )(season, book, locked || []);
+  )(season, book, locked || [], today || '2026-11-01');
 
   const day = (iso, houses) => ({ _date: new Date(iso + 'T12:00:00Z'), houses: houses });
   const house = (name, custId, extra) => Object.assign({ id: name, name: name, custId: custId }, extra || {});
@@ -64441,13 +64446,38 @@ suite('Suite 334. Somebody who leaves the season comes off the plan on its own')
       'jobAddresses is empty for a moment after login and again if the listener fails');
   }
 
-  /* ⚠ A PRINTED SHEET IS NOT SOMETHING A BACKGROUND SWEEP CAN UN-PRINT. */
+  /* ⛔ REPOINTED 2026-11-30 ([[SCH-172]]). This asserted "a day inside the 48-hour lock is reported, never emptied" —
+     [[SCH-78]]'s rule — until the owner found Jerry Pulsipher, Back in 2027, still on the printed Wed 2 Dec sheet:
+     "This person should no longer be on the schedule." A printed day AHEAD now loses them the way it already lost a
+     Warehouse-list house ([[SCH-113]]/[[SCH-117]]): removal only, through takeOffPrintedDay, named with the reason. A
+     day ALREADY WORKED is still reported and never emptied — that half of the old check is kept, as its own check. */
+  {
+    const d = day('2026-11-03', [house('Jerry Pulsipher', 'c1', { id: 'h1' }), house('Stays', 'c2', { id: 'h2' })]);
+    d.frozenIds = ['h1', 'h2']; d.frozenCrews = [['h1', 'h2'], []];
+    const out = run([d], [cust('c1', { rsvpStatus: 'backnextyear' }), cust('c2', IN)], ['2026-11-03'], '2026-11-01');
+    check('S334', 'somebody who answered Back Next Year comes off a printed day that is still ahead',
+      d.houses.length === 1 && d.houses[0].name === 'Stays' && out.unbuiltOff.length === 1 && out.locked.length === 0 && out.dropped.length === 0,
+      'Jerry Pulsipher #697 on Wed 2 Dec — the crew would have driven to a house nobody wanted lit; got ' + JSON.stringify(out));
+    check('S334', 'and comes off the frozen crew split too, so the rest of the sheet is exactly as printed',
+      d.frozenIds.join() === 'h2' && d.frozenCrews[0].join() === 'h2',
+      JSON.stringify([d.frozenIds, d.frozenCrews]));
+    check('S334', 'and the office is told who, which day and why',
+      out.unbuiltOff[0] && out.unbuiltOff[0].name === 'Jerry Pulsipher' && out.unbuiltOff[0].date === '2026-11-03' && out.unbuiltOff[0].why === 'back next year',
+      JSON.stringify(out.unbuiltOff));
+  }
   {
     const d = day('2026-11-03', [house('On the truck', 'c1')]);
-    const out = run([d], [cust('c1', OUT)], ['2026-11-03']);
-    check('S334', 'a day inside the 48-hour lock is reported, never emptied',
-      d.houses.length === 1 && out.locked.length === 1 && out.dropped.length === 0,
-      'the crew is holding that sheet — that is a phone call, not a silent edit');
+    const out = run([d], [cust('c1', OUT)], ['2026-11-03'], '2026-11-01');
+    check('S334', 'a No comes off a printed day ahead the same way',
+      d.houses.length === 0 && out.unbuiltOff.length === 1 && out.unbuiltOff[0].why === 'they said no', JSON.stringify(out));
+  }
+  /* ⚠ A DAY ALREADY WORKED IS HISTORY, NOT PAPER THE CREW IS HOLDING — nothing is taken off it. */
+  {
+    const d = day('2026-11-03', [house('Already worked', 'c1')]);
+    const out = run([d], [cust('c1', OUT)], ['2026-11-03'], '2026-11-05');
+    check('S334', 'a locked day already worked is reported, never emptied',
+      d.houses.length === 1 && out.locked.length === 1 && out.dropped.length === 0 && out.unbuiltOff.length === 0,
+      'history is not a plan — the missed-house flow owns it');
   }
 
   /* ⚠ SOMEBODY SITTING THE SEASON OUT STILL HAS LIGHTS TO COME DOWN. */

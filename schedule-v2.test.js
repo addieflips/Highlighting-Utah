@@ -913,7 +913,10 @@ liveLockScenario('a printed customer switches to November', function(book, onLoc
 /* ⛔ SUPERSEDED 2026-10-07 → [[SCH-117]]: "a printed customer goes onto the colour-change list" used to be a scenario
    HERE, asserting the printed day did not change. Dax: "no one in warehouse list can be on schedule" — they come off
    even a printed day now, so it moved to LIVE-6, which asserts that and that everybody else's crew and order hold. */
-liveLockScenario('a printed customer says no', function(book, onLocked, byId){ byId[onLocked[3]].data.rsvpStatus = 'no'; });
+/* ⛔ SUPERSEDED 2026-11-30 → [[SCH-172]]: "a printed customer says no" was a scenario HERE too, asserting the printed day
+   did not change ([[SCH-78]]'s "reported, never emptied"). The owner, finding Jerry Pulsipher — Back in 2027 — still on
+   the printed Wed 2 Dec sheet: "This person should no longer be on the schedule." They come off even a printed day now,
+   so it moved to LIVE-7, which asserts that and that everybody else's crew and order hold. */
 /* The crew split is worked out from towns every time it is drawn, so a corrected town used to re-split a printed sheet. */
 liveLockScenario('a printed customer\'s town is corrected', function(book, onLocked, byId){ const b = byId[onLocked[1]]; b.data.city = Object.keys(TOWNS).filter(function(t){ return t !== b.data.city; })[0]; });
 liveLockScenario('a new customer arrives in another town (the town map is re-learnt)', function(book){ book.push({id: 'other0', data: Object.assign({name: 'Other 0', customerNumber: '7100', city: 'Provo', address: '1 Other Rd', phone: '8015559100', lat: TOWNS.Provo[0], lng: TOWNS.Provo[1], installPreference: 'Normal Schedule'}, YES)}); });
@@ -1026,6 +1029,77 @@ function liveWarehouse(label, set, useTick){
   check('every Warehouse list holds a house off the schedule',
     ['needsLightBuild', 'needsTimerOnly', 'needsTimerRemoved', 'needsColorChange'].every(function(f){ const o = {outletTimer: 'Yes'}; o[f] = true; return H.api.isOffTheSchedule(yes(o)); }));
   check('and an ordinary yes is still Confirmed and still scheduled', H.api.seasonBadgeKey(yes()) === 'confirmed' && !H.api.isOffTheSchedule(yes()));
+}
+
+suite('LIVE-7 Somebody who said No or Back Next Year comes off a printed day too (SCH-172)');
+/* The live case, 30 November 2026: Jerry Pulsipher #697 answered Back Next Year and was still on the printed Wed 2 Dec
+   sheet — his All Customers row read "Hang Wed, Dec 2" and "Not scheduled — back next year" one above the other. */
+function liveLeftSeason(label, set, useTick){
+  const book = makeBook(160, 4407);
+  run(book, {now: new Date(2026, 8, 28, 7, 0)});
+  const season = H.season();
+  H.setNow(EVENING);
+  H.load(book, {season: season});
+  const before = lockedPrint();
+  const lockedDs = Object.keys(before).sort();
+  const onDay = daysOf().filter(function(d){ return d.ds === lockedDs[1]; })[0];
+  const ids = onDay ? onDay.ids.map(function(x){ return x.replace(/^cust-/, ''); }) : [];
+  const byId = {}; book.forEach(function(b){ byId[b.id] = b; });
+  const who = byId[ids[2]];
+  set(who.data);
+  H.load(book, {season: season});
+  let tickOut = null;
+  if(useTick) tickOut = H.tick(); else H.press();
+  const after = lockedPrint();
+  const strip = function(str){ return str.split('|').map(function(c){ return c.split(',').filter(function(x){ return x && x !== 'cust-' + who.id; }).join(','); }).join('|'); };
+  const how = (useTick ? 'the five-minute sync' : 'Recalculate everything') + ', ' + label;
+  check(how + ': they are taken off the printed day', !dayOfCust(who.id), lockedDs[1] + ' → ' + dayOfCust(who.id));
+  check(how + ': everybody else on that day keeps exactly their crew and order', after[lockedDs[1]] === strip(before[lockedDs[1]]),
+    'before ' + strip(before[lockedDs[1]]).slice(0, 120) + ' | after ' + (after[lockedDs[1]] || '').slice(0, 120));
+  check(how + ': the other printed day is untouched', after[lockedDs[0]] === before[lockedDs[0]]);
+  check(how + ': and no Confirmed customer is left off a day (SCH-85)', H.api.confirmedNotOnAnyDay().length === 0);
+  /* The office is told who, which day and WHY — a No and a Back Next Year want different phone calls. */
+  const told = useTick ? ((tickOut && tickOut.left && tickOut.left.unbuiltOff) || []) : H.unbuiltOff();
+  const mine = told.filter(function(x){ return x.date === lockedDs[1] && x.name === who.data.name; });
+  check(how + ': the office is told who came off which day, with the reason', mine.length === 1 && /said no|back next year|not confirmed/.test(mine[0].why || ''), JSON.stringify(told));
+  check(how + ': the plan passes its own invariants afterwards (no "not Confirmed, but on a printed day")',
+    (function(){ const v = H.api.validateSeasonPlan() || []; return (Array.isArray(v) ? v : (v.violations || [])); })()
+      .filter(function(x){ return x.rule === 2 && /printed day/.test(x.detail || ''); }).length === 0);
+  /* ⭐ And a change of heart goes back on an OPEN day, never the printed one. */
+  Object.assign(who.data, YES); delete who.data.maybeNextYear;
+  H.load(book, {season: H.season()});
+  H.tick();
+  check(how + ': answering Yes again puts them back on a day by the next sync', !!dayOfCust(who.id), 'still on no day');
+  check(how + ': and not onto either printed day', lockedDs.indexOf(dayOfCust(who.id)) === -1, 'landed on ' + dayOfCust(who.id));
+}
+[false, true].forEach(function(useTick){
+  liveLeftSeason('answered Back Next Year through the RSVP link (status alone, as portalRsvp writes it)', function(d){ d.rsvpStatus = 'backnextyear'; }, useTick);
+  liveLeftSeason('switched to Back Next Year in Edit Customer (the flag)', function(d){ d.maybeNextYear = true; }, useTick);
+  liveLeftSeason('said no', function(d){ d.rsvpStatus = 'no'; }, useTick);
+});
+{
+  /* A day already worked is history: nobody is taken off it, whatever they have said since. */
+  const book = makeBook(160, 4408);
+  run(book, {now: new Date(2026, 8, 28, 7, 0)});
+  const season = H.season();
+  H.setNow(new Date(2026, 9, 2, 19, 0));   // Friday 2 October, 7pm — 1 October is worked
+  H.load(book, {season: season});
+  const worked = daysOf().filter(function(d){ return d.ds === '2026-10-01'; })[0];
+  const id = worked && worked.ids[0] ? worked.ids[0].replace(/^cust-/, '') : null;
+  const b = book.filter(function(x){ return x.id === id; })[0];
+  if(b){
+    b.data.rsvpStatus = 'backnextyear';
+    H.load(book, {season: season});
+    const out = H.tick();
+    /* ⚠ The drop sweep REPORTS a worked day and takes nothing off it; what then happens to that house is the gone-day
+       sweep's business ([[SCH-114]], same tick), so the claim is about the drop sweep's own answer, not the final day. */
+    check('a day already worked is reported by the drop sweep, never emptied by it — a Back Next Year on it is not a printed-day removal',
+      (out.left.locked || []).some(function(x){ return x.date === '2026-10-01'; }) &&
+      !(out.left.unbuiltOff || []).some(function(x){ return x.date === '2026-10-01'; }),
+      dayOfCust(b.id) + ' locked=' + JSON.stringify(out.left.locked) + ' off=' + JSON.stringify(out.left.unbuiltOff));
+  } else {
+    check('fixture: 1 October holds a house to test against', false, JSON.stringify(daysOf().map(function(d){ return d.ds; })));
+  }
 }
 
 suite('LIVE-4 Kept days and new days never share an id (SCH-112)');
