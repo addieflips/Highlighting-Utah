@@ -6448,16 +6448,30 @@
                ⚠ LAST IN THE SHEET ON PURPOSE. Several rules above set padding, gap and
                display on the same selectors at the same specificity; same-specificity
                rules are decided by source order, and these have to win. */
-            #roofMeasureOverlay .rm-tools > .rm-toolbar{display:grid; grid-template-columns:minmax(0,1.05fr) minmax(0,1.3fr) minmax(0,1.15fr); gap:0 12px; align-items:stretch; padding:6px 10px 4px;}
-            #roofMeasureOverlay .rm-step{min-width:0; min-height:0; overflow-y:auto; overscroll-behavior:contain; display:flex; flex-direction:column; align-items:flex-start; gap:5px; padding-right:12px; border-right:1px solid var(--line);}
-            #roofMeasureOverlay .rm-step:last-child{border-right:0; padding-right:0;}
+            /* ⭐ ONE STEP AT A TIME (2026-12-06, later the same day): the bar is a column — the
+               step pills and Back / Next on top, then the ONE open step at full width, wrapping
+               its controls sideways. The three-column grid lasted a few hours; "I still don't
+               understand this" is the whole argument against it. */
+            #roofMeasureOverlay .rm-tools > .rm-toolbar{display:flex; flex-direction:column; gap:6px; padding:6px 10px 4px;}
+            #roofMeasureOverlay .rm-stepnav{display:flex; justify-content:space-between; align-items:center; gap:10px; flex:0 0 auto; padding-bottom:5px; border-bottom:1px solid var(--line);}
+            #roofMeasureOverlay .rm-steppills{display:flex; gap:6px; flex-wrap:wrap;}
+            #roofMeasureOverlay .rm-steppill{border:1px solid var(--line); background:#fff; border-radius:999px; padding:3px 11px 3px 3px; font-size:11.5px; font-weight:700; color:var(--slate); cursor:pointer; display:inline-flex; align-items:center; gap:7px; font-family:inherit;}
+            #roofMeasureOverlay .rm-steppill.on{background:var(--ink); color:#fff; border-color:var(--ink);}
+            #roofMeasureOverlay .rm-steppill.on .rm-stepnum{background:var(--gold); color:var(--ink);}
+            #roofMeasureOverlay .rm-stepbtns{display:flex; gap:6px; flex:0 0 auto;}
+            #roofMeasureOverlay .rm-step{display:none;}
+            #roofMeasureOverlay .rm-step.rm-on{display:flex; flex-wrap:wrap; align-items:center; align-content:flex-start; gap:6px 14px; flex:1 1 auto; min-height:0; width:100%; overflow-y:auto; overscroll-behavior:contain;}
+            /* the pill already says the number and the title, so the head shows the sentence */
+            #roofMeasureOverlay .rm-stephead .rm-stepnum, #roofMeasureOverlay .rm-stephead > span:nth-child(2){display:none;}
+            #roofMeasureOverlay .rm-stephead{flex:0 0 100%; border-bottom:0; padding-bottom:0;}
+            #roofMeasureOverlay #rmStepPeaks > .rm-part{flex:1 1 560px;}
             #roofMeasureOverlay .rm-step > *{max-width:100%; margin:0;}
             #roofMeasureOverlay .rm-stephead{display:flex; align-items:center; gap:6px; width:100%; font-size:12px; font-weight:700; color:var(--ink); padding-bottom:3px; border-bottom:1px dotted var(--line);}
             #roofMeasureOverlay .rm-stepnum{display:inline-flex; align-items:center; justify-content:center; width:18px; height:18px; border-radius:50%; background:var(--ink); color:#fff; font-size:11px; font-weight:800; flex:0 0 auto;}
-            #roofMeasureOverlay .rm-stepsub{font-weight:400; color:var(--slate); font-size:10.5px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+            #roofMeasureOverlay .rm-stepsub{font-weight:500; color:var(--ink); font-size:12px; line-height:1.45; white-space:normal;}
             #roofMeasureOverlay .rm-step .rm-part{width:100%;}
-            #roofMeasureOverlay .rm-step .rm-commit{width:100%; box-sizing:border-box;}
-            #roofMeasureOverlay .rm-attachbar{width:100%; display:flex; flex-wrap:wrap; gap:6px 8px; align-items:center;}
+            #roofMeasureOverlay .rm-step .rm-commit{flex:1 1 480px; min-width:0; box-sizing:border-box;}
+            #roofMeasureOverlay .rm-attachbar{flex:1 1 320px; display:flex; flex-wrap:wrap; gap:6px 8px; align-items:center;}
             #roofMeasureOverlay .rm-attachbar .btn-gold{padding:7px 14px; font-size:12.5px; font-weight:700;}
             #roofMeasureOverlay #rmStatus{flex:1 1 100%; font-size:11.5px;}
             #roofMeasureOverlay .rm-tools > .rm-moretools{order:2; flex:0 0 auto; align-self:stretch; font-size:11px; padding:0 2px;}
@@ -6510,8 +6524,29 @@
                    ⚠ EVERY ID AND HANDLER IS UNTOUCHED — the elements moved parents, nothing
                    was rebuilt. Suite 170 reads the column order and run-all S268 the ids. -->
               <div class="rm-panel rm-toolbar rm-ribbon">
-                <div class="rm-step" id="rmStepTrace">
-                <div class="rm-stephead"><span class="rm-stepnum">1</span><span>Trace the roofline</span><span class="rm-stepsub">click the corners on the sky view</span></div>
+                <!-- ⭐ ONE STEP AT A TIME (2026-12-06, the same afternoon). Shown the three
+                     columns: "I still don't understand this. How can we simplify this more?"
+                     — and, asked which part lost them: "All of it, one step at a time." So
+                     only the current step is on screen, at full width, with a plain sentence
+                     of instruction at the top of it; the pills jump, Back and Next walk. The
+                     bar keeps its one fixed height ([[MR-09]]) — a step change is the user's
+                     own press, and even then nothing above the pictures changes size.
+                     ⚠ THE PRICING IS UNTOUCHED, said because it was asked for in as many
+                     words ("pricing is the same but simplified"): rate, difficulty tilt and
+                     peak arithmetic are the same functions as yesterday. -->
+                <div class="rm-stepnav">
+                  <div class="rm-steppills">
+                    <button type="button" class="rm-steppill on" data-rmstep="1" aria-current="step"><span class="rm-stepnum">1</span>Trace the roofline</button>
+                    <button type="button" class="rm-steppill" data-rmstep="2"><span class="rm-stepnum">2</span>Peaks and grade</button>
+                    <button type="button" class="rm-steppill" data-rmstep="3"><span class="rm-stepnum">3</span>Attach to the quote</button>
+                  </div>
+                  <div class="rm-stepbtns">
+                    <button type="button" class="btn btn-outline btn-sm" id="rmStepBack" disabled>&#8592; Back</button>
+                    <button type="button" class="btn btn-gold btn-sm" id="rmStepNext">Next &#8594;</button>
+                  </div>
+                </div>
+                <div class="rm-step rm-on" id="rmStepTrace">
+                <div class="rm-stephead"><span class="rm-stepnum">1</span><span>Trace the roofline</span><span class="rm-stepsub">Click each corner of the roof on the satellite picture, going round the gutter line. Press Enter when a side is done and Backspace to undo a dot. Hold the right mouse button to move the map. Then press Next.</span></div>
 <!-- ⚠ NO TYPE PICKER. Owner: "we only do perimeter so get rid of
                      the ground and ridge buttons too." Ridge and Ground were
                      three buttons, a keyboard shortcut each and two rows of
@@ -6591,7 +6626,7 @@
                               </div><!-- /step 1 -->
 
                 <div class="rm-step" id="rmStepPeaks">
-                <div class="rm-stephead"><span class="rm-stepnum">2</span><span>Peaks and grade</span><span class="rm-stepsub">a peak adds the climb between two dots</span></div>
+                <div class="rm-stephead"><span class="rm-stepnum">2</span><span>Peaks and grade</span><span class="rm-stepsub">If the roof has gables, name each peak by the two lettered dots it sits between and press Add a peak. Then press Measure the grade and drag along a sloping roof edge in the street photo. No peaks? Just press Next.</span></div>
 <!-- ⛔ MAKE IT EASIER TO SEE IS GONE (2026-08-26), asked for in the
                    same breath as the auto-detect controls. Brightness and contrast
                    sliders over a satellite tile and a street photograph: they
@@ -6651,7 +6686,7 @@
                 </div><!-- /step 2 -->
 
                 <div class="rm-step rm-finish" id="rmStepFinish">
-                <div class="rm-stephead"><span class="rm-stepnum">3</span><span>Attach to the quote</span><span class="rm-stepsub">feet, price and the street photo go on, then it closes</span></div>
+                <div class="rm-stephead"><span class="rm-stepnum">3</span><span>Attach to the quote</span><span class="rm-stepsub">Check the feet and the price, then press Attach to Quote. That puts the feet, the price and the street photo on the quote and closes this tool.</span></div>
 <!-- ⭐ ONE PRESS WRITES BOTH (2026-08-25).
                    ⚠ THE HOLE THIS CLOSES. The footage and the price were two
                    buttons in two panels, and only one of them was gold — so the
@@ -40175,6 +40210,30 @@ function rmBackToHouse(){
     rmPaintStreet();
   }, 50);
 }
+/* ⭐ ONE STEP AT A TIME (2026-12-06). Which step is open is the only new state, and it
+ * is never saved: every house opens on step 1. The pills jump, Back and Next walk, and
+ * Next disappears on the last step because Attach IS the finish there — a Next with
+ * nowhere to go beside a gold button that ends the job is two finishes again.
+ * ⚠ MODULE LEVEL, not beside its listeners: rmReset calls it, and a function declared
+ * inside the listener block would be out of its reach. */
+let rmStepNow = 1;
+function rmGoStep(n){
+  n = Math.max(1, Math.min(3, Number(n) || 1));
+  rmStepNow = n;
+  ['rmStepTrace', 'rmStepPeaks', 'rmStepFinish'].forEach(function(id, i){
+    const el = document.getElementById(id);
+    if(el) el.classList.toggle('rm-on', i + 1 === n);
+  });
+  document.querySelectorAll('#roofMeasureOverlay .rm-steppill').forEach(function(b){
+    const mine = Number(b.dataset.rmstep) === n;
+    b.classList.toggle('on', mine);
+    b.setAttribute('aria-current', mine ? 'step' : 'false');
+  });
+  const back = document.getElementById('rmStepBack');
+  const next = document.getElementById('rmStepNext');
+  if(back) back.disabled = n === 1;
+  if(next) next.style.display = n === 3 ? 'none' : '';
+}
 function rmReset(){
   rmClearDrawing();
   /* ⭐ AND IT FORGETS THE LAST HOUSE (2026-08-31). Owner, opening the tool on a
@@ -40245,6 +40304,8 @@ function rmReset(){
   if(moreTools) moreTools.style.display = 'none';
   const moreToolsBtn = document.getElementById('rmMoreToolsBtn');
   if(moreToolsBtn){ moreToolsBtn.textContent = 'More tools \u25BE'; moreToolsBtn.setAttribute('aria-expanded', 'false'); }
+  /* every house starts on step 1 — the last house's step is not an answer about this one */
+  rmGoStep(1);
   document.getElementById('rmPhotoStatus').textContent = 'For the back of the house, or anywhere Street View cannot see.';
   /* ⚠ OPENS ON THE ASSUMED EAVE, NOT ON ZERO, and derives it from the one
      constant rather than typing 10 again — a reset that put the box back to 0
@@ -40381,6 +40442,12 @@ function openRoofMeasure(quoteId){
      three steps and the house are what the screen shows. 'flex' rather than 'block' —
      the stylesheet lays its children out as a column and an inline block would cancel
      that, exactly as rmRenderCommit's own note records for the Save block. */
+  /* ⭐ THE STEP NAV (2026-12-06): pills jump, Back and Next walk — see rmGoStep. */
+  document.querySelectorAll('#roofMeasureOverlay .rm-steppill').forEach(function(b){
+    b.addEventListener('click', function(){ rmGoStep(this.dataset.rmstep); });
+  });
+  document.getElementById('rmStepBack').addEventListener('click', function(){ rmGoStep(rmStepNow - 1); });
+  document.getElementById('rmStepNext').addEventListener('click', function(){ rmGoStep(rmStepNow + 1); });
   document.getElementById('rmMoreToolsBtn').addEventListener('click', function(){
     const box = document.getElementById('rmMoreTools');
     const open = box.style.display !== 'none';

@@ -45246,6 +45246,33 @@ suite('170. Measure Roof - a peak is two dots and a grade');
   /* ⚠ THE WRITE, NOT THE NAME. The first draft matched /rmMoreTools/ and was satisfied by
      the BUTTON's id (rmMoreToolsBtn) two lines down, so deleting the fold-away lines
      passed — caught by the red-check on the day it was written. */
+  /* ⭐ ONE STEP AT A TIME (2026-12-06, later the same day): "I still don't understand
+     this" — so only the current step is on screen, with pills, Back and Next. */
+  check('S170', 'the tool opens on step 1 alone, with the other two steps shut',
+    /class="rm-step rm-on" id="rmStepTrace"/.test(admin) &&
+    /class="rm-step" id="rmStepPeaks"/.test(admin) && /class="rm-step rm-finish" id="rmStepFinish"/.test(admin) &&
+    (admin.split('class="rm-step rm-on"').length - 1) === 1 &&
+    (function(){ const i = admin.indexOf('#roofMeasureOverlay .rm-step{display:none;}'); return i !== -1 && admin.indexOf('.rm-step.rm-on{display:flex', i) !== -1; })(),
+    'three steps side by side is the layout that was shown and still not understood');
+  check('S170', 'the pills, Back and Next are wired to one function, and Next goes away on the last step',
+    (function(){
+      const go = extractFn(admin, 'rmGoStep') || '';
+      return !!go && go.indexOf("classList.toggle('rm-on', i + 1 === n)") !== -1 &&
+             go.indexOf("next.style.display = n === 3 ? 'none' : ''") !== -1 &&
+             admin.indexOf("getElementById('rmStepBack').addEventListener('click', function(){ rmGoStep(rmStepNow - 1); })") !== -1 &&
+             admin.indexOf("getElementById('rmStepNext').addEventListener('click', function(){ rmGoStep(rmStepNow + 1); })") !== -1 &&
+             admin.indexOf("b.addEventListener('click', function(){ rmGoStep(this.dataset.rmstep); })") !== -1 &&
+             (admin.match(/data-rmstep="[123]"/g) || []).length === 3;
+    })(),
+    'a Next beside a gold Attach on the last step is two finishes, which is the 2026-08-25 two-gold-buttons bug in a new coat');
+  check('S170', 'and every house opens on step 1',
+    (extractFn(admin, 'rmReset') || '').indexOf('rmGoStep(1);') !== -1,
+    'the last house\'s step is not an answer about this one');
+  check('S170', 'and each step says in one plain sentence what to do',
+    /rm-stepsub">Click each corner of the roof/.test(admin) && /rm-stepsub">If the roof has gables/.test(admin) &&
+    /rm-stepsub">Check the feet and the price, then press Attach to Quote/.test(admin) &&
+    !/white-space:nowrap;\}\s*$/m.test((admin.split('#roofMeasureOverlay .rm-stepsub{')[1] || '').split('\n')[0]),
+    'a sentence held to one line with an ellipsis is the cut-off instruction the screenshot complained about');
   check('S170', 'and rmReset folds More tools away for the next house',
     (function(){ const r = extractFn(admin, 'rmReset') || ''; const a = r.indexOf("getElementById('rmMoreTools')"); const b = a === -1 ? -1 : r.indexOf("moreTools.style.display = 'none'", a); return a !== -1 && b !== -1 && b - a < 160; })(),
     'left open it hands the next quote a screen with the rare tools back in front of the picture');

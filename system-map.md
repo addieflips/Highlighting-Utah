@@ -652,6 +652,17 @@ again on the next house. With four fixed rows gone the pictures are roughly twic
 as tall. Nothing about what any button does changed; every id and handler is where
 it was. Questions map [[MR-42]].
 
+⭐ **AND ONLY ONE STEP IS ON SCREEN AT A TIME** (2026-12-06, later the same day). Shown
+the three columns side by side: *"I still don't understand this. How can we simplify
+this more?"*, and asked which part lost them: *"All of it, one step at a time."* So the
+bar is now three **step pills** across the top (1 Trace the roofline · 2 Peaks and
+grade · 3 Attach to the quote) with **Back** and **Next** on the right, and underneath
+them only the current step, at full width, headed by one plain sentence saying what to
+do. Next disappears on step 3 because Attach is the finish there. Every house opens on
+step 1; a pill jumps straight to any step. **The pricing is unchanged** — the rate per
+foot, the difficulty tilt and the peak arithmetic are the same functions; only what is
+on screen moved. Questions map [[MR-43]].
+
 ⭐ **AND YOU CAN FILTER BY IT** (2026-09-01). All Customers → Filters has a
 **Season Badge** row — Any / Confirmed / Pending / Back Next Year / **No** — next to
 Route Status, because Confirmed *is* the route answer now. The badge is worked
