@@ -1003,9 +1003,10 @@ it must not do with money. Nothing was built for it and nothing should be.
 owner, on an Installed · Unpaid · Back in 2027 row: *"If I change this to back next year it
 still charges them it should not charge them."* That reverses the hung clause Q-012 settled
 (*"if they were already hung and then pushed back next year than they should still be
-charged"*). R-024 applied: Back Next Year is tested BEFORE `completed` in both copies; the
-flat `'no'` this question is about is unchanged — hung-then-No is still charged — and she
-has not been asked whether the two should match.
+charged"*). R-024 applied. Asked the same day whether the flat `'no'` this question is about should
+match: *"Yes, match them."* So this answer is **superseded by MON-86**: a hung house that
+says no or Back Next Year is off this season's bill, and neither copy of the rule reads
+`completed` any more. Last season's money is arrears and untouched.
 
 ⚠ **The old check stayed green through the whole change**, because it tested the
 flat `'no'` with `completed: false` — the one combination the ruling does not touch.

@@ -20978,7 +20978,8 @@ function houseOwesFromLastSeason(d){
    ⚠ AND IT IS SAFE ONLY BECAUSE Start New Season WRITES `deposit: 0` ON EVERY INVOICE.
    Verified in that reset before this shipped. If that ever stops, last season's payment
    reads as this season's and this line confirms the entire book, for ever, in silence —
-   which is the same standing dependency Q-013's `completed` test carries.
+   which was the same standing dependency Q-013's `completed` test carried until
+   [[MON-86]] (2026-12-06) stopped the bill rule reading `completed` at all.
 
    ⚠ A PART PAYMENT COUNTS, deliberately. Somebody who puts a deposit down has told us
    what they want at least as plainly as a button press, and Addie's word was "paid", not
@@ -22946,9 +22947,9 @@ function audienceBillingGroup(d){
 
    ⚠ WORK THAT WAS DONE IS OWED FOR, whatever they have said since — the settled
    rule in pullCustomerFromSeason, "not coming back next year is not the same as not
-   owing for last year". So `completed` is tested BEFORE the flat "no" — and, until
-   [[MON-86]] (2026-12-06), before Back Next Year too; that one comes off the bill now
-   whatever was hung, on the owner's later word.
+   owing for last year". ⛔ Since [[MON-86]] (2026-12-06) that argument applies to LAST
+   season's money only: a No or a Back Next Year takes a house off THIS season's bill
+   whatever was hung, and `completed` is not read by the rule at all.
 
    ⚠ THIS IS NOT isOutForSeason. That one governs routes, the build queue, the
    recycle queue and the schedule, and it has no idea whether work was done. Reusing
@@ -22967,30 +22968,30 @@ function audienceBillingGroup(d){
    other, in the same push. money-parity runs the two side by side. */
 function houseIsOnTheBill(d){
   if(!d) return false;
-  /* ⭐ HUNG IS HUNG (2026-08-26, Q-013). Addie: "Any house hung no matter what should
-     be charged. This will only be overuled if it is our fault." So `completed` is
-     tested ahead of a flat "no" (and, until [[MON-86]] below, ahead of every status). Until this ruling a
-     house hung and afterwards answering "no" was dropped from the bill outright and
-     the work was never charged for. Q-012 settled the same thing for back-next-year;
-     this finishes the case it deliberately left alone.
-     ⚠ "OUR FAULT" IS A HUMAN DECISION, NOT A FIELD — the office writes it off with a
-     credit. An automatic our-fault test would be the app guessing at fault.
-     ⚠ AND IT IS SAFE ONLY BECAUSE Start New Season CLEARS `completed` on every
-     customer (verified in the season reset write, 2026-08-26). If that ever stops,
-     this line bills people for LAST season's work every season, for ever. Folded in
-     from the billing-groups branch, which reached this same ruling in parallel. */
+  /* ⛔ "HUNG IS HUNG" (2026-08-26, Q-013 / MON-21) STOOD HERE UNTIL 2026-12-06 and is kept
+     struck rather than deleted: Addie, "Any house hung no matter what should be charged. This
+     will only be overuled if it is our fault." `completed` was tested FIRST, ahead of every
+     status, with two notes worth keeping — "our fault" was the office writing it off with a
+     credit, never an automatic test; and the line was safe only because Start New Season
+     clears `completed`. Neither matters here now, because `completed` is no longer read. */
+  /* ⭐⭐ THE ANSWER DECIDES THE BILL, NOT WHETHER THE LIGHTS WENT UP ([[MON-86]], 2026-12-06).
+     Owner, on an Installed · Unpaid · Back in 2027 row: "If I change this to back next year it
+     still charges them it should not charge them" — then, asked whether a flat No after hanging
+     should match it: "Yes, match them." So a No or a Back Next Year (the RSVP answer or the
+     office's Maybe Next Year flag) takes a house off THIS season's bill whatever was hung.
+     ⛔ THIS REVERSES TWO OF HER OWN 2026-08-26 RULINGS — MON-21 above, and the hung-then-Back-
+     Next-Year clause of MON-15 / MON-18 ("if they were already hung and then pushed back next
+     year than they should still be charged") — and R-024 says the newer answer wins. Both are
+     marked Superseded → MON-86 in the map, never deleted: their argument ("not coming back next
+     year is not the same as not owing for last year") is still right about LAST season's money,
+     which is arrears and untouched.
+     ⚠ `completed` STILL DECIDES WHEN A BILL GOES — runInvoiceBatch waits for every house on it
+     to be done — it just no longer decides WHO is on it. ⚠ And lights left on a roof nobody is
+     paying for is the office's to deal with (a hung No is named on the takedown press), not a
+     reason for this rule to bill them. */
   const said = String(d.rsvpStatus || '').trim().toLowerCase();
-  /* ⭐⭐ BACK NEXT YEAR COMES OFF THE BILL EVEN AFTER THE LIGHTS WENT UP ([[MON-86]],
-     2026-12-06). Owner, on a hung house she had just switched: "If I change this to back
-     next year it still charges them it should not charge them." ⚠ THIS REVERSES HER OWN
-     2026-08-26 READING of the same case — "if they were already hung and then pushed back
-     next year than they should still be charged" (MON-15 / MON-18) — and R-024 says the
-     newer answer wins; the older one is marked in the map, not deleted. So this is the ONE
-     status tested BEFORE `completed`. A flat "no" after hanging is still MON-21, "hung is
-     hung": she has not been asked about that one and it is left exactly as it was. */
-  if(said === 'backnextyear' || d.maybeNextYear === true) return false;
-  if(d.completed === true) return true;
   if(said === 'no') return false;
+  if(said === 'backnextyear' || d.maybeNextYear === true) return false;
   return true;
 }
 /* ⭐ ONE GROUPING PER DRAW, NOT ONE PER ROW (2026-09-18). "the page keeps becoming
@@ -42931,8 +42932,9 @@ function thanksgivingDate(year){
 
    ⚠ WHAT SHE WAS ACTUALLY AFRAID OF, in her words: "if someone invoice goes out before
    I get to the switch than they will be charged even though they didn't RSVP." The
-   billing is NOT where that gets fixed — Q-013 settled that a house that was hung is
-   charged, full stop. The chain is: in the season → routed → hung → completed →
+   billing is NOT where that gets fixed — Q-013 settled (until [[MON-86]], 2026-12-06,
+   when a No or Back Next Year began to beat having been hung) that a house that was hung is
+   charged, and either way the chain is: in the season → routed → hung → completed →
    invoiced, so the only place to stop it is the FIRST link. A manual switch she has to
    remember to press in a busy October is not a guard, which is why this is a default.
 

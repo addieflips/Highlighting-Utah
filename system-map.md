@@ -1671,8 +1671,10 @@ written into that customer's history.
     `isOutForSeason` would be wrong twice: it also returns true for `needsLightRecycle`, a
     warehouse state that says nothing about money, and once `SEASON_ELIGIBILITY` is live it
     returns true for everybody who has not replied, which would push almost every referral
-    in the book to next season on the day the RSVP goes out. A house that was **hung** is
-    billed (Q-013), so a flat "no" on a completed house still earns it this season.
+    in the book to next season on the day the RSVP goes out. ⛔ A house that was **hung** and
+    then said no or Back Next Year is OFF the bill since 2026-12-06 ([[MON-86]], reversing
+    Q-013's "hung is hung"), so its referral earns next season like any other no — the rule
+    followed without an edit, which is the point of asking the bill rather than the RSVP.
     ⚠ **Held credits are shown, never put on the invoice.** `referralHeldCount` feeds the
     Refer a friend row in Edit Customer — "+1 held for next season" — because adding them
     to this season's credits would take money off a bill they are not for, and leaving them
@@ -2893,8 +2895,10 @@ the bill line still shows, because *what do they owe* is asked of them just as o
   reading (*"if they were already hung and then pushed back next year than they should
   still be charged"*), and the strip changed sides without an edit because
   `editCustTabNotBilled` calls the shared rule instead of re-testing the RSVP itself —
-  which is the whole point of it. A hung house that said a flat **No** is still billed.
-  The same **Not billed** wording now sits in the All Customers money column.
+  which is the whole point of it. A hung house that said a flat **No** is off the bill
+  too — asked the same day, the owner: *"Yes, match them"* — so `completed` no longer decides
+  who is billed at all. The same **Not billed** wording now sits in the All Customers money
+  column.
 - **The payer is starred, tinted, sorted first and says *Pays the bill* in words** — a star
   alone is a symbol somebody has to have been told the meaning of, on the one fact here
   that decides where money lands. It is `payerHouseOf` (lowest customer number), picked

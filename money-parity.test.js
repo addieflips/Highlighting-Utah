@@ -906,35 +906,44 @@ check('the portal balance is cent-rounded the way the office copy is',
       onBill({ rsvpStatus: 'no', completed: false }) === false &&
       onBillServer({ rsvpStatus: 'no', completed: false }) === false,
       'nothing was done, so there is nothing to charge for');
-    /* ⭐ Q-013, 2026-08-26. Addie: "Any house hung no matter what should be charged.
-       This will only be overuled if it is our fault." Q-012 deliberately left the
-       flat "no" alone because it had not been asked about; this is the answer, and
-       it is the case that had to be tested explicitly — the old check used
-       completed:false and so stayed green through the whole change. */
-    check('but a house that was HUNG is charged, whatever it said afterwards',
-      onBill({ rsvpStatus: 'no', completed: true }) === true &&
-      onBillServer({ rsvpStatus: 'no', completed: true }) === true,
-      'hung is hung — writing it off when it is our fault is the office\'s decision ' +
-      'on the invoice, never an automatic test in here');
-    check('and completed is tested BEFORE the flat no, which is what makes that true',
-      onBill({ rsvpStatus: 'no', completed: true, maybeNextYear: false }) === true &&
-      onBillServer({ rsvpStatus: 'no', completed: true, maybeNextYear: false }) === true,
-      'a copy that tests the no first returns the identical answer for every other case, ' +
-      'so a revert reads as a tidy-up');
-    /* ⚠ AND BACK NEXT YEAR IS THE ONE STATUS THAT BEATS HAVING BEEN HUNG ([[MON-86]]), so the
-       office badge on a hung "no" house takes it off the bill — the flag is the office saying
-       Back Next Year, whatever the link once recorded. */
-    check('but the Back Next Year flag wins even over a hung house that once said no',
+    /* ⛔ Q-013 / MON-21 ("hung is hung", 2026-08-26) WAS REVERSED HERE ON 2026-12-06 ([[MON-86]]).
+       This check used to assert a hung house that then said no was still charged. Asked
+       whether the flat no should match Back Next Year, the owner: "Yes, match them." So the
+       answer decides the bill and `completed` is not read by the rule at all. The old check
+       is kept in words so nobody restores it from the August reasoning: "hung is hung —
+       writing it off when it is our fault is the office's decision on the invoice". */
+    check('a house that was HUNG and then said no comes off the bill too (MON-86)',
+      onBill({ rsvpStatus: 'no', completed: true }) === false &&
+      onBillServer({ rsvpStatus: 'no', completed: true }) === false,
+      'the owner, asked whether a hung No should match a hung Back Next Year: "Yes, match them"');
+    /* ⚠ AND `completed` CHANGES NO ANSWER, in either direction — the sweep above would
+       catch the two copies drifting, this catches both copies growing a completed branch
+       back together. Every DONE spelling, every answer. */
+    const doneBlind = STATES.every(function (rsvpStatus) {
+      return MAYBE.every(function (maybeNextYear) {
+        const base = onBill({ rsvpStatus: rsvpStatus, maybeNextYear: maybeNextYear, completed: false });
+        return DONE.every(function (completed) {
+          return onBill({ rsvpStatus: rsvpStatus, maybeNextYear: maybeNextYear, completed: completed }) === base &&
+            onBillServer({ rsvpStatus: rsvpStatus, maybeNextYear: maybeNextYear, completed: completed }) === base;
+        });
+      });
+    });
+    check('and whether the lights went up changes nobody\'s place on the bill',
+      doneBlind,
+      'MON-86: the answer decides who is billed; completed only decides WHEN the bill goes');
+    check('the Back Next Year flag takes a hung house off whatever the link once recorded',
       onBill({ rsvpStatus: 'no', maybeNextYear: true, completed: true }) === false &&
       onBillServer({ rsvpStatus: 'no', maybeNextYear: true, completed: true }) === false,
-      'MON-86 is tested before completed; MON-21 (the flat no) after it');
+      'every way of sitting the season out comes off the bill');
     /* ⚠ THE BILLING-GROUPS BRANCH ASSERTED THE OPPOSITE OF THE TWO CHECKS ABOVE, and
        it was RIGHT when it was written — it locked in the Q-012 status quo, where a
        flat "no" was deliberately left alone because Addie had not been asked about it.
        She was asked on 2026-08-26 and answered: "Any house hung no matter what should
        be charged." So that check is superseded by a dated ruling, not overruled by a
        preference, and it is recorded here so nobody restores it from the other branch
-       without meeting the ruling first. See Q-013 and MON-21. */
+       without meeting the ruling first. See Q-013 and MON-21. ⛔ AND ON 2026-12-06 THAT
+       BRANCH'S READING BECAME THE RULE AGAIN, by a dated ruling of her own (MON-86, "Yes,
+       match them") — not by anybody restoring the other branch. */
   }
 }
 

@@ -56254,10 +56254,14 @@ suite('299. A referral link, and the $25 that follows it');
             api.referralCreditSeason({maybeNextYear: true}) === thisYear + 1,
             'they have no bill this season, so the $25 lands nowhere and REF-14 then ' +
             'stops it counting in any later one — earned and silently lost');
-          check('S299', 'and a house that was hung is billed, so it earns it now',
-            api.referralCreditSeason({rsvpStatus: 'no', completed: true}) === thisYear,
-            'Q-013: hung is hung, so there IS a bill this season for it to come off — ' +
-            'this is why the rule asks houseIsOnTheBill rather than deciding for itself');
+          /* ⛔ REVERSED 2026-12-06 ([[MON-86]]). This asserted a hung-then-no house still
+             earned it THIS season, because Q-013 kept it on the bill. The owner closed that:
+             a hung No is off the bill like any other no, so the credit waits for next season
+             — and the rule followed without an edit, because it asks houseIsOnTheBill. */
+          check('S299', 'and a house that was hung and then said no earns it NEXT season (MON-86)',
+            api.referralCreditSeason({rsvpStatus: 'no', completed: true}) === thisYear + 1,
+            'there is no bill this season for it to come off — this is why the rule asks ' +
+            'houseIsOnTheBill rather than deciding for itself');
           /* ⚠ RUN AGAINST THE LINE BUILDER TOO, not only the count. The red-check that
              found this had changed the builder's own copy of the season filter, which put
              next season's credits onto this season's invoice while every count-based
