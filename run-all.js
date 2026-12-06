@@ -2062,6 +2062,14 @@ if (JSDOM) {
   /* 2026-10-20: the Google Maps side link beside the card's address — lifted, never stubbed (Suite 388 runs it). */
   ['mapsLinkFor', 'mapOpenLinkHtml'].forEach(n =>
     eval(extractFn(admin, n) + '\nglobal.' + n + ' = ' + n + ';'));
+  /* [[QT-60]] (2026-11-23): the out-of-area pill and note read the book through these. LIFTED, never
+     stubbed — a stub here would let the card agree with a fiction about where we work. Suite 436 runs
+     the rule on its own; the render check further down proves the card really carries it. */
+  global.extractCleanCity = real('extractCleanCity');
+  global.serviceAreaMemo = null;
+  global.SERVICE_AREA_MIN_SHARE = Number((admin.match(/const SERVICE_AREA_MIN_SHARE = ([^;]+);/) || [])[1]);
+  ['serviceAreaCounts', 'quoteTownOf', 'quoteAreaCheck', 'quoteAreaWords', 'quoteAreaPillHtml', 'quoteAreaWarningHtml'].forEach(n =>
+    eval(extractFn(admin, n) + '\nglobal.' + n + ' = ' + n + ';'));
   /* ⚠ THE PRICING HELPERS THE CARD NOW ASKS (added 2026-08-25). The Estimated
      Price line used to be `d.estimatedFeet * perFootRate` inline; it goes
      through quoteEstimatedPrice now so the card and the measure tool apply the
@@ -2185,6 +2193,36 @@ if (JSDOM) {
       quotePricingOpenIds.has('q1') && pricing(c1c).classList.contains('open'));
     quotePricingOpenIds.delete('q1');
 
+    /* [[QT-60]]: a quote from a town the book barely holds wears the pill AND the note; one from a
+       town we work wears neither. RENDERED, not matched — the mechanism is Suite 436's; this is the
+       wiring, which a check on the helper alone cannot see (delete the two calls from renderQuoteRows
+       and every helper check still passes while nothing reaches the screen). */
+    {
+      const savedBook = global.jobAddresses;
+      global.jobAddresses = [];
+      for (let i = 0; i < 120; i++) global.jobAddresses.push({ id: 'b' + i, data: { city: i % 2 ? 'Lehi' : 'Lehi, UT 84043' } });
+      global.jobAddresses.push({ id: 'salem', data: { city: 'Salem' } });
+      renderQuoteRows([
+        { id: 'in', data: { name: 'In Town', phone: '1', email: 'a@x.com', address: '1 Main St, Lehi 84043', status: 'new' } },
+        { id: 'out', data: { name: 'Out Of Town', phone: '2', email: 'b@x.com', address: '9 Far Rd, Tooele 84074', status: 'new' } },
+        { id: 'thin', data: { name: 'Thin Town', phone: '3', email: 'c@x.com', city: 'Salem', address: '2 Elm St, Salem 84653', status: 'new' } }
+      ]);
+      const rows = document.getElementById('quotesList').querySelectorAll('.row-item');
+      const [rIn, rOut, rThin] = rows;
+      check('render', 'QT-60: a Lehi quote carries no out-of-area pill and no note',
+        rIn && !rIn.querySelector('.quote-area-pill') && !rIn.querySelector('.quote-area-warning'));
+      check('render', 'QT-60: a Tooele quote (town read off the address) wears the pill in the badge line and the note under the address',
+        rOut && rOut.querySelector('.row-name-line .quote-area-pill') && /Outside our area · Tooele/.test(rOut.querySelector('.quote-area-pill').textContent) &&
+        rOut.querySelector('.quote-area-warning') && /We have no houses in Tooele\./.test(rOut.querySelector('.quote-area-warning').textContent),
+        rOut ? rOut.innerHTML.slice(0, 600) : 'no row');
+      check('render', 'QT-60: a Salem quote says how many houses we have there, so the office can decide',
+        rThin && rThin.querySelector('.quote-area-warning') && /Only 1 of our 121 houses is in Salem \(0\.8%\)\./.test(rThin.querySelector('.quote-area-warning').textContent),
+        rThin ? rThin.textContent.slice(0, 300) : 'no row');
+      check('render', 'QT-60: the note is above the possible-existing-customer box and never replaces the Convert button',
+        rOut && rOut.querySelector('[data-converttocust]') !== null);
+      global.jobAddresses = savedBook;
+      renderQuoteRows(fixtures);
+    }
     // every handler the card depends on must survive future edits
     [['data-converttocust', 'Convert to Customer'],
      ['data-previewquoteaddr', 'address map preview'],
@@ -45100,38 +45138,117 @@ suite('170. Measure Roof - a peak is two dots and a grade');
      must have a real order of their own rather than falling to the catch-all, and
      must still be ON SCREEN. Every row is numbered explicitly, and the pictures'
      number is the highest - so an unnumbered row can no longer land after them. */
+  /* ⭐ REPOINTED 2026-12-06, NOT WEAKENED. The six stage rows became THREE STEPS
+     across one bar plus a More tools row (asked, with a screenshot: "I don't
+     understand this at all? Can we simplify it?"). The price row, the Save block,
+     Roof Facts and the photo bar are no longer stage rows at all — they sit INSIDE
+     the ribbon or under More tools — so a check demanding each carry a stage
+     order of its own failed on a layout that is right. What must still be true is
+     the same thing it always was: every row that IS a stage row is numbered, the
+     pictures carry the highest number, and nothing has fallen to the catch-all. */
+  const rmStage = (function(){
+    const open  = admin.indexOf('class="rm-panel rm-toolbar');
+    const ribbonEnd = admin.indexOf('/the ribbon: three steps', open);
+    const moreOpen  = admin.indexOf('id="rmMoreTools"', ribbonEnd);
+    const moreEnd   = admin.indexOf('/rmMoreTools', moreOpen);
+    const restOpen  = admin.indexOf('class="rm-stagerest"', moreEnd);
+    const restEnd   = admin.indexOf('/rm-stagerest', restOpen);
+    const inside = (id, a, b) => { const i = admin.indexOf(id, a); return i !== -1 && i < b; };
+    return {open, ribbonEnd, moreOpen, moreEnd, restOpen, restEnd, inside,
+            ok: open !== -1 && ribbonEnd > open && moreOpen > ribbonEnd && moreEnd > moreOpen && restOpen > moreEnd && restEnd > restOpen};
+  })();
   check('S170', 'the pictures come last, and every row before them is numbered',
     (function(){
       const bar   = /\.rm-tools > \.rm-toolbar\{order:1;/.test(admin);
-      const pr    = /#rmPricePanel\{order:2;/.test(admin);
-      const save  = /\.rm-commit\{order:3;/.test(admin);
-      const facts = /#rmRoofFactsPanel\{order:4;/.test(admin);
-      const photo = /#rmPhotoBar\{order:5;/.test(admin);
-      /* the Attach row is NOT a stage row - it is a card child on a negative
-         order, and the check below is the one that holds it */
-      /* ⚠ THE WRAPPER IS display:contents NOW, so it is not a flex item and carries
-         no order at all - the PICTURES do. Written against the wrapper this check
-         failed on a layout that is right. */
+      const more  = /\.rm-tools > \.rm-moretools\{order:2;/.test(admin);
       const hoist = /> \.rm-stagerest\{display:contents;\}/.test(admin);
       const pics  = /\.rm-stagerest > \.rm-panes\{order:9;\}/.test(admin) && hoist;
-      return bar && pr && save && facts && photo && pics;
+      /* the four old rows are nested now, so they must carry NO stage order — a
+         leftover order rule on one would be a second opinion about where it sits */
+      const noStray = !/#rmPricePanel\{order:/.test(admin) && !/\.rm-commit\{order:/.test(admin) &&
+                      !/#rmRoofFactsPanel\{order:/.test(admin) && !/#rmPhotoBar\{order:/.test(admin);
+      return bar && more && pics && noStray;
     })(),
     'an unnumbered row falls to the catch-all and lands AFTER the pictures, which is how they ended up at y=1261 once already');
   /* ⭐ AND NOTHING THAT IS A CONTROL IS LEFT UNDER THE PICTURES. That is the whole
      of what she asked for, and it is the half a set of order numbers cannot prove. */
   check('S170', 'the capture bar and the Attach row are tools, not a footer',
     (function(){
-      /* ⚠ NEITHER ROW WAS MOVED IN THE MARKUP - both are hoisted by CSS, so this
-         asks what the LAYOUT does, not where the tags sit. The capture bar is
-         numbered above the pictures; the Attach row is a CARD child and rides a
-         negative order above the stage entirely. */
-      const photoUp  = /#rmPhotoBar\{order:5;/.test(admin);
-      const attachUp = /\.rm-attachbar\{order:-1;/.test(admin) &&
-                       /class="rm-attachbar"/.test(admin);
+      if(!rmStage.ok) return false;
+      /* ⚠ BOTH MOVED IN THE MARKUP THIS TIME (2026-12-06): the Attach row is step 3 of
+         the ribbon and the capture button is under More tools, and both of those are
+         stage rows numbered above the pictures. So this asks where the tags SIT, and
+         that the stage holding the pictures holds nothing else. */
+      const attachIn  = rmStage.inside('id="rmAttachBtn"', rmStage.open, rmStage.ribbonEnd);
+      const captureIn = rmStage.inside('id="rmCaptureStreet"', rmStage.moreOpen, rmStage.moreEnd);
+      const picsAlone = !rmStage.inside('id="rmPhotoBar"', rmStage.restOpen, rmStage.restEnd) &&
+                        !rmStage.inside('id="rmCaptureStreet"', rmStage.restOpen, rmStage.restEnd) &&
+                        !rmStage.inside('id="rmAttachBtn"', rmStage.restOpen, rmStage.restEnd);
       const headFirst = /\.rm-card > \.rm-head\{order:-2;\}/.test(admin);
-      return photoUp && attachUp && headFirst;
+      const noHoist   = !/\.rm-attachbar\{order:-1;/.test(admin);
+      return attachIn && captureIn && picsAlone && headFirst && noHoist;
     })(),
     'the capture buttons were the last row of the PICTURE area and Attach sat below the crop panel - both are bottom-of-page buttons she asked to have moved up');
+
+  /* ⭐ THREE STEPS, IN THE ORDER THE JOB IS DONE (2026-12-06). */
+  check('S170', 'the bar is three numbered steps: trace, peaks and grade, attach — in that order',
+    (function(){
+      if(!rmStage.ok) return false;
+      const t = admin.indexOf('id="rmStepTrace"', rmStage.open);
+      const p = admin.indexOf('id="rmStepPeaks"', rmStage.open);
+      const f = admin.indexOf('id="rmStepFinish"', rmStage.open);
+      return t > rmStage.open && p > t && f > p && f < rmStage.ribbonEnd &&
+             /rm-stepnum">1<\/span><span>Trace/.test(admin) &&
+             /rm-stepnum">2<\/span><span>Peaks/.test(admin) &&
+             /rm-stepnum">3<\/span><span>Attach/.test(admin);
+    })(),
+    'the finishing button used to be the first thing on the screen and the tracing tools came after it');
+  check('S170', 'and each step holds its own controls',
+    (function(){
+      if(!rmStage.ok) return false;
+      const t = admin.indexOf('id="rmStepTrace"', rmStage.open);
+      const p = admin.indexOf('id="rmStepPeaks"', rmStage.open);
+      const f = admin.indexOf('id="rmStepFinish"', rmStage.open);
+      const inStep = (id, a, b) => rmStage.inside(id, a, b);
+      return inStep('id="rmDrawBtn"', t, p) && inStep('id="rmRecentreBtn"', t, p) &&
+             inStep('id="rmPeakAddBtn"', p, f) && inStep('id="rmGradeBtn"', p, f) && inStep('id="rmDifficulty"', p, f) &&
+             inStep('id="rmCommitPanel"', f, rmStage.ribbonEnd) && inStep('id="rmAttachBtn"', f, rmStage.ribbonEnd) &&
+             inStep('id="rmCloseBtn"', f, rmStage.ribbonEnd);
+    })(),
+    'a step heading over somebody else\'s controls is worse than no heading');
+  /* ⚠ ONE GOLD BUTTON AT THE FINISH. Attach does everything Save does and more
+     ([[MR-25]], [[MR-26]]); two gold buttons side by side were two answers to "how
+     do I finish" and nobody could tell which from the labels. */
+  check('S170', 'Save to this quote is a link now, and Attach is the one gold button in step 3',
+    (function(){
+      if(!rmStage.ok) return false;
+      const f = admin.indexOf('id="rmStepFinish"', rmStage.open);
+      const step3 = admin.slice(f, rmStage.ribbonEnd);
+      const commitTag = (step3.match(/<button[^>]*id="rmCommitBtn"[^>]*>/) || [''])[0];
+      const golds = (step3.match(/class="[^"]*btn-gold[^"]*"/g) || []).length;
+      const second = step3.indexOf('class="rm-second"');
+      return !!commitTag && !/btn-gold/.test(commitTag) && golds === 1 &&
+             /id="rmAttachBtn"/.test((step3.match(/<button[^>]*btn-gold[^>]*>/) || [''])[0]) &&
+             second !== -1 && step3.indexOf('id="rmCommitBtn"') > second;
+    })(),
+    'the gold one gets pressed - that is the whole of the 2026-08-25 feet-without-price bug, and it must not come back as two gold buttons');
+  /* ⭐ THE ONCE-A-SEASON TOOLS ARE BEHIND ONE LINK, SHUT UNTIL ASKED FOR. */
+  check('S170', 'the rare tools sit under More tools, collapsed by default, with the toggle wired',
+    (function(){
+      if(!rmStage.ok) return false;
+      const under = id => rmStage.inside(id, rmStage.moreOpen, rmStage.moreEnd);
+      return /id="rmMoreTools" style="display:none;"/.test(admin) &&
+             /getElementById\('rmMoreToolsBtn'\)\.addEventListener\('click'/.test(admin) &&
+             under('id="rmRoofFactsPanel"') && under('id="rmPhotoBar"') && under('id="rmCaptureStreet"') &&
+             under('id="rmAddManualBtn"') && under('id="rmLoadBtn"') && under('id="rmHeightPanel"');
+    })(),
+    'Roof Facts, the photo panel, the capture row and the eave line were four fixed rows in front of the house on every quote');
+  /* ⚠ THE WRITE, NOT THE NAME. The first draft matched /rmMoreTools/ and was satisfied by
+     the BUTTON's id (rmMoreToolsBtn) two lines down, so deleting the fold-away lines
+     passed — caught by the red-check on the day it was written. */
+  check('S170', 'and rmReset folds More tools away for the next house',
+    (function(){ const r = extractFn(admin, 'rmReset') || ''; const a = r.indexOf("getElementById('rmMoreTools')"); const b = a === -1 ? -1 : r.indexOf("moreTools.style.display = 'none'", a); return a !== -1 && b !== -1 && b - a < 160; })(),
+    'left open it hands the next quote a screen with the rare tools back in front of the picture');
   check('S170', 'and nothing in that column is allowed to take the whole height',
     !/\.rm-tools > \.rm-toolbar\{order:1; flex:1 0 100%/.test(admin) &&
     /\.rm-tools > \.rm-toolbar\{order:1; flex:0 0 auto;/.test(admin),
@@ -69447,4 +69564,80 @@ suite('435. Their own calendar dates show on the Schedule row and the All Custom
   check('S435', 'both badge styles are in the Schedule’s stylesheet',
     /\.awaybadge\{display:inline-block;background:#fbefd9/.test(admin) && /\.windowbadge\{display:inline-block;background:#eef1f5/.test(admin));
   check('S435', 'the Schedule row leaves the pin to its STUCK badge', /if\(f\.kind==='pinned'\)return;/.test(stripped));
+}
+
+suite('436. A quote from outside where we work is said on the card');
+{
+  /* [[QT-60]], 2026-11-23. Addie: "can we have a boundary with a warning outside our boundary? We don't do
+     toole, north salt lake, salem ... if it has a low percentage of houses then we probably don't do those
+     on the regular." The boundary is READ OFF THE BOOK — a town is ours when it holds at least
+     SERVICE_AREA_MIN_SHARE of the customers — so the check RUNS the rule over a fixture book rather than
+     matching a list of towns. Her three examples hold 0, 1 and 5 houses on the live book of 964. */
+  const names = ['serviceAreaCounts', 'quoteTownOf', 'quoteAreaCheck', 'quoteAreaWords', 'quoteAreaPillHtml', 'quoteAreaWarningHtml'];
+  const srcs = names.map(n => extractFn(admin, n));
+  const ecc = extractFn(admin, 'extractCleanCity');
+  const shareSrc = (admin.match(/const SERVICE_AREA_MIN_SHARE = [^;]+;/) || [''])[0];
+  check('S436', 'the rule and its helpers were found', srcs.every(Boolean) && !!ecc && !!shareSrc, names.filter((n, i) => !srcs[i]).join(', '));
+  if (srcs.every(Boolean) && ecc && shareSrc) {
+    const F = new Function('esc', 'let serviceAreaMemo = null;' + shareSrc + ecc + srcs.join('\n') +
+      ';return {counts: serviceAreaCounts, town: quoteTownOf, check: quoteAreaCheck, words: quoteAreaWords, pill: quoteAreaPillHtml, note: quoteAreaWarningHtml, ' +
+      'reset: function(){ serviceAreaMemo = null; }, share: SERVICE_AREA_MIN_SHARE};')(s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'));
+    check('S436', 'the line is one house in a hundred', F.share === 0.01, String(F.share));
+    /* A book shaped the way the real one is: the big towns, one EXACTLY on the line, one just under it, and
+       her three examples. 1000 houses, so Vineyard (10) is exactly 1% and in, Lindon (9) is 0.9% and out.
+       ⚠ EXACTLY, not near: the first draft had 985 houses, Vineyard sat at 1.02%, and a sabotage turning
+       `>=` into `>` sailed through — the boundary check could not fail. */
+    const book = [];
+    const add = (town, n) => { for (let i = 0; i < n; i++) book.push({ id: town + i, data: { city: i % 3 === 0 ? town + ', UT 84000' : town } }); };
+    add('Lehi', 915); add('American Fork', 60); add('Vineyard', 10); add('Lindon', 9); add('Salem', 5); add('North Salt Lake', 1);
+    const c = F.counts(book);
+    check('S436', 'RUN: the book is counted by cleaned town — "Lehi, UT 84000" and "Lehi" are one town', c.total === 1000 && c.counts.lehi === 915 && c.counts['american fork'] === 60);
+    const salem = F.check({ city: 'Salem', address: '2 Elm St, Salem 84653' }, book);
+    check('S436', 'RUN: Salem (5 houses, 0.5%) is outside', salem && salem.town === 'Salem' && salem.count === 5 && salem.total === 1000, JSON.stringify(salem));
+    check('S436', 'RUN: its words name the count so the office can judge', F.words(salem) === 'Only 5 of our 1000 houses are in Salem (0.5%).', F.words(salem));
+    const nsl = F.check({ city: 'North Salt Lake' }, book);
+    check('S436', 'RUN: North Salt Lake (1 house) is outside, and one house reads "is"', nsl && nsl.count === 1 && /^Only 1 of our 1000 houses is in North Salt Lake/.test(F.words(nsl)));
+    const tooele = F.check({ address: '9 Far Rd, Tooele 84074' }, book);
+    check('S436', 'RUN: Tooele (no houses) is outside, with the town read off the ADDRESS when the quote has no city', tooele && tooele.town === 'Tooele' && tooele.count === 0 && F.words(tooele) === 'We have no houses in Tooele.');
+    check('S436', 'RUN: Lehi is inside, whatever the case or the state and zip around it',
+      F.check({ city: 'lehi' }, book) === null && F.check({ city: 'Lehi, UT 84043' }, book) === null && F.check({ address: '1 Main St, Lehi 84043' }, book) === null);
+    check('S436', 'RUN: a town exactly on the line is inside, one just under it is outside (Vineyard 10 in, Lindon 9 out)',
+      F.check({ city: 'Vineyard' }, book) === null && F.check({ city: 'Lindon' }, book) !== null);
+    check('S436', 'RUN: the city on the quote wins over the address when both are there',
+      (F.check({ city: 'Salem', address: '1 Main St, Lehi' }, book) || {}).town === 'Salem');
+    check('S436', 'RUN: no town anywhere on the quote → nothing said (never a warning about a blank)',
+      F.check({}, book) === null && F.check({ city: '', address: '' }, book) === null && F.check({ address: '84043' }, book) === null && F.check(null, book) === null);
+    F.reset();
+    check('S436', 'RUN: a book that has not loaded says nothing — fail safe while loading, not every card shouting',
+      F.check({ city: 'Tooele' }, []) === null && F.check({ city: 'Tooele' }, null) === null && F.check({ city: 'Tooele' }, [{ id: 'x', data: {} }]) === null);
+    check('S436', 'RUN: the pill and the note are empty strings for a town we work, so they add nothing to ~50 ordinary cards',
+      F.pill({ city: 'Lehi' }, book) === '' && F.note({ city: 'Lehi' }, book) === '');
+    const pill = F.pill({ city: 'Tooele' }, book), note = F.note({ city: 'Tooele' }, book);
+    check('S436', 'RUN: the pill names the town and carries the words as its title', /class="status-pill quote-area-pill"/.test(pill) && /Outside our area &middot; Tooele/.test(pill) && /title="We have no houses in Tooele\."/.test(pill), pill);
+    check('S436', 'RUN: the note names the town, the count and that it is a check, not a refusal', /class="quote-area-warning"/.test(note) && /Outside our usual area — Tooele\./.test(note) && /check before pricing or converting/.test(note), note);
+    const evil = F.note({ city: 'Tooele<b>x</b>' }, book) + F.pill({ city: 'Tooele<b>x</b>' }, book);
+    check('S436', 'RUN: the town goes through esc — a typed town cannot open a tag', !/<b>/.test(evil) && /&lt;b/.test(evil), evil);
+    /* the memo: once per render. Mutating the list without changing its length is served from the memo
+       (the documented limit), and clearing the memo — which renderQuoteRows does at its top — recounts. */
+    F.reset();
+    const live = book.slice();
+    F.counts(live);
+    live[0].data.city = 'Tooele';
+    check('S436', 'RUN: the same list at the same length is answered from the memo', F.counts(live).counts.tooele === undefined);
+    F.reset();
+    check('S436', 'RUN: and a cleared memo recounts', F.counts(live).counts.tooele === 1);
+    live[0].data.city = 'Lehi, UT 84000';
+  }
+  const rqr = (() => { const s = admin.indexOf('function renderQuoteRows(filtered){'); const e = admin.indexOf('attachDeleteHandlers(list);', s); return s === -1 || e === -1 ? '' : stripComments(admin.slice(s, e)); })();
+  check('S436', 'renderQuoteRows was found', rqr.length > 1000);
+  check('S436', 'the card asks both helpers, against the live book', /quoteAreaPillHtml\(d, jobAddresses\)/.test(rqr) && /quoteAreaWarningHtml\(d, jobAddresses\)/.test(rqr));
+  check('S436', 'the pill sits inside the badge line — after it opens, before the address button closes it',
+    rqr.indexOf('row-name-line') < rqr.indexOf('quoteAreaPillHtml(d, jobAddresses)') && rqr.indexOf('quoteAreaPillHtml(d, jobAddresses)') < rqr.indexOf('address-link-btn'));
+  check('S436', 'the note comes after the phone line and before the contact-match box',
+    rqr.indexOf('row-phone-line') < rqr.indexOf('quoteAreaWarningHtml(d, jobAddresses)') && rqr.indexOf('quoteAreaWarningHtml(d, jobAddresses)') < rqr.indexOf('quoteContactMatchHtml(item)'));
+  check('S436', 'the memo is cleared at the top of every render', /serviceAreaMemo = null;/.test(rqr) && rqr.indexOf('serviceAreaMemo = null;') < rqr.indexOf('filtered.forEach('));
+  check('S436', 'it warns, it never refuses — nothing on the card is gated on the rule (only the two html helpers ask it)',
+    !/quoteAreaCheck\(/.test(rqr) && (stripComments(admin).match(/quoteAreaCheck\(/g) || []).length === 3);
+  check('S436', 'nothing writes a service-area answer to a quote or a customer — it is derived on every draw',
+    !/(updateDoc|setDoc|addDoc)\([^;]*(serviceArea|quoteArea|outOfArea)/.test(stripComments(admin)));
 }
