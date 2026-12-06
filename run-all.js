@@ -6515,6 +6515,8 @@ suite('10f. Portal sign-in reads, and multi-property customers');
     } else {
       const dom = new JSDOM('<div id="invHouses"></div>');
       const render = new Function('document', 'escapeHtmlPortal', 'portalNiceDate', 'fmt',
+        /* [[SCH-171]] the row's scheduling line asks portalScheduleHidden — lifted, never stubbed */
+        (extractFn(idx, 'portalScheduleHidden') || '') + '\n' +
         'return function(houses){ var portalHouses = houses;\n' + rphSrc +
         '\nrenderPortalHouses(); return document.getElementById("invHouses"); };'
       )(dom.window.document,
@@ -6540,6 +6542,13 @@ suite('10f. Portal sign-in reads, and multi-property customers');
         render([{ address: '1 Elm' }, { address: '2 Oak' }]).innerHTML.indexOf('Name not on file') !== -1,
         'dropping the row would leave a list that no longer adds up to the total');
 
+      /* [[SCH-171]] the owner, 2026-11-25: "Everything about scheduling is turned off in virtual office". This suite runs on
+         the real clock, which is the 2026 season until New Year's Day, so the rows must carry no scheduled/installed line. */
+      if (new Date().getFullYear() < 2027) {
+        check('multi-house', 'this season no row says when a house is scheduled or that it is installed',
+          !/scheduled for|installed|not scheduled yet|Oct 3/i.test(two.innerHTML) && two.innerHTML.indexOf('2 Oak') !== -1,
+          'the portal shows nothing about scheduling in the 2026 season');
+      }
       const one = render([{ name: 'Solo Jones', address: '9 Vine', housePrice: 200 }]);
       check('multi-house', 'the ordinary one-house customer sees nothing at all',
         one.style.display === 'none',
@@ -17222,7 +17231,8 @@ suite('Suite 46. Nobody is hung before the month they asked for');
          every fixture below still gets the four-town answer it was written for. */
       dayLimitSrc({haveDates: true}) +
       fn('dayTownList') + fn('dayTownCount') + fn('maxTownsPerDay') +
-      fn('thanksgivingDate') + STAFF_SRC + fn('houseDeadline') + fn('nextInstallDayFor') +
+      (admin.match(/let INSTALL_WINDOWS_FROM = '[^']+';/) || [''])[0] + fn('installWindowsLiveFor') + /* [[SCH-170]] houseDeadline asks whether a window copy is live — lifted, never stubbed */
+        fn('thanksgivingDate') + STAFF_SRC + fn('houseDeadline') + fn('nextInstallDayFor') +
       src + 'this.run = enforceInstallTiming;';
     /* ⚠ Same guard as the portalRsvp sandbox — this one has gone stale twice
        (houseDeadline, then nextInstallDayFor), and each time the whole run died on a
@@ -17252,6 +17262,7 @@ suite('Suite 46. Nobody is hung before the month they asked for');
            also asks. Leaving it out is a ReferenceError inside a forEach, which
            surfaces as the whole suite dying with no failure list; stubbing it would
            make every claim below about WHICH day is chosen a claim about the stub. */
+        (admin.match(/let INSTALL_WINDOWS_FROM = '[^']+';/) || [''])[0] + fn('installWindowsLiveFor') + /* [[SCH-170]] houseDeadline asks whether a window copy is live — lifted, never stubbed */
         fn('thanksgivingDate') + STAFF_SRC + fn('houseDeadline') + fn('nextInstallDayFor') +
         src + 'this.run = enforceInstallTiming;'
       ).call(sb, SEASON,
@@ -61865,6 +61876,7 @@ suite('Suite 316. Closest to a date the office typed');
     fn('anyStampMillis') + fn('prefSpecificDate') +
     fn('isoToLocalDate') + fn('addWorkingDays') + fn('workingDaysBetween') +
     fn('staffDateWindowEnd') + fn('deadlineIsClose') + fn('newHangWaitDays') +
+    (admin.match(/let INSTALL_WINDOWS_FROM = '[^']+';/) || [''])[0] + fn('installWindowsLiveFor') + /* [[SCH-170]] the floor and the ceiling ask whether a window copy is live — lifted, never stubbed */
     fn('houseAllowedFrom') + fn('houseDeadline') + fn('houseInstallPriority') +
     'this.from = houseAllowedFrom; this.until = houseDeadline; this.pri = houseInstallPriority;' +
     'this.close = deadlineIsClose; this.waited = newHangWaitDays; this.wd = workingDaysBetween;';
