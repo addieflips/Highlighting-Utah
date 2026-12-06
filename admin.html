@@ -5930,8 +5930,10 @@
                card child: an unnumbered child defaults to 0, so numbering some and
                not others would put the unnumbered ones FIRST, above the heading. */
             #roofMeasureOverlay .rm-card > .rm-head{order:-2;}
-            #roofMeasureOverlay .rm-attachbar{order:-1; margin:0 0 6px !important;
-              border-top:0 !important; border-bottom:1px solid var(--line); padding:0 0 10px !important;}
+            /* ⛔ THE NEGATIVE ORDER IS GONE (2026-12-06). The Attach row is step 3 of the
+               ribbon now and sits inside it; its layout rule is with the other step rules
+               at the end of this sheet. The head keeps -2 so it stays first whatever else
+               the card gains. */
             #roofMeasureOverlay .rm-card{height:100%; max-height:100%; overflow-y:auto; display:flex; flex-direction:column; padding:12px 16px;}
             /* ⚠ NEVER SHRINK BELOW ITS OWN CONTENT. flex:1 1 auto let the stage be
                squeezed to less than the rows inside it, and a flex item that is too
@@ -5983,8 +5985,12 @@
                it deterministic, and it is cheaper than a tool whose pictures fall
                off the bottom. The clamp keeps it sane on a small laptop and lets it
                grow on a real monitor. */
+            /* ⚠ 290 IS THE NEW SUM (2026-12-06): overlay and card padding, the heading
+               line, the ribbon at its fixed height, the collapsed More tools row and the
+               gaps between them. It was 528 when six rows stood here. With More tools
+               OPEN the card scrolls, by design — see the note on that row. */
             #roofMeasureOverlay .rm-stagerest > .rm-panes{flex:0 0 auto;
-              height:clamp(150px, calc(100vh - 528px), 560px);}
+              height:clamp(150px, calc(100vh - 290px), 680px);}
             #roofMeasureOverlay .rm-panes > .rm-pane{min-height:0;}
             #roofMeasureOverlay .rm-canvas{width:100%; height:100%; min-height:120px;}
 
@@ -6122,7 +6128,10 @@
                jumping while dots go down, and it still scrolls inside itself when
                the notes get long. It is simply no longer sized as though it were
                the only thing above the house. */
-            #roofMeasureOverlay .rm-tools > .rm-toolbar{height:104px; align-content:flex-start; overflow-y:auto; overscroll-behavior:contain;}
+            /* ⭐ 172 NOW (2026-12-06): the bar is three columns side by side instead of six
+               rows, so it can afford to be taller than the 104 it was squeezed to, and the
+               house still gains about 200px because four fixed rows left the stack. */
+            #roofMeasureOverlay .rm-tools > .rm-toolbar{height:172px; align-content:flex-start; overflow-y:auto; overscroll-behavior:contain;}
             #roofMeasureOverlay #rmDrawHint,
             #roofMeasureOverlay #rmCornerNote,
             #roofMeasureOverlay #rmCornerMode,
@@ -6131,10 +6140,10 @@
             #roofMeasureOverlay #rmSkyNote,
             #roofMeasureOverlay #rmDatumNote{
               white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
-              max-width:44ch; min-width:0; display:inline-block; vertical-align:middle;
+              max-width:100%; min-width:0; display:inline-block; vertical-align:middle;
             }
             #roofMeasureOverlay #rmDrawHint{font-size:10.5px; margin:0;}
-            #roofMeasureOverlay .rm-tools p:has(kbd){display:none;}
+            /* (the Enter / backspace line shows again since 2026-12-06 — step 1 has the room) */
             #roofMeasureOverlay .rm-commit{padding:4px 7px; gap:4px 8px;}
             #roofMeasureOverlay .rm-commit .rm-cell{padding:1px 6px;}
             #roofMeasureOverlay .rm-commit .rm-cell .rm-val{font-size:14px;}
@@ -6319,15 +6328,12 @@
                own floor, so it absorbs the leftover height the wrapper used to. */
             #roofMeasureOverlay #rmWorkStage > .rm-stagerest{display:contents;}
             #roofMeasureOverlay .rm-panes{order:-1; flex:1 0 100%;}
-            #roofMeasureOverlay #rmPricePanel{order:2;}
-            #roofMeasureOverlay .rm-commit{order:3;}
+            /* (price and Save carry no stage order since 2026-12-06: they sit inside steps 2 and 3) */
                         /* ⚠ ROOF FACTS IS THE ONE ROW UP HERE THAT IS READING RATHER THAN DOING,
                and it was 92px of the budget. Capped and scrolled rather than hidden:
                it is where Google's own footage shows up, which is the number used to
                sanity-check a trace, so taking it off the screen is not mine to do. */
-            #roofMeasureOverlay #rmRoofFactsPanel{order:4; flex:0 0 auto; max-height:46px;
-              overflow-y:auto; overscroll-behavior:contain;}
-            #roofMeasureOverlay #rmPhotoBar{order:5; flex:0 0 auto; align-self:stretch;}
+            /* (Roof Facts and the photo bar live under More tools since 2026-12-06, uncapped) */
             /* ⚠ THE HIGHEST NUMBER ON PURPOSE. An unnumbered row defaults to 0 and
                would land BEFORE everything; a row numbered by hand later should land
                above the pictures rather than under them, so the gap 6-8 is left free
@@ -6341,11 +6347,10 @@
                for it. Numbered 8: immediately above the pictures, where it was. */
             #roofMeasureOverlay .rm-stagerest > *{order:8;}
             #roofMeasureOverlay .rm-stagerest > .rm-panes{order:9;}
-            #roofMeasureOverlay #rmPhotoBar{order:5;}
-            #roofMeasureOverlay .rm-tools > .rm-toolbar{display:flex; flex-wrap:wrap; align-items:center; gap:6px 9px;}
+            /* (the bar is a three-column grid since 2026-12-06 — the rule is at the end of this sheet) */
             /* Inside the bar a part is a group separated by a rule to its LEFT,
                because the flow is now sideways. */
-            #roofMeasureOverlay .rm-tools .rm-part{margin:0; padding:0 0 0 9px; border-top:0; border-left:1px solid var(--line); display:flex; flex-wrap:wrap; align-items:center; gap:5px 8px;}
+            #roofMeasureOverlay .rm-tools .rm-part{margin:0; padding:0; border:0; display:flex; flex-wrap:wrap; align-items:center; gap:5px 8px;}
             #roofMeasureOverlay .rm-tools .rm-part > .rm-lbl{margin:0 2px 0 0;}
             #roofMeasureOverlay .rm-tools .rm-sub{margin:0; flex:0 0 100%;}
             #roofMeasureOverlay .rm-tools #rmResults{display:flex; gap:10px; align-items:center;}
@@ -6358,7 +6363,7 @@
             /* The last line: price, Save and the captures side by side. The Save
                block lays out sideways too - the figures, what the feet decide and
                the button in a row rather than a stack. */
-            #roofMeasureOverlay .rm-commit{order:3; flex:0 0 auto; min-width:0; align-self:stretch; display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px;}
+            #roofMeasureOverlay .rm-commit{flex:0 0 auto; min-width:0; display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px;}
             /* ⚠ THE HEADING AND THE SENTENCE COST TWO FULL LINES OF THE BAR. The
                gold button says "Save to this quote" itself, so a heading above it
                saying the same words is the one thing here that can go without
@@ -6378,7 +6383,7 @@
                bar on top of the pictures and pushed them to y=687 in a 686px window.
                Full size, correct, and one pixel below the fold: the tool opened looking
                like it had no house at all, for the second time and a different reason. */
-            #roofMeasureOverlay #rmPricePanel{order:2; flex:0 0 auto; align-self:stretch; display:flex; flex-wrap:wrap; align-items:center; gap:6px 9px;}
+            #roofMeasureOverlay #rmPricePanel{flex:0 0 auto; display:flex; flex-wrap:wrap; align-items:center; gap:6px 9px;}
             #roofMeasureOverlay #rmPricePanel > *{margin:0;}
             @media (max-width: 899px){
               /* (nothing to stack: .rm-tools is display:contents) */
@@ -6439,14 +6444,35 @@
             #roofMeasureOverlay .rm-second button:hover{color:#fff;}
             #roofMeasureOverlay .rm-second button:disabled{opacity:.4; cursor:not-allowed; text-decoration:none;}
             #roofMeasureOverlay .rm-saidit{font-size:10.5px; color:#B9C9BC; margin:6px 0 0; text-align:center; line-height:1.45;}
+            /* ---- three steps and the More tools row (2026-12-06) ----
+               ⚠ LAST IN THE SHEET ON PURPOSE. Several rules above set padding, gap and
+               display on the same selectors at the same specificity; same-specificity
+               rules are decided by source order, and these have to win. */
+            #roofMeasureOverlay .rm-tools > .rm-toolbar{display:grid; grid-template-columns:minmax(0,1.05fr) minmax(0,1.3fr) minmax(0,1.15fr); gap:0 12px; align-items:stretch; padding:6px 10px 4px;}
+            #roofMeasureOverlay .rm-step{min-width:0; min-height:0; overflow-y:auto; overscroll-behavior:contain; display:flex; flex-direction:column; align-items:flex-start; gap:5px; padding-right:12px; border-right:1px solid var(--line);}
+            #roofMeasureOverlay .rm-step:last-child{border-right:0; padding-right:0;}
+            #roofMeasureOverlay .rm-step > *{max-width:100%; margin:0;}
+            #roofMeasureOverlay .rm-stephead{display:flex; align-items:center; gap:6px; width:100%; font-size:12px; font-weight:700; color:var(--ink); padding-bottom:3px; border-bottom:1px dotted var(--line);}
+            #roofMeasureOverlay .rm-stepnum{display:inline-flex; align-items:center; justify-content:center; width:18px; height:18px; border-radius:50%; background:var(--ink); color:#fff; font-size:11px; font-weight:800; flex:0 0 auto;}
+            #roofMeasureOverlay .rm-stepsub{font-weight:400; color:var(--slate); font-size:10.5px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+            #roofMeasureOverlay .rm-step .rm-part{width:100%;}
+            #roofMeasureOverlay .rm-step .rm-commit{width:100%; box-sizing:border-box;}
+            #roofMeasureOverlay .rm-attachbar{width:100%; display:flex; flex-wrap:wrap; gap:6px 8px; align-items:center;}
+            #roofMeasureOverlay .rm-attachbar .btn-gold{padding:7px 14px; font-size:12.5px; font-weight:700;}
+            #roofMeasureOverlay #rmStatus{flex:1 1 100%; font-size:11.5px;}
+            #roofMeasureOverlay .rm-tools > .rm-moretools{order:2; flex:0 0 auto; align-self:stretch; font-size:11px; padding:0 2px;}
+            #roofMeasureOverlay .rm-moretools > button{border:0; background:none; padding:0; font:inherit; font-size:11.5px; font-weight:700; color:var(--dusk); cursor:pointer; text-decoration:underline; text-underline-offset:2px;}
+            #roofMeasureOverlay .rm-moretools-hint{color:var(--slate); margin-left:8px;}
+            #roofMeasureOverlay #rmMoreTools{flex-direction:column; gap:8px; margin-top:8px;}
+            #roofMeasureOverlay #rmMoreTools .rm-sub{display:block;}
+            #roofMeasureOverlay #rmMoreTools .rm-part{margin-top:6px; padding-top:6px; border-top:1px solid var(--line);}
           </style>
               <div class="rm-head">
           <h3 id="rmTitle" style="margin:0 0 4px; font-family:'Fraunces',serif; font-size:19px;">Measure Roof</h3>
-          <p id="rmSubtitle" style="font-size:12.5px; color:var(--slate); margin:0 0 12px;">Trace the roofline on the sky view, then say where the peaks are. Street View is for the grade and for the picture.</p>
+          <p id="rmSubtitle" style="font-size:12.5px; color:var(--slate); margin:0 0 12px;">Three steps, left to right: trace the roofline on the sky view, add the peaks, then Attach &mdash; the feet, the price and the street photo go on the quote and the tool closes.</p>
           <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:12px;">
             <input type="hidden" id="rmAddress">
             <p id="rmAddressShown" style="flex:1 1 320px; min-width:220px; margin:0; font-size:13px; color:var(--slate);"></p>
-            <button type="button" class="btn btn-outline btn-sm" id="rmLoadBtn" title="Load this address again">&#10227; Reload the imagery</button>
           </div>
               </div>
 
@@ -6464,14 +6490,29 @@
 
           <div id="rmWorkStage">
             <div class="rm-tools">
-              <!-- ⚠ rm-toolbar, NOT just rm-panel. The height cap that stops this bar
+<!-- ⚠ rm-toolbar, NOT just rm-panel. The height cap that stops this bar
                    changing size was written against ".rm-tools > .rm-panel", and the
                    price panel and Roof Facts are .rm-panel too - so both were pinned to
                    190px, inflating a 10px row and a 60px one. A shared class is not a
                    name; this one is. -->
-              <div class="rm-panel rm-toolbar">
-
-                <!-- ⚠ NO TYPE PICKER. Owner: "we only do perimeter so get rid of
+                            <!-- ⭐ THREE NUMBERED STEPS, LEFT TO RIGHT (2026-12-06). Asked, with a
+                   screenshot of the six stacked rows that used to sit here: "I don't
+                   understand this at all? Can we simplify it?" — then "Yes, build it."
+                   Nothing about what the tool DOES changed; what changed is that the
+                   controls now sit in the order the job is done: 1 trace the roofline,
+                   2 name the peaks and read the grade, 3 attach. The price row, the Save
+                   block and the Attach buttons live INSIDE those columns instead of being
+                   four more rows in front of the house, and the once-a-season tools sit
+                   behind one More tools link on the row underneath.
+                   ⚠ STILL ONE BAR OF ONE FIXED HEIGHT ([[MR-09]]: the picture must not move
+                   while a dot goes down) and STILL every control above the pictures
+                   ([[MR-22]]). Each column scrolls inside itself when its lists grow.
+                   ⚠ EVERY ID AND HANDLER IS UNTOUCHED — the elements moved parents, nothing
+                   was rebuilt. Suite 170 reads the column order and run-all S268 the ids. -->
+              <div class="rm-panel rm-toolbar rm-ribbon">
+                <div class="rm-step" id="rmStepTrace">
+                <div class="rm-stephead"><span class="rm-stepnum">1</span><span>Trace the roofline</span><span class="rm-stepsub">click the corners on the sky view</span></div>
+<!-- ⚠ NO TYPE PICKER. Owner: "we only do perimeter so get rid of
                      the ground and ridge buttons too." Ridge and Ground were
                      three buttons, a keyboard shortcut each and two rows of
                      figures, for two kinds of run this business does not sell.
@@ -6547,57 +6588,11 @@
                   <kbd>Enter</kbd> finish a side &middot; <kbd>&#9003;</kbd> undo a point
                 </p>
 
-              <!-- The height a sky-view click is assumed to be at. Sky view
-                   cannot see height, so it has to be told once - and Street
-                   View is what tells it. -->
-              <!-- ⭐ THE HEIGHT IS A LINE, NOT A PANEL (2026-08-25). A whole
-                   panel — a number box, three presets and two notes — asked
-                   about something that answers itself: Street View measures the
-                   eave, and failing that it is a one-storey house. rmDatumNote
-                   already said which of the three it was, so that sentence IS
-                   the status and everything around it was scaffolding.
-                   ⭐ AND THE TYPED HEIGHT IS GONE ALTOGETHER (2026-08-25).
-                   Owner: "we dont want anything like using garage door to
-                   measure height because then we go pixel for pixel but there
-                   is depth and more stuff like that, so we want it to find the
-                   height through proper geometry", and of this very panel:
-                   "also meaning we dont need this: Eave 10 ft — ASSUMED, one
-                   storey … 1 storey / 2 storey / Ground".
+                              </div><!-- /step 1 -->
 
-                   ⚠ A BOX THAT SAYS 10 IS AN ANSWER, and it was the answer
-                   under every dot on every house nobody had measured. The
-                   presets are worse: "1 storey" is a guess wearing a button.
-                   Height now comes from the one place it can be seen — a ray
-                   from the street meeting a real wall — and where that has not
-                   happened yet the tool says so and asks for one click rather
-                   than quietly filling in ten feet.
-
-                   ⚠ THE OVERRULE IS NOT LOST, it moved to the picture: a
-                   shift-drag on a dot in Street View sets its height by eye,
-                   against the photograph, which is a better overrule than a
-                   number typed into a box with nothing to check it against. -->
-              <div class="rm-part" id="rmHeightPanel" style="display:none;">
-                <p id="rmDatumNote" style="font-size:12px; color:var(--dusk); margin:0; font-weight:600;"></p>
-                <button type="button" id="rmMoreBtn" style="border:0; background:none; padding:4px 0 0; font-size:11px; color:var(--slate); cursor:pointer; text-decoration:underline;">More options</button>
-                <div id="rmMoreBox" style="display:none; margin-top:8px; border-top:1px dotted var(--line); padding-top:8px;">
-                  <p class="rm-sub" style="margin-bottom:6px;">The roofline is traced from above, where lengths measure true. Height only matters where the roof climbs, and that is what a peak is &mdash; add one and read its grade off the picture.</p>
-                  <!-- ⭐ HER OWN LOOK SPEED. It lives in More options because the
-                       toolbar is height-capped on purpose and she has asked three
-                       times not to scroll to reach a tool - a control nobody
-                       touches twice a season must not cost the picture any room. -->
-                  <div style="display:flex; align-items:center; gap:8px; margin-top:6px;">
-                    <label for="rmLookSpeed" style="font-size:11px; color:var(--slate); white-space:nowrap;">Look speed</label>
-                    <input type="range" id="rmLookSpeed" min="0.5" max="6" step="0.1" style="flex:1 1 auto; max-width:170px;">
-                    <span id="rmLookSpeedNote" style="font-size:11px; color:var(--slate); min-width:70px;"></span>
-                  </div>
-                  <p style="font-size:10.5px; color:var(--slate); margin:8px 0 0; line-height:1.7;">
-                    <kbd>Esc</kbd> cancel &middot; <kbd>A</kbd> all suggested on/off &middot;
-                    <kbd>C</kbd> capture sky &middot; <kbd>V</kbd> capture street
-                  </p>
-                </div>
-              </div>
-
-              <!-- ⛔ MAKE IT EASIER TO SEE IS GONE (2026-08-26), asked for in the
+                <div class="rm-step" id="rmStepPeaks">
+                <div class="rm-stephead"><span class="rm-stepnum">2</span><span>Peaks and grade</span><span class="rm-stepsub">a peak adds the climb between two dots</span></div>
+<!-- ⛔ MAKE IT EASIER TO SEE IS GONE (2026-08-26), asked for in the
                    same breath as the auto-detect controls. Brightness and contrast
                    sliders over a satellite tile and a street photograph: they
                    changed how the pictures looked and nothing about what was
@@ -6608,7 +6603,7 @@
                    exactly as Google served them. -->
 
               <div class="rm-part">
-                <div class="rm-lbl">Measured</div>
+                <!-- (no "Measured" label since 2026-12-06 — the results row says it, and the two together read "Measured Measured 0 ft") -->
                 <div id="rmResults"></div>
                 <div id="rmRuns" style="margin-top:8px;"></div>
                 <!-- ⭐ THE GRADE TOOL (2026-08-27). Owner: "build a tool where you
@@ -6640,32 +6635,91 @@
                   Drag along the sloping edge of a gable in the street picture.
                   <span style="opacity:.75;">It reads true looking square at the gable end, and flattens as you go round.</span>
                 </div>
-                <!-- ⭐ A SIDE THAT CANNOT BE SEEN IS STILL A SIDE (2026-08-25).
-                     Street View has not driven most back gardens and the sky
-                     view cannot see a wall, so back and side features were
-                     measured on paper and then had nowhere to go — they were
-                     added to the footage by hand afterwards, off the record.
-                     ⚠ IT IS MARKED `manual` SO IT NEVER LOOKS MEASURED. A typed
-                     number and a traced one are different kinds of claim, and
-                     the list says which is which. -->
-                <div class="rm-part">
-                  <button type="button" class="btn btn-outline btn-sm" id="rmAddManualBtn" style="width:100%; justify-content:center; padding:3px 8px; font-size:11px;">+ Add a side by hand</button>
-                  <div id="rmManualBox" style="display:none; margin-top:7px;">
-                    <div style="display:flex; gap:5px; flex-wrap:wrap;">
-                      <input type="text" id="rmManualName" placeholder="Name, e.g. Back" style="flex:1 1 96px; min-width:80px; padding:6px 8px; border-radius:8px; border:1px solid var(--line); font-size:12px;">
-                      <input type="number" id="rmManualFeet" min="0" step="0.5" placeholder="Feet" style="flex:0 0 68px; padding:6px 8px; border-radius:8px; border:1px solid var(--line); font-size:12px;">
-                      <select id="rmManualArea" style="flex:0 0 84px; padding:6px 8px; border-radius:8px; border:1px solid var(--line); font-size:12px;">
-                        <option value="back">Back</option>
-                        <option value="left">Left</option>
-                        <option value="right">Right</option>
-                        <option value="front">Front</option>
-                      </select>
-                    </div>
-                    <button type="button" class="btn btn-gold btn-sm" id="rmManualAddBtn" style="width:100%; justify-content:center; margin-top:6px;">Add it</button>
-                    <p id="rmManualNote" style="font-size:11px; color:var(--slate); margin:6px 0 0;">Measured on the ground, for anywhere the cameras cannot reach.</p>
+                                </div><!-- /the measured part -->
+<div class="rm-part" id="rmPricePanel" style="display:none;">
+                <div style="display:flex; gap:8px; align-items:center; margin-bottom:6px;">
+                  <label style="font-size:11.5px; color:var(--slate);">Difficulty</label>
+                  <select id="rmDifficulty" style="padding:6px 8px; border-radius:8px; border:1px solid var(--line); font-size:12.5px;">
+                    <option value="Easy">Easy &times;0.85</option>
+                    <option value="Medium" selected>Medium &times;1</option>
+                    <option value="Hard">Hard &times;1.25</option>
+                  </select>
+                </div>
+                <p id="rmGradeWhy" style="font-size:11px; color:var(--slate); margin:0 0 5px;"></p>
+                <div id="rmPrice" style="font-size:12.5px;"></div>
+              </div>
+                </div><!-- /step 2 -->
+
+                <div class="rm-step rm-finish" id="rmStepFinish">
+                <div class="rm-stephead"><span class="rm-stepnum">3</span><span>Attach to the quote</span><span class="rm-stepsub">feet, price and the street photo go on, then it closes</span></div>
+<!-- ⭐ ONE PRESS WRITES BOTH (2026-08-25).
+                   ⚠ THE HOLE THIS CLOSES. The footage and the price were two
+                   buttons in two panels, and only one of them was gold — so the
+                   gold one got pressed, the price landed and estimatedFeet was
+                   left empty. Nothing errors on that: quoteFeetOrEstimate turns
+                   the price back into feet with a 5% margin, and THAT figure
+                   sizes the bins, picks the 5000-series number and
+                   counts the bundles at 40 ft. Owner: "I need no guessing I need
+                   feet to be correct."
+                   ⚠ THE SHELL IS STATIC AND ONLY ITS TEXT IS UPDATED. Three
+                   handlers are bound once by id; rebuilding this with innerHTML
+                   would destroy the buttons and take the listeners with them,
+                   which is exactly how rmUsePriceBtn used to have to be re-bound
+                   on every render. -->
+              <div class="rm-commit" id="rmCommitPanel" style="display:none;">
+                <h4>Save to this quote</h4>
+                <p class="rm-sub" style="margin-bottom:0;">One press &mdash; the feet and the price go together, or neither goes.</p>
+                <div class="rm-pair">
+                  <div class="rm-cell"><span class="rm-lab">Estimated feet</span><div class="rm-val" id="rmCommitFt">—</div></div>
+                  <div class="rm-cell"><span class="rm-lab">Quoted price</span><div class="rm-val" id="rmCommitPr">—</div></div>
+                </div>
+                <div class="rm-chain">
+                  <div class="rm-chain-h">And the feet decide</div>
+                  <div class="rm-chain-row">
+                    <div class="rm-chip"><b id="rmChipBins">—</b><span>bins</span></div>
+                    <div class="rm-chip"><b id="rmChipSeries">—</b><span>number series</span></div>
+                    <div class="rm-chip"><b id="rmChipBundles">—</b><span>bundles to build</span></div>
                   </div>
                 </div>
-                <!-- ⭐ THE COMMIT BUTTONS MOVED OUT OF HERE (2026-08-25) into
+                <div class="rm-flag warn" id="rmFlagHand"></div>
+                <div class="rm-flag note" id="rmFlagStale"></div>
+                <!-- ⭐ A LINK, NOT A SECOND GOLD BUTTON (2026-12-06). Attach to Quote does
+                     everything this does AND takes the street picture AND closes the tool
+                     ([[MR-25]], [[MR-26]]) — so two gold buttons side by side were two answers
+                     to "how do I finish", and nobody could tell which from the labels. This
+                     one keeps its id, its handler and its wording; it is simply the quieter
+                     door now, for saving the numbers while staying in the tool. -->
+                <div class="rm-second">
+                  <button type="button" id="rmCommitBtn" title="One press — the feet and the price go together, or neither goes. The drawing saves too, so reopening the quote brings the lines back. Attach to Quote does this as well.">Save to this quote</button>
+                  <button type="button" id="rmUseFeetBtn">Save the feet only</button>
+                  <button type="button" id="rmUsePriceBtn">Save the price only</button>
+                </div>
+                <p class="rm-saidit">The drawing saves too, so reopening the quote brings the lines back.</p>
+                <p class="rm-saidit" id="rmGradeSaved" style="margin-top:4px;"></p>
+              </div>
+                <!-- ⭐ THE ATTACH ROW LIVES HERE NOW (2026-12-06). It was a child of the CARD,
+                     hoisted to the very top by a negative order, so the finishing button was the
+                     first thing on the screen and the tracing tools came after it. It is the
+                     third step, so it sits third. Same ids, same handlers, same Close. -->
+<div class="rm-attachbar">
+            <button type="button" class="btn btn-gold" id="rmAttachBtn" disabled>Attach to Quote</button>
+            <!-- ⭐ STRAIGHT INTO MARKING IT UP (2026-08-25). Owner: "I can't
+                 mark it up after measuring it." The Mark Up tool existed and
+                 could already do this — but only from the quote card, so you
+                 had to attach, close the whole tool, find the card again and
+                 find the button, which for the commonest next step after making
+                 a picture is three navigations too many.
+                 ⚠ A SEPARATE BUTTON RATHER THAN OPENING IT AUTOMATICALLY. A
+                 capture taken just to keep on file needs no marking up, and a
+                 modal that opens itself every time is one somebody learns to
+                 dismiss without reading. -->
+            <button type="button" class="btn btn-outline" id="rmAttachMarkBtn" disabled>Attach &amp; Mark Up</button>
+            <button type="button" class="btn btn-outline" id="rmCloseBtn">Close</button>
+            <span id="rmStatus" style="font-size:13px; color:var(--slate);"></span>
+          </div>
+
+                </div><!-- /step 3 -->
+<!-- ⭐ THE COMMIT BUTTONS MOVED OUT OF HERE (2026-08-25) into
                      the one Save block below the Price panel. They kept their
                      ids and their handlers — only their parent changed — so
                      everything that reaches for them by id still finds them. -->
@@ -6706,71 +6760,175 @@
                      beside them invites somebody to trust the wrong one. rmCalibrating and
                      rmReportCalibration are left in place, unreachable, so that nothing
                      that reads rmCalibration breaks; delete them once nothing does. -->
+                            </div><!-- /the ribbon: three steps across one fixed-height bar -->
+
+              <!-- ⭐ MORE TOOLS (2026-12-06): the controls a house needs once a season, or
+                   never — Google's roof facts, measuring on a photo the customer sent,
+                   capturing and cropping Street View by hand, a side typed in, the eave
+                   line, look speed, the long shortcut list, Reload. They used to be in front
+                   of the picture on every house. Collapsed until asked for; opening it is
+                   the user's own act, so the pictures moving then is not the jolt MR-09 is
+                   about. rmReset folds it away again for the next house.
+                   ⚠ CAPTURE STREET VIEW STAYS AVAILABLE AND STAYS OPTIONAL: Attach to Quote
+                   takes the picture itself ([[MR-23]]); this is the by-hand crop route. -->
+              <div class="rm-moretools" id="rmMoreToolsRow">
+                <button type="button" id="rmMoreToolsBtn" aria-expanded="false" aria-controls="rmMoreTools">More tools &#9662;</button>
+                <span class="rm-moretools-hint">Crop a Street View capture by hand, measure on a photo they sent, add a side by hand, Roof Facts, the eave line and look speed, reload the imagery.</span>
+                <div id="rmMoreTools" style="display:none;">
+<!-- ⛔ SET THE WALL IS GONE (2026-08-28). It pinned where the wall met
+                   the ground at each end of the house, and that is what gave a flat
+                   photograph its DEPTH - without it a street click could not become a
+                   place at all, which is exactly what its own caption said.
+
+                   ⚠ NOTHING MEASURES FROM A STREET CLICK ANY MORE (MR-01), so there
+                   is no depth left to supply. The button asked for two clicks that
+                   could change nothing, and the caption told the office Street View
+                   "needs the wall pinned once before it can measure" - an instruction
+                   that could not be acted on and a claim that was no longer true.
+
+                   rmWall, rmWallPicking and rmActiveWall are left in place and
+                   unreachable so nothing that reads them breaks. -->
+
+              <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                <!-- ⛔ CAPTURE SKY VIEW REMOVED 2026-08-30. Owner: "we just want the
+                     street view to be uploaded." Its only job was to put a picture on
+                     the quote, and an aerial is no longer one of the pictures a quote
+                     may have — leaving the button would have been a door that stages a
+                     photograph the attach then has to refuse, which is worse than no
+                     door at all. The sky view itself is untouched: it is where the
+                     roofline is traced, it is simply not a picture source. -->
+                <button type="button" class="btn btn-gold" id="rmCaptureStreet" disabled>Capture Street View</button>
+                <span style="font-size:11.5px; color:var(--slate);">Attach to the quote already takes the street picture for you. Use this when you want to crop it yourself, or want more than one. <strong>Chrome asks once a session</strong> to photograph this tab; that ask IS how the picture gets your dots on it.</span>
               </div>
+<!-- ============ A PHOTO THE CUSTOMER SENT ==================
+                   Street View cannot see the back of a house. When somebody
+                   emails a picture of it, this measures on that picture.
 
-              </div><!-- /the one controls panel: measuring, results, peaks, a typed side -->
+                   ⚠ IT NEEDS ONE KNOWN LENGTH AND THERE IS NO WAY ROUND THAT.
+                   A photograph off a phone carries no camera position, so
+                   nothing in it has a scale until something in it does. Trace
+                   one thing whose length is known - a garage door, a side
+                   already measured from the street - and everything else is
+                   in proportion to it.
 
-              <div class="rm-panel" id="rmPricePanel" style="display:none;">
-                <div style="display:flex; gap:8px; align-items:center; margin-bottom:6px;">
-                  <label style="font-size:11.5px; color:var(--slate);">Difficulty</label>
-                  <select id="rmDifficulty" style="padding:6px 8px; border-radius:8px; border:1px solid var(--line); font-size:12.5px;">
-                    <option value="Easy">Easy &times;0.85</option>
-                    <option value="Medium" selected>Medium &times;1</option>
-                    <option value="Hard">Hard &times;1.25</option>
-                  </select>
+                   ⚠ AND THE ANSWER IS A RANGE, DELIBERATELY. One scale is only
+                   exactly right for things the same distance from the camera
+                   and square-on to it. A run further back, or angled away,
+                   reads short. Quoting a single confident number off that would
+                   be pretending to a precision the picture does not hold. -->
+              <div id="rmPhotoBar" style="padding:10px 12px; border:1px solid var(--line); border-radius:10px; background:var(--paper);">
+                <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                  <label class="btn btn-outline btn-sm" style="cursor:pointer;">Measure on a photo they sent
+                    <input type="file" accept="image/*" id="rmPhotoInput" style="display:none;">
+                  </label>
+                  <span id="rmPhotoStatus" style="font-size:12px; color:var(--slate);">For the back of the house, or anywhere Street View cannot see.</span>
                 </div>
-                <p id="rmGradeWhy" style="font-size:11px; color:var(--slate); margin:0 0 5px;"></p>
-                <div id="rmPrice" style="font-size:12.5px;"></div>
+                <div id="rmPhotoStage" style="display:none; margin-top:10px;">
+                  <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:8px;">
+                    <button type="button" class="btn btn-gold btn-sm" id="rmPhotoRefBtn">1 &middot; Set the scale</button>
+                    <input type="number" id="rmPhotoRefFt" min="1" max="200" step="0.5" placeholder="ft"
+                           style="width:76px; padding:6px 8px; border-radius:8px; border:1px solid var(--line); font-size:12.5px;">
+                    <button type="button" class="btn btn-outline btn-sm" id="rmPhotoDrawBtn" disabled>2 &middot; Trace a run</button>
+                    <button type="button" class="btn btn-outline btn-sm" id="rmPhotoUndoBtn">Undo</button>
+                  </div>
+                  <p id="rmPhotoHint" style="font-size:11.5px; color:var(--slate); margin:0 0 8px;">Drag along something you know the length of &mdash; a garage door is usually 16 ft, a single is 8.</p>
+                  <div id="rmPhotoWrap" style="position:relative; display:inline-block; max-width:100%; border:1px solid var(--line); border-radius:10px; overflow:hidden; user-select:none; touch-action:none; cursor:crosshair; background:#000;">
+                    <img id="rmPhotoImg" style="display:block; max-width:100%; max-height:420px; pointer-events:none;">
+                    <svg id="rmPhotoLayer" style="position:absolute; inset:0; width:100%; height:100%; pointer-events:none;"></svg>
+                  </div>
+                  <div id="rmPhotoResults" style="margin-top:9px; font-size:12.5px;"></div>
+                </div>
               </div>
-
-              <!-- ⭐ ONE PRESS WRITES BOTH (2026-08-25).
-                   ⚠ THE HOLE THIS CLOSES. The footage and the price were two
-                   buttons in two panels, and only one of them was gold — so the
-                   gold one got pressed, the price landed and estimatedFeet was
-                   left empty. Nothing errors on that: quoteFeetOrEstimate turns
-                   the price back into feet with a 5% margin, and THAT figure
-                   sizes the bins, picks the 5000-series number and
-                   counts the bundles at 40 ft. Owner: "I need no guessing I need
-                   feet to be correct."
-                   ⚠ THE SHELL IS STATIC AND ONLY ITS TEXT IS UPDATED. Three
-                   handlers are bound once by id; rebuilding this with innerHTML
-                   would destroy the buttons and take the listeners with them,
-                   which is exactly how rmUsePriceBtn used to have to be re-bound
-                   on every render. -->
-              <div class="rm-panel rm-commit" id="rmCommitPanel" style="display:none;">
-                <h4>Save to this quote</h4>
-                <p class="rm-sub" style="margin-bottom:0;">One press &mdash; the feet and the price go together, or neither goes.</p>
-                <div class="rm-pair">
-                  <div class="rm-cell"><span class="rm-lab">Estimated feet</span><div class="rm-val" id="rmCommitFt">—</div></div>
-                  <div class="rm-cell"><span class="rm-lab">Quoted price</span><div class="rm-val" id="rmCommitPr">—</div></div>
-                </div>
-                <div class="rm-chain">
-                  <div class="rm-chain-h">And the feet decide</div>
-                  <div class="rm-chain-row">
-                    <div class="rm-chip"><b id="rmChipBins">—</b><span>bins</span></div>
-                    <div class="rm-chip"><b id="rmChipSeries">—</b><span>number series</span></div>
-                    <div class="rm-chip"><b id="rmChipBundles">—</b><span>bundles to build</span></div>
+                  <div class="rm-panel">
+<!-- ⭐ A SIDE THAT CANNOT BE SEEN IS STILL A SIDE (2026-08-25).
+                     Street View has not driven most back gardens and the sky
+                     view cannot see a wall, so back and side features were
+                     measured on paper and then had nowhere to go — they were
+                     added to the footage by hand afterwards, off the record.
+                     ⚠ IT IS MARKED `manual` SO IT NEVER LOOKS MEASURED. A typed
+                     number and a traced one are different kinds of claim, and
+                     the list says which is which. -->
+                <div class="rm-part">
+                  <button type="button" class="btn btn-outline btn-sm" id="rmAddManualBtn" style="width:100%; justify-content:center; padding:3px 8px; font-size:11px;">+ Add a side by hand</button>
+                  <div id="rmManualBox" style="display:none; margin-top:7px;">
+                    <div style="display:flex; gap:5px; flex-wrap:wrap;">
+                      <input type="text" id="rmManualName" placeholder="Name, e.g. Back" style="flex:1 1 96px; min-width:80px; padding:6px 8px; border-radius:8px; border:1px solid var(--line); font-size:12px;">
+                      <input type="number" id="rmManualFeet" min="0" step="0.5" placeholder="Feet" style="flex:0 0 68px; padding:6px 8px; border-radius:8px; border:1px solid var(--line); font-size:12px;">
+                      <select id="rmManualArea" style="flex:0 0 84px; padding:6px 8px; border-radius:8px; border:1px solid var(--line); font-size:12px;">
+                        <option value="back">Back</option>
+                        <option value="left">Left</option>
+                        <option value="right">Right</option>
+                        <option value="front">Front</option>
+                      </select>
+                    </div>
+                    <button type="button" class="btn btn-gold btn-sm" id="rmManualAddBtn" style="width:100%; justify-content:center; margin-top:6px;">Add it</button>
+                    <p id="rmManualNote" style="font-size:11px; color:var(--slate); margin:6px 0 0;">Measured on the ground, for anywhere the cameras cannot reach.</p>
                   </div>
                 </div>
-                <div class="rm-flag warn" id="rmFlagHand"></div>
-                <div class="rm-flag note" id="rmFlagStale"></div>
-                <button type="button" class="btn btn-gold" id="rmCommitBtn" title="One press — the feet and the price go together, or neither goes. The drawing saves too, so reopening the quote brings the lines back.">Save to this quote</button>
-                <div class="rm-second">
-                  <button type="button" id="rmUseFeetBtn">Save the feet only</button>
-                  <button type="button" id="rmUsePriceBtn">Save the price only</button>
-                </div>
-                <p class="rm-saidit">The drawing saves too, so reopening the quote brings the lines back.</p>
-                <p class="rm-saidit" id="rmGradeSaved" style="margin-top:4px;"></p>
-              </div>
-
-              <div class="rm-panel" id="rmRoofFactsPanel" style="display:none;">
+                                  </div>
+<div class="rm-panel" id="rmRoofFactsPanel" style="display:none;">
                 <h4>Roof Facts</h4>
                 <p class="rm-sub">From Google's roof model of this address.</p>
                 <div id="rmRoofFacts" style="font-size:12.5px;"></div>
               </div>
-            </div>
+<!-- The height a sky-view click is assumed to be at. Sky view
+                   cannot see height, so it has to be told once - and Street
+                   View is what tells it. -->
+              <!-- ⭐ THE HEIGHT IS A LINE, NOT A PANEL (2026-08-25). A whole
+                   panel — a number box, three presets and two notes — asked
+                   about something that answers itself: Street View measures the
+                   eave, and failing that it is a one-storey house. rmDatumNote
+                   already said which of the three it was, so that sentence IS
+                   the status and everything around it was scaffolding.
+                   ⭐ AND THE TYPED HEIGHT IS GONE ALTOGETHER (2026-08-25).
+                   Owner: "we dont want anything like using garage door to
+                   measure height because then we go pixel for pixel but there
+                   is depth and more stuff like that, so we want it to find the
+                   height through proper geometry", and of this very panel:
+                   "also meaning we dont need this: Eave 10 ft — ASSUMED, one
+                   storey … 1 storey / 2 storey / Ground".
 
-            <!-- ⚠ NO INLINE flex HERE. It carried "flex:1 1 900px" from the old
+                   ⚠ A BOX THAT SAYS 10 IS AN ANSWER, and it was the answer
+                   under every dot on every house nobody had measured. The
+                   presets are worse: "1 storey" is a guess wearing a button.
+                   Height now comes from the one place it can be seen — a ray
+                   from the street meeting a real wall — and where that has not
+                   happened yet the tool says so and asks for one click rather
+                   than quietly filling in ten feet.
+
+                   ⚠ THE OVERRULE IS NOT LOST, it moved to the picture: a
+                   shift-drag on a dot in Street View sets its height by eye,
+                   against the photograph, which is a better overrule than a
+                   number typed into a box with nothing to check it against. -->
+              <div class="rm-part" id="rmHeightPanel" style="display:none;">
+                <p id="rmDatumNote" style="font-size:12px; color:var(--dusk); margin:0; font-weight:600;"></p>
+                <button type="button" id="rmMoreBtn" style="display:none; border:0; background:none; padding:4px 0 0; font-size:11px; color:var(--slate); cursor:pointer; text-decoration:underline;">More options</button>
+                <div id="rmMoreBox" style="margin-top:8px; border-top:1px dotted var(--line); padding-top:8px;">
+                  <p class="rm-sub" style="margin-bottom:6px;">The roofline is traced from above, where lengths measure true. Height only matters where the roof climbs, and that is what a peak is &mdash; add one and read its grade off the picture.</p>
+                  <!-- ⭐ HER OWN LOOK SPEED. It lives in More options because the
+                       toolbar is height-capped on purpose and she has asked three
+                       times not to scroll to reach a tool - a control nobody
+                       touches twice a season must not cost the picture any room. -->
+                  <div style="display:flex; align-items:center; gap:8px; margin-top:6px;">
+                    <label for="rmLookSpeed" style="font-size:11px; color:var(--slate); white-space:nowrap;">Look speed</label>
+                    <input type="range" id="rmLookSpeed" min="0.5" max="6" step="0.1" style="flex:1 1 auto; max-width:170px;">
+                    <span id="rmLookSpeedNote" style="font-size:11px; color:var(--slate); min-width:70px;"></span>
+                  </div>
+                  <p style="font-size:10.5px; color:var(--slate); margin:8px 0 0; line-height:1.7;">
+                    <kbd>Esc</kbd> cancel &middot; <kbd>V</kbd> capture street
+                  </p>
+                </div>
+              </div>
+
+                                <div class="rm-part" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                    <button type="button" class="btn btn-outline btn-sm" id="rmLoadBtn" title="Load this address again">&#10227; Reload the imagery</button>
+                    <span style="font-size:11.5px; color:var(--slate);">For the rare time Google's pictures have not answered.</span>
+                  </div>
+                </div><!-- /rmMoreTools -->
+              </div><!-- /the More tools row -->
+            </div><!-- /rm-tools -->
+
+<!-- ⚠ NO INLINE flex HERE. It carried "flex:1 1 900px" from the old
                  layout, where this was the RIGHT-HAND column beside a tool column -
                  and an inline style beats the stylesheet, so the new full-width rule
                  was silently ignored, the pictures were squeezed into 961px of a
@@ -6842,72 +7000,7 @@
               </div>
               </div><!-- /the panes, side by side -->
 
-              <!-- ============ A PHOTO THE CUSTOMER SENT ==================
-                   Street View cannot see the back of a house. When somebody
-                   emails a picture of it, this measures on that picture.
-
-                   ⚠ IT NEEDS ONE KNOWN LENGTH AND THERE IS NO WAY ROUND THAT.
-                   A photograph off a phone carries no camera position, so
-                   nothing in it has a scale until something in it does. Trace
-                   one thing whose length is known - a garage door, a side
-                   already measured from the street - and everything else is
-                   in proportion to it.
-
-                   ⚠ AND THE ANSWER IS A RANGE, DELIBERATELY. One scale is only
-                   exactly right for things the same distance from the camera
-                   and square-on to it. A run further back, or angled away,
-                   reads short. Quoting a single confident number off that would
-                   be pretending to a precision the picture does not hold. -->
-              <div id="rmPhotoBar" style="padding:10px 12px; border:1px solid var(--line); border-radius:10px; background:var(--paper);">
-                <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-                  <label class="btn btn-outline btn-sm" style="cursor:pointer;">Measure on a photo they sent
-                    <input type="file" accept="image/*" id="rmPhotoInput" style="display:none;">
-                  </label>
-                  <span id="rmPhotoStatus" style="font-size:12px; color:var(--slate);">For the back of the house, or anywhere Street View cannot see.</span>
-                </div>
-                <div id="rmPhotoStage" style="display:none; margin-top:10px;">
-                  <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:8px;">
-                    <button type="button" class="btn btn-gold btn-sm" id="rmPhotoRefBtn">1 &middot; Set the scale</button>
-                    <input type="number" id="rmPhotoRefFt" min="1" max="200" step="0.5" placeholder="ft"
-                           style="width:76px; padding:6px 8px; border-radius:8px; border:1px solid var(--line); font-size:12.5px;">
-                    <button type="button" class="btn btn-outline btn-sm" id="rmPhotoDrawBtn" disabled>2 &middot; Trace a run</button>
-                    <button type="button" class="btn btn-outline btn-sm" id="rmPhotoUndoBtn">Undo</button>
-                  </div>
-                  <p id="rmPhotoHint" style="font-size:11.5px; color:var(--slate); margin:0 0 8px;">Drag along something you know the length of &mdash; a garage door is usually 16 ft, a single is 8.</p>
-                  <div id="rmPhotoWrap" style="position:relative; display:inline-block; max-width:100%; border:1px solid var(--line); border-radius:10px; overflow:hidden; user-select:none; touch-action:none; cursor:crosshair; background:#000;">
-                    <img id="rmPhotoImg" style="display:block; max-width:100%; max-height:420px; pointer-events:none;">
-                    <svg id="rmPhotoLayer" style="position:absolute; inset:0; width:100%; height:100%; pointer-events:none;"></svg>
-                  </div>
-                  <div id="rmPhotoResults" style="margin-top:9px; font-size:12.5px;"></div>
-                </div>
-              </div>
-
-              <!-- ⛔ SET THE WALL IS GONE (2026-08-28). It pinned where the wall met
-                   the ground at each end of the house, and that is what gave a flat
-                   photograph its DEPTH - without it a street click could not become a
-                   place at all, which is exactly what its own caption said.
-
-                   ⚠ NOTHING MEASURES FROM A STREET CLICK ANY MORE (MR-01), so there
-                   is no depth left to supply. The button asked for two clicks that
-                   could change nothing, and the caption told the office Street View
-                   "needs the wall pinned once before it can measure" - an instruction
-                   that could not be acted on and a claim that was no longer true.
-
-                   rmWall, rmWallPicking and rmActiveWall are left in place and
-                   unreachable so nothing that reads them breaks. -->
-
-              <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-                <!-- ⛔ CAPTURE SKY VIEW REMOVED 2026-08-30. Owner: "we just want the
-                     street view to be uploaded." Its only job was to put a picture on
-                     the quote, and an aerial is no longer one of the pictures a quote
-                     may have — leaving the button would have been a door that stages a
-                     photograph the attach then has to refuse, which is worse than no
-                     door at all. The sky view itself is untouched: it is where the
-                     roofline is traced, it is simply not a picture source. -->
-                <button type="button" class="btn btn-gold" id="rmCaptureStreet" disabled>Capture Street View</button>
-                <span style="font-size:11.5px; color:var(--slate);">Capture as many as you like &mdash; crop each one before it goes on. <strong>Chrome asks once a session</strong> to photograph this tab; that ask IS how the picture gets your dots on it.</span>
-              </div>
-            </div>
+                          </div><!-- /rm-stagerest: only the pictures now -->
           </div>
 
           <div id="rmCropStage" style="display:none;">
@@ -6952,23 +7045,7 @@
             <div id="rmStaged" style="display:flex; gap:8px; flex-wrap:wrap;"></div>
           </div>
 
-          <div class="rm-attachbar" style="display:flex; gap:10px; align-items:center; margin-top:14px; flex-wrap:wrap; border-top:1px solid var(--line); padding-top:12px;">
-            <button type="button" class="btn btn-gold" id="rmAttachBtn" disabled>Attach to Quote</button>
-            <!-- ⭐ STRAIGHT INTO MARKING IT UP (2026-08-25). Owner: "I can't
-                 mark it up after measuring it." The Mark Up tool existed and
-                 could already do this — but only from the quote card, so you
-                 had to attach, close the whole tool, find the card again and
-                 find the button, which for the commonest next step after making
-                 a picture is three navigations too many.
-                 ⚠ A SEPARATE BUTTON RATHER THAN OPENING IT AUTOMATICALLY. A
-                 capture taken just to keep on file needs no marking up, and a
-                 modal that opens itself every time is one somebody learns to
-                 dismiss without reading. -->
-            <button type="button" class="btn btn-outline" id="rmAttachMarkBtn" disabled>Attach &amp; Mark Up</button>
-            <button type="button" class="btn btn-outline" id="rmCloseBtn">Close</button>
-            <span id="rmStatus" style="font-size:13px; color:var(--slate);"></span>
-          </div>
-        </div>
+                  </div>
       </div>
 <!-- ⚠ THE BLUEPRINT DIALOG SITS OUT HERE, NOT INSIDE ITS PANEL. `.panel` is
      display:none until its nav item is clicked, and showModal() on a dialog with a
@@ -40161,6 +40238,13 @@ function rmReset(){
   rmGroundM = null; rmRoofDatumM = null; rmDatumSource = '';
   rmPhotoExtraFeet = 0; rmPhotoRuns = []; rmPhotoRef = null; rmPhotoRefPx = 0; rmPhotoBlob = null;
   document.getElementById('rmPhotoStage').style.display = 'none';
+  /* ⚠ AND MORE TOOLS FOLDS AWAY FOR THE NEXT HOUSE (2026-12-06) — left open it hands
+     the next quote a screen with the rare tools back in front of the picture, which is
+     the clutter the row exists to remove. */
+  const moreTools = document.getElementById('rmMoreTools');
+  if(moreTools) moreTools.style.display = 'none';
+  const moreToolsBtn = document.getElementById('rmMoreToolsBtn');
+  if(moreToolsBtn){ moreToolsBtn.textContent = 'More tools \u25BE'; moreToolsBtn.setAttribute('aria-expanded', 'false'); }
   document.getElementById('rmPhotoStatus').textContent = 'For the back of the house, or anywhere Street View cannot see.';
   /* ⚠ OPENS ON THE ASSUMED EAVE, NOT ON ZERO, and derives it from the one
      constant rather than typing 10 again — a reset that put the box back to 0
@@ -40292,6 +40376,17 @@ function openRoofMeasure(quoteId){
     const open = box.style.display !== 'none';
     box.style.display = open ? 'none' : 'block';
     this.textContent = open ? 'More options' : 'Fewer options';
+  });
+  /* ⭐ MORE TOOLS (2026-12-06): one link folds the once-a-season controls away so the
+     three steps and the house are what the screen shows. 'flex' rather than 'block' —
+     the stylesheet lays its children out as a column and an inline block would cancel
+     that, exactly as rmRenderCommit's own note records for the Save block. */
+  document.getElementById('rmMoreToolsBtn').addEventListener('click', function(){
+    const box = document.getElementById('rmMoreTools');
+    const open = box.style.display !== 'none';
+    box.style.display = open ? 'none' : 'flex';
+    this.textContent = open ? 'More tools \u25BE' : 'Fewer tools \u25B4';
+    this.setAttribute('aria-expanded', open ? 'false' : 'true');
   });
   document.getElementById('rmAddManualBtn').addEventListener('click', function(){
     const box = document.getElementById('rmManualBox');

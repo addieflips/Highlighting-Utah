@@ -634,6 +634,24 @@ A, B, C… and the footage is the distance between them on that one overhead
 picture. Street View is for the customer's photograph and for reading a roof's
 grade — it does not place a dot and never draws the sky view's.
 
+⭐ **AND IT READS AS THREE STEPS NOW** (2026-12-06). Asked, with a screenshot of
+the six rows of controls stacked over a small picture: *"I don't understand this at
+all? Can we simplify it?"*, then *"Yes, build it."* The bar above the pictures is one
+fixed-height ribbon laid out as three numbered columns, left to right: **1 Trace the
+roofline** (Start Measuring, Undo, Clear, End this strand, Recentre, the status
+line), **2 Peaks and grade** (what was measured, Measure the grade, Add a peak,
+Difficulty), **3 Attach to the quote** (the feet and price it will write, the
+bins / number series / bundles those feet decide, and the gold **Attach to Quote**
+beside Attach & Mark Up and Close). *Save to this quote*, *Save the feet only* and
+*Save the price only* are small links under step 3 — Attach does all of that and
+more, so it is the one gold button. The tools a house needs once a season — Roof
+Facts, Measure on a photo they sent, Capture Street View and its crop screen, Add a
+side by hand, the eave line and look speed, Reload the imagery — sit behind one
+**More tools** link on the row underneath, shut until asked for and folded away
+again on the next house. With four fixed rows gone the pictures are roughly twice
+as tall. Nothing about what any button does changed; every id and handler is where
+it was. Questions map [[MR-42]].
+
 ⭐ **AND YOU CAN FILTER BY IT** (2026-09-01). All Customers → Filters has a
 **Season Badge** row — Any / Confirmed / Pending / Back Next Year / **No** — next to
 Route Status, because Confirmed *is* the route answer now. The badge is worked
