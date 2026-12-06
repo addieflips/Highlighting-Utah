@@ -1681,8 +1681,8 @@ function houseIsOnTheBillServer(d) {
   /* ⭐ HUNG IS HUNG (2026-08-26, Q-013). Addie: "Any house hung no matter what should
      be charged. This will only be overuled if it is our fault... if we hung the lights
      and there is no reason to not charge them than we will charge them still."
-     So `completed` is tested FIRST, ahead of every status — a flat "no" included.
-     ⚠ THIS IS WHY IT IS FIRST AND NOT LAST. Until this ruling a house that had been
+     So `completed` is tested ahead of a flat "no" — and, until [[MON-86]] below, ahead
+     of every status. ⚠ THIS IS WHY IT IS ABOVE THE "no". Until this ruling a house that had been
      hung and afterwards answered "no" was dropped from the bill outright, so the work
      was never charged for and nothing said so. Q-012 had already settled the same
      thing for back-next-year; this finishes it for the one case left over.
@@ -1694,10 +1694,17 @@ function houseIsOnTheBillServer(d) {
      customer — verified in the season reset write before this shipped. If that ever
      stops, this line bills people for LAST season's work every season, for ever.
      Folded in from the billing-groups branch, which reached this ruling in parallel. */
-  if (d.completed === true) return true;
   const said = String(d.rsvpStatus || '').trim().toLowerCase();
-  if (said === 'no') return false;
+  /* ⭐⭐ BACK NEXT YEAR COMES OFF THE BILL EVEN AFTER THE LIGHTS WENT UP ([[MON-86]],
+     2026-12-06). Owner, on a hung house she had just switched: "If I change this to back
+     next year it still charges them it should not charge them." This reverses her own
+     2026-08-26 reading of the same case (MON-15 / MON-18); R-024, the newer answer wins.
+     So this is the ONE status tested BEFORE `completed`. A flat "no" after hanging is
+     still MON-21, "hung is hung", and is left exactly as it was. Mirrors houseIsOnTheBill
+     in admin.html — change one, change the other, one push; money-parity sweeps both. */
   if (said === 'backnextyear' || d.maybeNextYear === true) return false;
+  if (d.completed === true) return true;
+  if (said === 'no') return false;
   return true;
 }
 async function billedHousesByIds(ids) {

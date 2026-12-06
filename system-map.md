@@ -2887,11 +2887,14 @@ the bill line still shows, because *what do they owe* is asked of them just as o
 - **A house that answered a flat No is off the strip entirely** — they are out of the
   season. **A Back next year house stays, struck through, reading `Not billed`** in place
   of its price. ⚠ Not *beside* its price: a house nobody is charging, wearing a figure, is
-  the strip contradicting the invoice under it. ⚠ And a house that was **hung** and then
-  said Back next year is `completed`, so it IS billed and is NOT struck through — Addie:
-  *"if they were already hung and then pushed back next year than they should still be
-  charged."* That clause is why `editCustTabNotBilled` calls the shared rule instead of
-  re-testing the RSVP itself.
+  the strip contradicting the invoice under it. ⚠ A house that was **hung** and then
+  said Back next year is struck through too, since 2026-12-06 ([[MON-86]]) — the owner,
+  on exactly such a row: *"it should not charge them."* ⚠ That REVERSES her 2026-08-26
+  reading (*"if they were already hung and then pushed back next year than they should
+  still be charged"*), and the strip changed sides without an edit because
+  `editCustTabNotBilled` calls the shared rule instead of re-testing the RSVP itself —
+  which is the whole point of it. A hung house that said a flat **No** is still billed.
+  The same **Not billed** wording now sits in the All Customers money column.
 - **The payer is starred, tinted, sorted first and says *Pays the bill* in words** — a star
   alone is a symbol somebody has to have been told the meaning of, on the one fact here
   that decides where money lands. It is `payerHouseOf` (lowest customer number), picked

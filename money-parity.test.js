@@ -881,11 +881,22 @@ check('the portal balance is cent-rounded the way the office copy is',
       onBill({ maybeNextYear: true, completed: false }) === false &&
       onBillServer({ maybeNextYear: true, completed: false }) === false,
       'it sets the same two fields as the customer answering through the link');
-    check('but a house that WAS worked on still owes, whatever it said afterwards',
-      onBill({ rsvpStatus: 'backnextyear', completed: true }) === true &&
-      onBillServer({ rsvpStatus: 'backnextyear', completed: true }) === true,
-      'pullCustomerFromSeason: "not coming back next year is not the same as not ' +
-      'owing for last year" — filtering on the RSVP alone would drop a house that owes');
+    /* ⛔ REVERSED 2026-12-06 ([[MON-86]]). This check used to assert the OPPOSITE — a hung
+       house that then said Back Next Year stayed on the bill, on the owner's 2026-08-26 reading
+       ("if they were already hung and then pushed back next year than they should still be
+       charged"). On 2026-12-06, looking at exactly that row, she ruled the other way: "If I
+       change this to back next year it still charges them it should not charge them." R-024:
+       the newer answer wins and the older one is marked in the map. The old reasoning
+       ("not coming back next year is not the same as not owing for last year") is still
+       right about LAST season's money — that is arrears, and untouched. */
+    check('a house hung and THEN switched to Back Next Year comes off the bill (MON-86)',
+      onBill({ rsvpStatus: 'backnextyear', completed: true }) === false &&
+      onBillServer({ rsvpStatus: 'backnextyear', completed: true }) === false,
+      'the owner, on a hung house she had just switched: "it should not charge them"');
+    check('and the office Maybe Next Year flag does the same on a hung house',
+      onBill({ maybeNextYear: true, completed: true }) === false &&
+      onBillServer({ maybeNextYear: true, completed: true }) === false,
+      'the two are one state said two ways — setCustomerSeason writes both');
     check('an ordinary house waiting on the crew is still waited for',
       onBill({ rsvpStatus: 'yes', completed: false }) === true &&
       onBillServer({ rsvpStatus: 'yes', completed: false }) === true,
@@ -905,10 +916,18 @@ check('the portal balance is cent-rounded the way the office copy is',
       onBillServer({ rsvpStatus: 'no', completed: true }) === true,
       'hung is hung — writing it off when it is our fault is the office\'s decision ' +
       'on the invoice, never an automatic test in here');
-    check('and completed is tested BEFORE any status, which is what makes that true',
-      onBill({ rsvpStatus: 'no', maybeNextYear: true, completed: true }) === true &&
-      onBillServer({ rsvpStatus: 'no', maybeNextYear: true, completed: true }) === true,
-      'every way of being out of the season at once still loses to having been hung');
+    check('and completed is tested BEFORE the flat no, which is what makes that true',
+      onBill({ rsvpStatus: 'no', completed: true, maybeNextYear: false }) === true &&
+      onBillServer({ rsvpStatus: 'no', completed: true, maybeNextYear: false }) === true,
+      'a copy that tests the no first returns the identical answer for every other case, ' +
+      'so a revert reads as a tidy-up');
+    /* ⚠ AND BACK NEXT YEAR IS THE ONE STATUS THAT BEATS HAVING BEEN HUNG ([[MON-86]]), so the
+       office badge on a hung "no" house takes it off the bill — the flag is the office saying
+       Back Next Year, whatever the link once recorded. */
+    check('but the Back Next Year flag wins even over a hung house that once said no',
+      onBill({ rsvpStatus: 'no', maybeNextYear: true, completed: true }) === false &&
+      onBillServer({ rsvpStatus: 'no', maybeNextYear: true, completed: true }) === false,
+      'MON-86 is tested before completed; MON-21 (the flat no) after it');
     /* ⚠ THE BILLING-GROUPS BRANCH ASSERTED THE OPPOSITE OF THE TWO CHECKS ABOVE, and
        it was RIGHT when it was written — it locked in the Q-012 status quo, where a
        flat "no" was deliberately left alone because Addie had not been asked about it.

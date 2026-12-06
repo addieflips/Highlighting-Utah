@@ -999,6 +999,14 @@ writes it off on the invoice, and credits already exist for exactly that. An
 automatic our-fault test would be the app guessing at fault, which is the one thing
 it must not do with money. Nothing was built for it and nothing should be.
 
+⛔ **NARROWED 2026-12-06 — BACK NEXT YEAR NOW BEATS HAVING BEEN HUNG ([[MON-86]]).** The
+owner, on an Installed · Unpaid · Back in 2027 row: *"If I change this to back next year it
+still charges them it should not charge them."* That reverses the hung clause Q-012 settled
+(*"if they were already hung and then pushed back next year than they should still be
+charged"*). R-024 applied: Back Next Year is tested BEFORE `completed` in both copies; the
+flat `'no'` this question is about is unchanged — hung-then-No is still charged — and she
+has not been asked whether the two should match.
+
 ⚠ **The old check stayed green through the whole change**, because it tested the
 flat `'no'` with `completed: false` — the one combination the ruling does not touch.
 The new case had to be asserted explicitly. Two sabotages red-checked: demoting

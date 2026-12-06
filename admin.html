@@ -22946,7 +22946,9 @@ function audienceBillingGroup(d){
 
    ⚠ WORK THAT WAS DONE IS OWED FOR, whatever they have said since — the settled
    rule in pullCustomerFromSeason, "not coming back next year is not the same as not
-   owing for last year". So `completed` is tested BEFORE the sitting-out branch.
+   owing for last year". So `completed` is tested BEFORE the flat "no" — and, until
+   [[MON-86]] (2026-12-06), before Back Next Year too; that one comes off the bill now
+   whatever was hung, on the owner's later word.
 
    ⚠ THIS IS NOT isOutForSeason. That one governs routes, the build queue, the
    recycle queue and the schedule, and it has no idea whether work was done. Reusing
@@ -22967,7 +22969,7 @@ function houseIsOnTheBill(d){
   if(!d) return false;
   /* ⭐ HUNG IS HUNG (2026-08-26, Q-013). Addie: "Any house hung no matter what should
      be charged. This will only be overuled if it is our fault." So `completed` is
-     tested FIRST, ahead of every status — a flat "no" included. Until this ruling a
+     tested ahead of a flat "no" (and, until [[MON-86]] below, ahead of every status). Until this ruling a
      house hung and afterwards answering "no" was dropped from the bill outright and
      the work was never charged for. Q-012 settled the same thing for back-next-year;
      this finishes the case it deliberately left alone.
@@ -22977,10 +22979,18 @@ function houseIsOnTheBill(d){
      customer (verified in the season reset write, 2026-08-26). If that ever stops,
      this line bills people for LAST season's work every season, for ever. Folded in
      from the billing-groups branch, which reached this same ruling in parallel. */
-  if(d.completed === true) return true;
   const said = String(d.rsvpStatus || '').trim().toLowerCase();
-  if(said === 'no') return false;
+  /* ⭐⭐ BACK NEXT YEAR COMES OFF THE BILL EVEN AFTER THE LIGHTS WENT UP ([[MON-86]],
+     2026-12-06). Owner, on a hung house she had just switched: "If I change this to back
+     next year it still charges them it should not charge them." ⚠ THIS REVERSES HER OWN
+     2026-08-26 READING of the same case — "if they were already hung and then pushed back
+     next year than they should still be charged" (MON-15 / MON-18) — and R-024 says the
+     newer answer wins; the older one is marked in the map, not deleted. So this is the ONE
+     status tested BEFORE `completed`. A flat "no" after hanging is still MON-21, "hung is
+     hung": she has not been asked about that one and it is left exactly as it was. */
   if(said === 'backnextyear' || d.maybeNextYear === true) return false;
+  if(d.completed === true) return true;
+  if(said === 'no') return false;
   return true;
 }
 /* ⭐ ONE GROUPING PER DRAW, NOT ONE PER ROW (2026-09-18). "the page keeps becoming
@@ -61143,7 +61153,19 @@ function renderAllCustomersTable(){
        repaint, for a field that is blank on nearly all of them. */
     const billToDigits = (r.d.billToPhone||'').replace(/\D/g,'');
     const billedElsewhere = billToDigits ? custByPhoneDigits.get(billToDigits) : null;
-    const invCell = r.inv
+    /* ⭐ A HOUSE NOBODY IS CHARGING DOES NOT WEAR A FIGURE ([[MON-86]], 2026-12-06). The invoice
+       document outlives the answer — a lone house's bill is deliberately not zeroed when it
+       comes off (syncPayerInvoice) — so this cell read UNPAID $270 on a house the rule had
+       already dropped, and the owner read that as "it still charges them". It says Not billed
+       now, with the reason, exactly as the Edit Customer tab strip does. ⚠ NOT when money has
+       come in this season: a payment on a house that then sat out is the office's to refund or
+       keep, and hiding it would hide the money. ⚠ Last season's debt still shows beside it. */
+    const notBilledNow = !!r.inv && typeof houseIsOnTheBill === 'function' && !houseIsOnTheBill(r.d) &&
+      !(typeof housePaidThisSeason === 'function' && housePaidThisSeason(r.d));
+    const notBilledWhy = String(r.d.rsvpStatus || '').trim().toLowerCase() === 'no' ? 'Said no this season' : 'Back next year';
+    const invCell = notBilledNow
+      ? '<span class="status-pill" style="background:#EEF0F3; color:#555E6B;" title="Not on the bill this season — the answer on this row took them off it, hung or not">Not billed'+arrearsBadgeSuffix(r.inv.data)+'</span><br><span style="font-size:11.5px; color:var(--slate);">'+notBilledWhy+'</span>'
+      : r.inv
       ? '<span class="status-pill '+statusClass(r.invStatus)+'">'+r.invStatus+arrearsBadgeSuffix(r.inv.data)+'</span><br><span style="font-size:11.5px; color:var(--slate);">'+(r.invStatus==='Partial Payment' ? 'Paid '+fmtMoney(r.inv.data.deposit||0)+' &middot; Bal '+fmtMoney(balanceDueAmount(r.inv.data)) : fmtMoney(billTotalAmount(r.inv.data)))+'</span>'
       : (r.d.billToPhone ? '<span style="color:var(--slate); font-size:12px;">Billed to '+esc((billedElsewhere && billedElsewhere.data.name) || r.d.billToPhone)+'</span>' : '<span style="color:var(--slate); font-size:12px;">No invoice</span>');
     /* ⚠ THE EFFECTIVE STATUS, NOT THE STORED FIELD — fixed 2026-08-27 while adding
@@ -61788,9 +61810,11 @@ function editCustHouseholdHouses(key){
    houseIsOnTheBill is the answer the invoice, the nightly run and this strip all
    read; crossed-through here means exactly "that rule said no". Writing the RSVP
    test out again would duplicate a money rule AND miss the clause that matters
-   most — a house HUNG and then answered Back next year is `completed`, so it IS
-   billed and must not be crossed out. Owner: "if they were already hung and then
-   pushed back next year than they should still be charged." */
+   most. ⚠ THAT CLAUSE CHANGED SIDES ON 2026-12-06 ([[MON-86]]) and this strip followed it
+   without an edit, which is the point of asking the shared rule: a house HUNG and then
+   answered Back next year WAS billed (owner, 2026-08-26: "if they were already hung and then
+   pushed back next year than they should still be charged") and is now crossed out ("it
+   should not charge them"). Whatever the rule says, the strip says. */
 function editCustTabNotBilled(d){
   return !houseIsOnTheBill(d);
 }
@@ -64110,6 +64134,9 @@ document.getElementById('editCustSaveBtn').addEventListener('click', async funct
   const newCity = typedCity || extractCleanCity(newAddress) || extractCleanCity(d.city) || '';
   const newEnrolledStr = document.getElementById('editCustEnrolled').value;
   const newRsvp = document.getElementById('editCustRsvp').value;
+  /* [[MON-86]] whether this house was on its bill BEFORE the save — compared after the write
+     so an answer that moves it on or off the bill rebuilds the payer's invoice. */
+  const billedBeforeSave = (typeof houseIsOnTheBill === 'function') ? houseIsOnTheBill(d) : true;
   const newEarliestInstallStr = document.getElementById('editCustEarliestInstall').value;
   /* ⭐ THEIR OWN CALENDAR ([[SCH-98]] / [[SCH-99]]). Read through the SAME function Add
      Customer reads it through, so the two forms cannot start disagreeing about what a
@@ -65648,6 +65675,24 @@ document.getElementById('editCustSaveBtn').addEventListener('click', async funct
        owing $0. paidBeforeBillTo was cleared above, so the payment sitting on this bill
        as its deposit is counted once, here, and no longer as a credit on the old payer's. */
     else if(oldBillTo && newKey && newKey !== resyncPayerAfter) await syncPayerInvoice(newKey);
+    /* ⭐ AN ANSWER THAT MOVES THE HOUSE ON OR OFF THE BILL REBUILDS IT ([[MON-86]], 2026-12-06).
+       Back Next Year takes a house off the bill even after it was hung, and Yes puts it back;
+       until now only a Bill To change reached here, so a shared bill kept summing a house the
+       rule had dropped until some unrelated edit happened to resync it. Skipped where the
+       chain above has just rebuilt that very key. */
+    if(typeof houseIsOnTheBill === 'function' &&
+       houseIsOnTheBill(Object.assign({}, item.data, addrUpdates)) !== billedBeforeSave){
+      const seasonKey = newBillTo || newKey;
+      const justSynced = [resyncPayerAfter, resyncOwnGroup, newBillTo,
+        (oldBillTo && oldBillTo !== newBillTo) ? oldBillTo : null,
+        (!newBillTo && oldBillTo && newKey && newKey !== resyncPayerAfter) ? newKey : null].filter(Boolean);
+      if(seasonKey && justSynced.indexOf(seasonKey) === -1){
+        /* the cache first, for the same reason as the Bill To mirror above */
+        if(addrUpdates.rsvpStatus !== undefined) item.data.rsvpStatus = addrUpdates.rsvpStatus;
+        if(addrUpdates.maybeNextYear !== undefined) item.data.maybeNextYear = addrUpdates.maybeNextYear;
+        await syncPayerInvoice(seasonKey);
+      }
+    }
     // Fold the moved fee onto the payer's invoice after syncPayerInvoice has
     // rebuilt it, so it lands on top of the correct fresh install/removal
     // rather than being overwritten by that resync.
@@ -71969,6 +72014,19 @@ async function setCustomerSeason(id, toMaybe){
     scheduled: toMaybe ? false : local.data.scheduled,
     needsLightBuild: toMaybe ? false : local.data.needsLightBuild
   });
+  /* ⭐ THE BILL FOLLOWS THE ANSWER ([[MON-86]], 2026-12-06). A house switched to Back Next
+     Year is off the bill from that moment, hung or not, and switching back puts it on again
+     — so the payer's invoice is rebuilt here, the way the Edit Customer save already does
+     for a Bill To change. syncPayerInvoice leaves a lone house's invoice alone when nobody
+     on it is billed, so this only ever rewrites a SHARED bill. Best effort: the answer has
+     already landed, and a failed rebuild must not read as the toggle having failed. */
+  if(local && typeof syncPayerInvoice === 'function'){
+    const billKey = String(local.data.billToPhone || '').replace(/\D/g,'') || custInvoiceKey(local.data);
+    if(billKey){
+      try{ await syncPayerInvoice(billKey); }
+      catch(err){ console.error('Could not rebuild the bill after a season change', err); }
+    }
+  }
   return toMaybe ? await removeCustomerFromUpcomingRoutes(id) : 0;
 }
 function loadRouteIntoView(route, dateStr){
