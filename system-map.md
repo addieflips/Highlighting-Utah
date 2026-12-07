@@ -1018,8 +1018,9 @@ of its own says **(roof average)** beside its figure rather than showing Google'
 whole-house average as though it were this gable's.
 
 Overhead cannot see HEIGHT, and height only lengthens a line where the roof
-*climbs*. That is what **peaks** answer: you say which two lettered dots a peak
-sits between, the tool takes you to a street view aimed at that gable, you drag
+*climbs*. That is what **peaks** answer: you press **Add a peak** and click the edge under the
+gable on the sky picture (since 2026-12-07, [[MR-52]] - before that you typed the letters of the
+two dots it sits between; the tool now finds those two dots from the click), the tool takes you to a street view aimed at that gable, you drag
 along the sloping edge, and it **asks** whether that reading was right before
 adding anything. Saying yes adds the extra feet — Pythagoras on that grade, both
 sides of the gable assumed the same. Saying try again changes nothing.

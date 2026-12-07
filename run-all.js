@@ -70737,3 +70737,62 @@ suite('448. Measure Roof - one footage, priced at feet x $2, drafted lines count
     /rmRenderPrice\(t\.all \* RM_FEET_MULTIPLIER\)/.test(admin) &&
     /const feet {2}= Math\.round\(rmTotals\(\)\.all \* RM_FEET_MULTIPLIER\);/.test(admin));
 }
+
+suite('449. Measure Roof - a peak is added by clicking the edge under it, no letters to type (MR-52)');
+{
+  /* Owner: "simplify peaks"; her spec: "Remove unnecessary peak naming and complicated A-B,
+     B-C labeling". A peak is still the two dots at the ends of its span, found from a click. */
+  const LF_ = String.fromCharCode(10);
+  const pick = n => extractFn(admin, n);
+  const stepAt = admin.indexOf('id="rmStepPeaks"');
+  const step = stepAt > 0 ? admin.slice(stepAt, admin.indexOf('id="rmResults"', stepAt)) : '';
+  check('S449', 'step 2 has no letter boxes to fill in', !!step && step.indexOf('id="rmPeakA"') === -1 && step.indexOf('id="rmPeakB"') === -1);
+  check('S449', 'and says to click the edge under the gable', /click the edge under the gable on the sky picture/.test(step));
+  const NAMES = ['rmMetresPerDeg', 'rmToLocal', 'rmDistToSegment', 'rmPeakEdgeAt'];
+  const missing = NAMES.filter(function(n){ return !pick(n); });
+  check('S449', 'the edge finder is findable', missing.length === 0, missing.join(', '));
+  if(!missing.length){
+    const pm = admin.match(/const RM_PEAK_PICK_M = ([0-9.]+);/);
+    const BODY = 'const RM_PEAK_PICK_M = ' + (pm ? pm[1] : 'NaN') + ';' + LF_ +
+      'let rmOrigin = {lat: 40.3854, lng: -111.8627}, rmCorners = [];' + LF_ +
+      NAMES.map(pick).join(LF_) + LF_ +
+      'return function(cs, pt){ rmCorners = cs; return rmPeakEdgeAt(pt); };';
+    assertSandbox('S449', 'edge finder', BODY, admin, []);
+    const at = new Function(BODY)();
+    const per = (function(){ const p = 40.3854 * Math.PI / 180; return {lat: 111132.92 - 559.82*Math.cos(2*p), lng: 111412.84*Math.cos(p)}; })();
+    const pt = function(e, n){ return {lat: 40.3854 + n / per.lat, lng: -111.8627 + e / per.lng}; };
+    const c = function(e, n, band){ const q = pt(e, n); return {lat: q.lat, lng: q.lng, on: true, band: band || 0}; };
+    /* a box A(0,0) B(15,0) C(15,10) D(0,10), and a second strand E(30,0) F(40,0) */
+    const box = [c(0, 0), c(15, 0), c(15, 10), c(0, 10), c(30, 0, 1), c(40, 0, 1)];
+    const r1 = at(box, pt(7, 0.5));
+    check('S449', 'RUN: a click on the middle of an edge picks the two dots at its ends', !!r1 && r1.a === 0 && r1.b === 1, JSON.stringify(r1));
+    const r2 = at(box, pt(15.4, 6));
+    check('S449', 'RUN: and the nearest edge when two are close', !!r2 && r2.a === 1 && r2.b === 2, JSON.stringify(r2));
+    check('S449', 'RUN: a click away from every edge is no edge, never the nearest one anywhere', at(box, pt(7, 5)) === null);
+    check('S449', 'RUN: dots of two different strands are never joined into one edge', at(box, pt(22, 0)) === null, JSON.stringify(at(box, pt(22, 0))));
+    check('S449', 'RUN: a strand of its own is still pickable', (function(){ const r = at(box, pt(35, 0.2)); return !!r && r.a === 4 && r.b === 5; })());
+    const off = box.slice(); off[1] = Object.assign({}, off[1], {on: false});
+    const r3 = at(off, pt(7.5, 5.2));   /* on the line A-C that is drawn once B is off */
+    check('S449', 'RUN: a switched-off dot is skipped, as the drawn line skips it', !!r3 && r3.a === 0 && r3.b === 2, JSON.stringify(r3));
+  }
+  /* The sky click picks an edge while waiting and places no dot. */
+  const clickAt = admin.indexOf("getElementById('rmMapLock').addEventListener('click'");
+  const clickSrc = clickAt > 0 ? admin.slice(clickAt, admin.indexOf("getElementById('rmMapLock').addEventListener('dblclick'", clickAt)) : '';
+  const pickAt = clickSrc.indexOf('if(rmPeakPicking){ rmPickPeakAt(w); return; }');
+  check('S449', 'while Add a peak waits, a sky click picks an edge before anything can place a dot',
+    pickAt > 0 && pickAt < clickSrc.indexOf('rmAddCorner(w)'));
+  const pk = pick('rmPickPeakAt') || '';
+  const missBlock = (function(){ const i = pk.indexOf('if(!edge){'); return i < 0 ? '' : pk.slice(i, pk.indexOf('return;', i) + 7); })();
+  check('S449', 'a miss keeps waiting and says so',
+    /not on a traced edge/.test(missBlock) && missBlock.indexOf('rmSetPeakPicking') === -1 && pk.indexOf('rmSetPeakPicking(false)') > pk.indexOf('if(!edge)'));
+  const add = pick('rmAddPeakOn') || '';
+  check('S449', 'the same edge is never given two peaks', /already has a peak/.test(add) && add.indexOf('already has a peak') < add.indexOf('rmPeaks.push('));
+  check('S449', 'the list and the grade view say Peak 1, Peak 2 - no letters',
+    /'Peak ' \+ \(i \+ 1\) \+/.test(pick('rmRenderPeaks') || '') && /head\.textContent = 'peak ' \+ \(i \+ 1\);/.test(pick('rmOpenGradeFor') || ''));
+  check('S449', 'waiting for a click opens the sky picture if the grade view is over it',
+    /if\(rmPeakPicking && rmGradeFor >= 0\) rmCloseGrade\(\);/.test(pick('rmSetPeakPicking') || ''));
+  check('S449', 'Escape, leaving step 2, a new house and a reset all stop the wait',
+    /if\(rmPeakPicking\) rmSetPeakPicking\(false\);/.test(admin) &&
+    /if\(n !== 2 && rmPeakPicking && window\.rmSetPeakPicking\) window\.rmSetPeakPicking\(false\);/.test(pick('rmGoStep') || '') &&
+    (admin.match(/rmPeaks = \[\]; rmPeakPicking = false;/g) || []).length === 2);
+}
