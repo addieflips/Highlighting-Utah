@@ -40134,8 +40134,9 @@ suite('126. Measure Roof — sky view and Street View are one set of points');
      real foot on medium", with the label held at $2 a foot. So 1.15 is not a
      chosen number, it is 2.30 / 2.00 — S255 pins that arithmetic; this one only
      keeps the constant from moving by accident. */
-  /* ⛔ 1 SINCE 2026-12-07 (MR-50): the owner chose 'Drop the x 1.15' - the feet shown are the feet traced. */
-  check('S126', 'the feet multiplier is the owner-set 1 (MR-50)', mult && mult[1] === '1',
+  /* ⛔ 1 FOR AN HOUR ON 2026-12-07 (MR-50), then BACK TO 1.15 (MR-52): prices came out low and
+     the owner chose 'Put back $2.30 and grades'. */
+  check('S126', 'the feet multiplier is the owner-set 1.15 (MR-52)', mult && mult[1] === '1.15',
     'this multiplies the price, the bin count and the bulb order together; ' +
     'it is not a display setting');
   /* ⚠ sectionFrom takes an INDEX, not a string. Handed a string it coerces to
@@ -45986,12 +45987,13 @@ suite('170. Measure Roof - a peak is two dots and a grade');
   /* ⭐ AND THE RATES ARE HERS. */
   /* ⛔ SUPERSEDED 2026-12-07 (QT-64): "Remove it from price". Easy, Medium and Hard are
      all $2.00 a foot now; the grade is still worked out and saved, it just moves no money. */
-  check('S170', 'the three rates are all $2.00 on a $2 baseline - the grade no longer moves the price (QT-64)',
+  /* ⭐ AND BACK THE SAME DAY (MR-52): 'Put back $2.30 and grades' - her $1.85 / $2.00 / $2.20. */
+  check('S170', 'the three rates are $1.85, $2.00 and $2.20 on a $2 baseline (MR-52)',
     (function(){
       const r = admin.match(/RM_DIFFICULTY_RATE = \{Easy: ([\d.]+), Medium: ([\d.]+), Hard: ([\d.]+)\}/);
       if(!r) return false;
       const f = n => Math.round(Number(r[n]) * 2 * 100) / 100;
-      return f(1) === 2 && f(2) === 2 && f(3) === 2;
+      return f(1) === 1.85 && f(2) === 2 && f(3) === 2.20;
     })(),
     'written as multipliers so Per Foot Pricing stays the one dial she changes');
   /* ⭐ IT RE-CUTS ITSELF AS SHE MEASURES, AND STOPS ONCE SHE HAS CHOSEN. */
@@ -46967,13 +46969,14 @@ suite('255. Measure Roof - the footage saved is the footage measured');
      fails if ANY of the three drifts, and the failure names the real-foot price. */
   /* ⛔ SUPERSEDED 2026-12-07 (MR-50, QT-64): "Drop the x 1.15" and "Remove it from price".
      Every house is now $2.00 for every real foot, whatever its grade. */
-  check('S255', 'every house is charged $2.00 for every real foot (MR-50, QT-64)',
+  /* ⭐ AND PUT BACK THE SAME DAY (MR-52): 'Put back $2.30 and grades'. */
+  check('S255', 'a medium house is charged $2.30 for every real foot, easy $2.13, hard $2.53 (MR-52)',
     (function(){
       var m = admin.match(/const RM_FEET_MULTIPLIER = ([0-9.]+);/);
       var d = admin.match(/RM_DIFFICULTY_RATE = \{Easy: ([0-9.]+), Medium: ([0-9.]+), Hard: ([0-9.]+)\}/);
       if(!m || !d) return false;
       var per = function(mult){ return Math.round(Number(m[1]) * 2.00 * Number(mult) * 100) / 100; };
-      return per(d[2]) === 2.00 && per(d[1]) === 2.00 && per(d[3]) === 2.00;
+      return per(d[2]) === 2.30 && per(d[1]) === 2.13 && per(d[3]) === 2.53;
     })(),
     'if this ever moves without a ruling behind it, every quote, bin count ' +
     'and bulb order moves with it — and the invoice still says $2.00/ft');
@@ -70677,21 +70680,28 @@ suite('448. Measure Roof - one footage, priced at feet x $2, drafted lines count
   const pick = n => extractFn(admin, n);
   const fm = admin.match(/const RM_FEET_MULTIPLIER = ([0-9.]+);/);
   const dr = admin.match(/const RM_DIFFICULTY_RATE = \{Easy: ([0-9.]+), Medium: ([0-9.]+), Hard: ([0-9.]+)\}/);
-  check('S448', 'the feet saved are the feet traced - no x1.15 (MR-50)', !!fm && Number(fm[1]) === 1, fm && fm[1]);
-  check('S448', 'and no grade moves the price (QT-64)', !!dr && Number(dr[1]) === 1 && Number(dr[2]) === 1 && Number(dr[3]) === 1);
+  /* ⭐ MR-52, the same day: prices came out low and she chose 'Put back $2.30 and grades'.
+     The x1.15 and the grade rates are back; the $170 minimum and everything about drafted
+     lines below are unchanged. */
+  check('S448', 'the feet are traced x 1.15 again (MR-52)', !!fm && Number(fm[1]) === 1.15, fm && fm[1]);
+  check('S448', 'and the grade moves the price again: 0.925 / 1 / 1.10 (MR-52)', !!dr && Number(dr[1]) === 0.925 && Number(dr[2]) === 1 && Number(dr[3]) === 1.10);
   /* RUN: her four examples, at every grade, through the one pricing rule. */
   const price = new Function('let perFootRate = 2, houseMinimumPrice = 170;' + LF_ +
     'const RM_DIFFICULTY_RATE = {Easy: ' + (dr ? dr[1] : 'NaN') + ', Medium: ' + (dr ? dr[2] : 'NaN') + ', Hard: ' + (dr ? dr[3] : 'NaN') + '};' + LF_ +
     'const RM_FEET_MULTIPLIER = ' + (fm ? fm[1] : 'NaN') + ';' + LF_ +
     pick('housePriceFromFeet') + LF_ +
     'return function(traced, grade){ return housePriceFromFeet(traced * RM_FEET_MULTIPLIER, RM_DIFFICULTY_RATE[grade] || 1); };')();
-  const ex = [[100, 200], [150, 300], [200, 400], [250, 500]];
-  check('S448', 'RUN: 100 / 150 / 200 / 250 traced feet are $200 / $300 / $400 / $500 at Easy, Medium and Hard',
-    ex.every(function(e){ return ['Easy', 'Medium', 'Hard'].every(function(g){ return price(e[0], g) === e[1]; }); }),
-    ex.map(function(e){ return e[0] + ':' + price(e[0], 'Hard'); }).join(' '));
+  const ex = [[100, 230], [150, 345], [200, 460], [250, 575]];
+  const cents = v => Math.round(v * 100) / 100;
+  check('S448', 'RUN: 100 / 150 / 200 / 250 traced feet are $230 / $345 / $460 / $575 on a medium house (MR-52)',
+    ex.every(function(e){ return cents(price(e[0], 'Medium')) === e[1]; }),
+    ex.map(function(e){ return e[0] + ':' + price(e[0], 'Medium'); }).join(' '));
+  check('S448', 'RUN: and 200 traced feet are $425.50 easy and $506 hard (MR-52)',
+    cents(price(200, 'Easy')) === 425.5 && cents(price(200, 'Hard')) === 506,
+    price(200, 'Easy') + ' / ' + price(200, 'Hard'));
   check('S448', 'RUN: and the $170 minimum is kept - 53 ft is $170, not $106', price(53, 'Medium') === 170, String(price(53, 'Medium')));
   const rp = pick('rmRenderPrice') || '';
-  check('S448', 'the price panel draws no grade row while the grade moves nothing',
+  check('S448', 'the price panel draws the grade row only where the grade moves the price',
     /\(mult !== 1 \? '<div class="rm-mini"><span>'\+esc\(grade\)/.test(rp));
 
   /* Drafted lines start off, in both builders, and nothing switches them on by itself. */
@@ -70736,4 +70746,39 @@ suite('448. Measure Roof - one footage, priced at feet x $2, drafted lines count
   check('S448', 'the panel prices the same footage the save writes',
     /rmRenderPrice\(t\.all \* RM_FEET_MULTIPLIER\)/.test(admin) &&
     /const feet {2}= Math\.round\(rmTotals\(\)\.all \* RM_FEET_MULTIPLIER\);/.test(admin));
+}
+
+suite('449. Measure Roof - Enter adds a peak and a box with a letter in it takes a new one (MR-53)');
+{
+  /* Addie, 2026-12-07: "I would push enter but it wouldn't let me put in new numbers because
+     old numbers stayed there". RUN against a real DOM: the claim is about keys and boxes. */
+  const start = admin.indexOf("['rmPeakA', 'rmPeakB'].forEach(function(id){");
+  const end = start > 0 ? admin.indexOf("document.getElementById('rmGradeBtn').addEventListener('click'", start) : -1;
+  check('S449', 'the peak-box wiring is findable', start > 0 && end > start);
+  if(!JSDOM){
+    note('S449: jsdom not installed - the key handling was not run');
+  } else if(start > 0 && end > start){
+    const dom = new JSDOM('<input id="rmPeakA" maxlength="1"><input id="rmPeakB" maxlength="1"><button id="rmPeakAddBtn"></button>');
+    const doc = dom.window.document;
+    let adds = 0;
+    doc.getElementById('rmPeakAddBtn').addEventListener('click', function(){
+      adds++; doc.getElementById('rmPeakA').value = ''; doc.getElementById('rmPeakB').value = '';
+    });
+    new Function('document', admin.slice(start, end))(doc);
+    const A = doc.getElementById('rmPeakA'), B = doc.getElementById('rmPeakB');
+    const key = (el, k) => el.dispatchEvent(new dom.window.KeyboardEvent('keydown', {key: k, bubbles: true, cancelable: true}));
+    A.value = 'A'; A.dispatchEvent(new dom.window.Event('input'));
+    check('S449', 'a letter in the first box moves on to the second', doc.activeElement === B);
+    B.value = 'C';
+    const notCancelled = key(B, 'Enter');
+    check('S449', 'Enter in the second box adds the peak', adds === 1, String(adds));
+    check('S449', 'and Enter does nothing else (it is taken)', notCancelled === false);
+    key(A, 'Enter');
+    check('S449', 'Enter in the first box adds it too', adds === 2, String(adds));
+    key(A, 'x');
+    check('S449', 'any other key adds nothing', adds === 2);
+    A.value = 'D'; A.blur(); A.focus();
+    check('S449', 'clicking into a box holding a letter selects it, so the next letter replaces it',
+      A.selectionStart === 0 && A.selectionEnd === 1, A.selectionStart + '-' + A.selectionEnd);
+  }
 }
