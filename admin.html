@@ -4660,6 +4660,8 @@
         <h3>Per-Foot Pricing</h3>
         <p style="font-size:13px;">Set one rate per linear foot &mdash; applies to every house. When you outline a section on a house photo, you'll enter how many feet it is instead of a dollar amount, and the price fills in automatically.</p>
         <div class="form-row" style="max-width:220px;"><label>Price per Linear Foot ($)</label><input type="number" id="perFootRateInput" min="0" step="0.25" placeholder="2.00"></div>
+        <div class="form-row" style="max-width:220px;"><label>Minimum price per house ($)</label><input type="number" id="minHousePriceInput" min="0" step="1" placeholder="170"></div>
+        <p style="font-size:12px; color:var(--slate); margin:-4px 0 10px;">A house whose feet come to less than this is priced at this. 0 means no minimum.</p>
         <button type="button" class="btn btn-gold" id="savePerFootRateBtn">Save Rate</button>
         <span id="perFootRateStatus" style="font-size:13px; color:var(--slate); margin-left:10px;"></span>
       </div>
@@ -13544,6 +13546,25 @@ function initData(){
   ensurePanelData(currentAdminPanel());
 }
 let perFootRate = 0;
+/* ⭐ THE SMALLEST PRICE A HOUSE IS QUOTED AT (2026-12-07, QT-63). Owner, shown that her
+   two smallest houses (65 and 70 ft) were both $170 while feet x $2 says $130-140: "Yes,
+   $170 minimum". Stored beside the rate in pricing/config as minimumPrice, edited on the
+   same card; a document that has never had one saved reads as 170, and 0 means none. */
+const HOUSE_MIN_PRICE_DEFAULT = 170;
+let houseMinimumPrice = HOUSE_MIN_PRICE_DEFAULT;
+/* Feet to a house price: feet x rate x the difficulty, never below the minimum. null
+   with no rate or no feet, so a caller can say "set a rate first" rather than $0. */
+function housePriceFromFeet(feet, mult){
+  const f = Number(feet) || 0;
+  if(!f || !perFootRate) return null;
+  const p = f * perFootRate * (Number(mult) || 1);
+  return houseMinimumPrice > 0 ? Math.max(p, houseMinimumPrice) : p;
+}
+/* Whether that price was lifted to the minimum, so the working on screen can say so. */
+function housePriceIsMinimum(feet, mult){
+  const f = Number(feet) || 0;
+  return !!(f && perFootRate && houseMinimumPrice > 0 && f * perFootRate * (Number(mult) || 1) < houseMinimumPrice);
+}
 /* What one referral is worth as a credit. Kept here rather than typed into the
    discount maths in two places, so changing the rate is a one-line change. */
 const REFERRAL_CREDIT = 25;
@@ -14534,15 +14555,21 @@ function referralClawbackAllowed(referredData, referrerInvoiceStatus){
 function loadPerFootRate(){
   onSnapshot(doc(db,'pricing','config'), function(snap){
     perFootRate = snap.exists() ? (snap.data().perFootRate || 0) : 0;
+    const mp = snap.exists() ? snap.data().minimumPrice : undefined;
+    houseMinimumPrice = (mp === undefined || mp === null || !isFinite(Number(mp))) ? HOUSE_MIN_PRICE_DEFAULT : Math.max(0, Number(mp));
     const input = document.getElementById('perFootRateInput');
     if(input && document.activeElement !== input) input.value = perFootRate || '';
+    const minIn = document.getElementById('minHousePriceInput');
+    if(minIn && document.activeElement !== minIn) minIn.value = houseMinimumPrice;
     updatePfCalcResult();
     if(typeof renderQuotesList === 'function') renderQuotesList();
   });
 }
 document.getElementById('savePerFootRateBtn').addEventListener('click', async function(){
   const rate = Number(document.getElementById('perFootRateInput').value) || 0;
-  await setDoc(doc(db,'pricing','config'), {perFootRate: rate}, {merge:true});
+  const minRaw = String(document.getElementById('minHousePriceInput').value).trim();
+  const minimum = minRaw === '' ? HOUSE_MIN_PRICE_DEFAULT : Math.max(0, Number(minRaw) || 0);
+  await setDoc(doc(db,'pricing','config'), {perFootRate: rate, minimumPrice: minimum}, {merge:true});
   document.getElementById('perFootRateStatus').textContent = 'Saved!';
   setTimeout(function(){ document.getElementById('perFootRateStatus').textContent = ''; }, 2500);
 });
@@ -14551,7 +14578,7 @@ function updatePfCalcResult(){
   const resultEl = document.getElementById('pfCalcResult');
   if(!feetInput || !resultEl) return;
   const feet = Number(feetInput.value) || 0;
-  resultEl.textContent = fmtMoney(feet * perFootRate);
+  resultEl.textContent = fmtMoney(housePriceFromFeet(feet) || 0) + (housePriceIsMinimum(feet) ? ' (the minimum)' : '');
 }
 document.getElementById('pfCalcFeet').addEventListener('input', updatePfCalcResult);
 /* ---------------- QUOTES ---------------- */
@@ -17907,7 +17934,7 @@ function showApplyRequoteChoice(quoteId, d, existingItem){
      raised it as a price change and then found something else as well. */
   const priceOnly = statedKind === 'price';
   const savedPrice = typeof d.quotedPrice === 'number' ? d.quotedPrice : null;
-  const feetPrice = (newFeet && perFootRate) ? Math.round(newFeet * perFootRate) : null;
+  const feetPrice = (newFeet && perFootRate) ? Math.round(housePriceFromFeet(newFeet)) : null;
   /* ⭐ AND THEIR LAST PRICE, WHICH IS THE ANSWER WHEN NOTHING ABOUT THE MONEY MOVED.
      Owner, 2026-08-21: "if the price doesnt change from what it was it wont let you
      convert them." Raising a re-quote CLEARS quotedPrice on purpose — it is what
@@ -39581,10 +39608,12 @@ function rmRenderPrice(feet){
   const grade = rmCurrentGrade();
   const mult = (RM_DIFFICULTY_RATE[grade] || 1);
   const rate = perFootRate * mult;
-  const price = feet * rate;
+  const atMin = housePriceIsMinimum(feet, mult);
+  const price = housePriceFromFeet(feet, mult);
   box.innerHTML =
     '<div class="rm-mini"><span>'+rmFmtFeet(feet)+' at '+fmtMoney(perFootRate)+'/ft</span><strong>'+fmtMoney(feet*perFootRate)+'</strong></div>'+
-    '<div class="rm-mini"><span>'+esc(grade)+' house &times;'+mult+'</span><strong>'+(mult === 1 ? 'no change' : (mult > 1 ? '+' : '')+fmtMoney(price - feet*perFootRate))+'</strong></div>'+
+    '<div class="rm-mini"><span>'+esc(grade)+' house &times;'+mult+'</span><strong>'+(mult === 1 ? 'no change' : (mult > 1 ? '+' : '')+fmtMoney(feet*rate - feet*perFootRate))+'</strong></div>'+
+    (atMin ? '<div class="rm-mini"><span>Under the '+fmtMoney(houseMinimumPrice)+' minimum</span><strong>raised to '+fmtMoney(houseMinimumPrice)+'</strong></div>' : '')+
     '<div class="rm-mini" style="border-top:1px solid var(--line); margin-top:5px; padding-top:6px; font-size:14px;"><span style="font-weight:700;">Suggested price</span><strong>'+fmtMoney(price)+'</strong></div>'+
     '<p style="font-size:11px; color:var(--slate); margin:8px 0 0;">A suggestion, not a decision &mdash; nothing is saved until you press Save below.</p>';
   /* ⚠ THE BUTTON IS NO LONGER MINTED HERE. It lives in the Save block and is
@@ -45663,7 +45692,7 @@ function quotePriceClearRefusal(d){
 function quoteEstimatedPrice(d){
   const feet = Number(d && d.estimatedFeet) || 0;
   if(!feet || !perFootRate) return null;
-  return feet * perFootRate * quoteDifficultyMult(d);
+  return housePriceFromFeet(feet, quoteDifficultyMult(d));
 }
 /* The working, in words, so a number that is not feet x rate says why.
    Owner's own rule about this screen: a total must never appear with no
@@ -46183,8 +46212,9 @@ document.getElementById('addCustFeet').addEventListener('input', function(){
     noteEl.textContent = 'Set a per-foot rate under Finance > Per Foot Pricing to bill automatically from feet.';
     return;
   }
-  priceInput.value = Math.round(feet * perFootRate);
-  noteEl.textContent = feet + ' ft \u00d7 ' + fmtMoney(perFootRate) + '/ft = ' + fmtMoney(feet * perFootRate) + ' (adjust Total Price by hand if needed).';
+  priceInput.value = Math.round(housePriceFromFeet(feet));
+  noteEl.textContent = feet + ' ft \u00d7 ' + fmtMoney(perFootRate) + '/ft = ' + fmtMoney(feet * perFootRate) +
+    (housePriceIsMinimum(feet) ? ', under the ' + fmtMoney(houseMinimumPrice) + ' minimum, so ' + fmtMoney(houseMinimumPrice) : '') + ' (adjust Total Price by hand if needed).';
 });
 /* THE SAME SUM ON THE EDIT FORM. Add Customer has priced from feet for a while
  * and Edit Customer never did, so the office typed a new footage on an existing
@@ -46206,8 +46236,9 @@ document.getElementById('editCustFeet').addEventListener('input', function(){
     if(noteEl) noteEl.textContent = 'Set a per-foot rate under Finance > Per Foot Pricing to price automatically from feet.';
     return;
   }
-  document.getElementById('editCustHousePrice').value = Math.round(feet * perFootRate);
-  if(noteEl) noteEl.textContent = feet + ' ft × ' + fmtMoney(perFootRate) + '/ft = ' + fmtMoney(feet * perFootRate) + ' (adjust This House’s Price by hand if needed).';
+  document.getElementById('editCustHousePrice').value = Math.round(housePriceFromFeet(feet));
+  if(noteEl) noteEl.textContent = feet + ' ft × ' + fmtMoney(perFootRate) + '/ft = ' + fmtMoney(feet * perFootRate) +
+    (housePriceIsMinimum(feet) ? ', under the ' + fmtMoney(houseMinimumPrice) + ' minimum, so ' + fmtMoney(houseMinimumPrice) : '') + ' (adjust This House’s Price by hand if needed).';
 });
 document.getElementById('addCustPrice').addEventListener('input', function(){
   // Billing needs a phone OR an email now — only flag the phone as required

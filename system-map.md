@@ -1136,6 +1136,13 @@ disorienting and wrong about what is being dragged.
 click on a picture opens it as usual; only a drag takes it away, and only that
 one time. A few pixels of hand jitter still counts as a click.
 
+**The smallest price a house is quoted at: $170** (2026-12-07, [[QT-63]]). Addie, shown that her two smallest houses
+(65 and 70 ft) were both $170 while feet × $2 says $130–140: *"Yes, $170 minimum"*. A price worked out from feet —
+Measure Roof, the quote card's estimate, a re-quote, Add Customer and Edit Customer, the Quick Calculator — is never
+below it, and Measure Roof says so in its working when it lifts one. It is a second box on Per Foot Pricing, saved
+beside the rate as `minimumPrice` in `pricing/config`; never saved reads as 170, and 0 means no minimum. Prices typed by
+hand are left alone. `housePriceFromFeet`; run-all Suite 446.
+
 **What Easy, Medium and Hard cost.** $1.85, $2.00 and $2.20 a foot — set as
 multipliers of whatever Per Foot Pricing says, so that box stays the one number
 to change. **The grade is scored on three things and size is not one of them:**
