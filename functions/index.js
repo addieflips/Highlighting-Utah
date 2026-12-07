@@ -1496,6 +1496,9 @@ function houseBillingRow(id, d) {
  * "The last person's house is done" has to mean the last house actually getting
  * lights, or her rule can never fire for that household at all.
  *
+ * ⛔ AND THEN MON-86 REVERSED Q-013 (2026-12-06): a hung house that says No or Back Next
+ * Year is OFF the bill — `completed` is not read by the rule at all any more. The
+ * paragraph below is the 2026-08-26 state, kept for its reasoning.
  * ⚠ A FLAT "NO" WAS LEFT ALONE HERE, AND Q-013 THEN CLOSED IT (2026-08-26). This
  * paragraph used to say the asymmetry stood — a house completed and THEN answering
  * "no" was still dropped — and that was true when Q-012 shipped, because widening a
@@ -1678,23 +1681,23 @@ async function clearHeldBill(payer) {
 }
 function houseIsOnTheBillServer(d) {
   if (!d) return false;
-  /* ⭐ HUNG IS HUNG (2026-08-26, Q-013). Addie: "Any house hung no matter what should
-     be charged. This will only be overuled if it is our fault... if we hung the lights
-     and there is no reason to not charge them than we will charge them still."
-     So `completed` is tested FIRST, ahead of every status — a flat "no" included.
-     ⚠ THIS IS WHY IT IS FIRST AND NOT LAST. Until this ruling a house that had been
-     hung and afterwards answered "no" was dropped from the bill outright, so the work
-     was never charged for and nothing said so. Q-012 had already settled the same
-     thing for back-next-year; this finishes it for the one case left over.
-     ⚠ "OVERRULED IF IT IS OUR FAULT" IS A HUMAN DECISION, NOT A FIELD. The office
-     writes it off on the invoice — credits already exist for exactly that. Inventing
-     an automatic our-fault test would be the app guessing at fault, which is the one
-     thing it must not do with money.
-     ⚠ AND IT IS SAFE ONLY BECAUSE Start New Season CLEARS `completed` on every
-     customer — verified in the season reset write before this shipped. If that ever
-     stops, this line bills people for LAST season's work every season, for ever.
-     Folded in from the billing-groups branch, which reached this ruling in parallel. */
-  if (d.completed === true) return true;
+  /* ⛔ "HUNG IS HUNG" (2026-08-26, Q-013 / MON-21) STOOD HERE UNTIL 2026-12-06 and is kept
+     struck rather than deleted: Addie, "Any house hung no matter what should be charged.
+     This will only be overuled if it is our fault... if we hung the lights and there is no
+     reason to not charge them than we will charge them still." `completed` was tested FIRST,
+     ahead of every status; "our fault" was the office writing it off with a credit, never an
+     automatic test, and the line was safe only because Start New Season clears `completed`.
+     Neither matters here now, because `completed` is no longer read. */
+  /* ⭐⭐ THE ANSWER DECIDES THE BILL, NOT WHETHER THE LIGHTS WENT UP ([[MON-86]], 2026-12-06).
+     Owner, on an Installed · Unpaid · Back in 2027 row: "If I change this to back next year
+     it still charges them it should not charge them" — then, asked whether a flat No after
+     hanging should match it: "Yes, match them." So a No or a Back Next Year (the RSVP answer
+     or the office's Maybe Next Year flag) takes a house off THIS season's bill whatever was
+     hung. Reverses MON-21 and the hung clause of MON-15 / MON-18; R-024, the newer answer
+     wins; both marked Superseded → MON-86 in the map. Last season's money is arrears and
+     untouched. `completed` still decides WHEN a bill goes (runInvoiceBatch waits for every
+     house on it), no longer WHO is on it. Mirrors houseIsOnTheBill in admin.html — change
+     one, change the other, one push; money-parity sweeps both. */
   const said = String(d.rsvpStatus || '').trim().toLowerCase();
   if (said === 'no') return false;
   if (said === 'backnextyear' || d.maybeNextYear === true) return false;

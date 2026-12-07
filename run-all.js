@@ -5634,9 +5634,10 @@ suite('8. Quote decline / maybe next year');
     'the badge would say they are out while the crew still turns up');
   const seasonFn = admin.slice(admin.indexOf('async function setCustomerSeason'),
     admin.indexOf('async function setCustomerSeason') + 1400);
-  check('quoteresp', 'the manual toggle touches no money either',
+  check('quoteresp', 'the manual toggle writes no money field of its own',
     !/(install|removal|deposit|credits|changeFees)\s*:/.test(seasonFn),
-    'sitting out next season says nothing about what is owed for work already done');
+    'it may ask syncPayerInvoice to rebuild the payer\'s bill (MON-86) but never decides ' +
+    'a figure itself — two writers of install is how a bill and its screen disagree');
   check('quoteresp', 'manual route removal leaves past routes alone',
     /dates\[i\] < todayStr\) continue/.test(
       admin.slice(admin.indexOf('async function removeCustomerFromUpcomingRoutes'),
@@ -6483,20 +6484,25 @@ suite('10f. Portal sign-in reads, and multi-property customers');
           sittingOut.some(h => h.name === 'Dana Pratt'),
           'if the sitting-out house were still counted, the hold would never lift and ' +
           'this bill would never go out at all');
+        /* ⛔ REVERSED 2026-12-06 ([[MON-86]]). This asserted h8 — hung, THEN Back Next
+           Year — was still named on the bill, on the owner's 2026-08-26 reading. On
+           2026-12-06, on exactly such a row, she ruled the other way: "it should not
+           charge them." The old reason ("not coming back next year is not the same as
+           not owing for last year") is still right about LAST season's money — arrears. */
         const lateNo = await bh.byIds(['h8']);
-        check('multi-house', 'a house hung BEFORE it said back-next-year still owes',
-          lateNo.length === 1 && lateNo[0].name === 'Wes Pratt',
-          'pullCustomerFromSeason: "not coming back next year is not the same as not ' +
-          'owing for last year" — filtering on the RSVP alone would drop a real debt');
+        check('multi-house', 'a house hung BEFORE it said back-next-year is OFF the bill (MON-86)',
+          lateNo.length === 0,
+          'the owner: "If I change this to back next year it still charges them it should ' +
+          'not charge them" — the server copy names a house the browser copy has dropped');
 
         const byKey = await bh.byKey('8015550111', 'h1', book.h1);
-        /* ⚠ h8 JOINED THIS EXPECTATION 2026-08-26 and that is the ruling, not drift:
-           it was hung and only afterwards said back-next-year, so the work is owed
-           for. h7 said it BEFORE any crew went, so there is nothing to charge. */
+        /* ⚠ h8 JOINED THIS EXPECTATION 2026-08-26 and LEFT IT 2026-12-06 (MON-86): it was
+           hung and only afterwards said back-next-year, which no longer keeps it on the
+           bill. h7 said it BEFORE any crew went and was never on it. */
         check('multi-house', 'the fallback finds the payer AND everyone billed to them',
-          byKey.map(h => h.id).sort().join('|') === 'h1|h2|h8',
-          'h3 said no; h4 is billed to somebody else; h7 is sitting the season out ' +
-          'and was never worked on; h8 was hung before it answered, so it owes');
+          byKey.map(h => h.id).sort().join('|') === 'h1|h2',
+          'h3 said no; h4 is billed to somebody else; h7 is sitting the season out; ' +
+          'h8 was hung and then said back-next-year, which takes it off too (MON-86)');
         check('multi-house', 'and it never reaches into another payer’s group',
           !byKey.some(h => h.id === 'h4'),
           'a bill must only ever name its own houses');
@@ -50336,9 +50342,10 @@ if (!JSDOM) {
       { id: 'a55', data: { name: 'Nan Anderson', phone: '8013721805', customerNumber: '55', housePrice: 275, rsvpStatus: 'backnextyear' } },
       /* ⭐ HUNG FIRST, THEN SAID BACK NEXT YEAR. Owner, 2026-08-26: "if they were
          already hung and then pushed back next year than they should still be
-         charged." So they are ON the bill and must NOT be crossed out — which is the
-         clause a second copy of the RSVP test would miss, and the reason
-         editCustTabNotBilled derives from houseIsOnTheBill instead of restating it. */
+         charged." ⛔ REVERSED 2026-12-06 ([[MON-86]]): "it should not charge them." So
+         Zoe is OFF the bill and crossed out now — the fixture is kept because this is
+         the clause a second copy of the RSVP test would get wrong in either direction,
+         and the reason editCustTabNotBilled derives from houseIsOnTheBill instead. */
       { id: 'a31', data: { name: 'Zoe Anderson', phone: '8013721805', customerNumber: '31', housePrice: 300, rsvpStatus: 'backnextyear', completed: true } },
       { id: 'solo', data: { name: 'Solo Jones', phone: '8015556666', customerNumber: '500', housePrice: 200 } }
     ];
@@ -50393,9 +50400,9 @@ if (!JSDOM) {
     /* ---- the strip itself ---- */
     let out = F.open(BOOK, 'a14', INVOICES);
     const tabCount = out.tabs.querySelectorAll('[data-ecthouse]').length;
-    /* Five: Heather, Brit, Loren and Zoe are billed — Zoe was hung before she said
-       Back next year — and Nan is sitting the season out, not billed but still on the
-       strip. Ryan said no outright and is the only one gone. */
+    /* Five: Heather, Brit and Loren are billed; Nan and Zoe are sitting the season out,
+       not billed but still on the strip (Zoe was hung first — since MON-86 that no longer
+       keeps her on the bill). Ryan said no outright and is the only one gone. */
     check('S276', 'a payer with several houses gets one tab each', tabCount === 5,
       'expected Heather, Brit, Loren, Zoe and Nan (crossed through) — got ' + tabCount + ' tabs');
 
@@ -50434,15 +50441,23 @@ if (!JSDOM) {
     check('S276', 'and its tab says Not billed where the price would be',
       /Not billed/.test(out.tabs.innerHTML) && out.tabs.innerHTML.indexOf('$275.00') === -1,
       'a house nobody is charging, wearing a figure, is the strip contradicting the invoice under it');
-    check('S276', 'a house hung BEFORE it said Back next year is billed, not crossed through',
-      /Zoe Anderson/.test(out.tabs.innerHTML) &&
-      !/notbilled[^>]*>[^<]*<span class="ect-name">★? ?Zoe/.test(out.tabs.innerHTML) &&
-      /\$300\.00/.test(out.tabs.innerHTML),
-      'work was done, so they owe for it — "not coming back next year is not the same as ' +
-      'not owing for last year". A second copy of the RSVP test would cross them out');
+    /* ⛔ REVERSED 2026-12-06 ([[MON-86]]). Until then this asserted Zoe was BILLED and not
+       crossed through, on the owner's 2026-08-26 reading ("if they were already hung and then
+       pushed back next year than they should still be charged"). On 2026-12-06 she ruled the
+       other way on exactly such a row: "it should not charge them." The strip followed without
+       an edit, because editCustTabNotBilled asks houseIsOnTheBill rather than restating it —
+       which is what this check now proves. */
+    /* ⚠ ZOE'S OWN TAB, not the whole strip: Loren is also $300, so "no $300.00 anywhere"
+       could never pass and "$300.00 somewhere" (the old check) proved nothing about her. */
+    const zoeTab = out.tabs.innerHTML.split('<button').find(function(t){ return /Zoe Anderson/.test(t); }) || '';
+    check('S276', 'a house hung BEFORE it said Back next year is still on the strip, crossed through (MON-86)',
+      /notbilled/.test(zoeTab) && /#31 · Not billed/.test(zoeTab) && !/\$300\.00/.test(zoeTab),
+      'the owner: "If I change this to back next year it still charges them it should not ' +
+      'charge them" — a second copy of the RSVP test here is how the strip and the bill drift. ' +
+      'Zoe tab: ' + zoeTab);
     check('S276', 'the bill line counts the billed houses, and says how many are not',
-      /covering <strong>4 houses<\/strong>, 1 not billed/.test(out.line.innerHTML),
-      'the balance beside it covers four — "covering 5 houses" over a figure for four is ' +
+      /covering <strong>3 houses<\/strong>, 2 not billed/.test(out.line.innerHTML),
+      'the balance beside it covers three — "covering 5 houses" over a figure for three is ' +
       'the rows-not-adding-up problem in office clothes. Got: ' + out.line.innerHTML);
 
     check('S276', 'somebody else’s customer is nowhere near the strip',
@@ -56426,10 +56441,14 @@ suite('299. A referral link, and the $25 that follows it');
             api.referralCreditSeason({maybeNextYear: true}) === thisYear + 1,
             'they have no bill this season, so the $25 lands nowhere and REF-14 then ' +
             'stops it counting in any later one — earned and silently lost');
-          check('S299', 'and a house that was hung is billed, so it earns it now',
-            api.referralCreditSeason({rsvpStatus: 'no', completed: true}) === thisYear,
-            'Q-013: hung is hung, so there IS a bill this season for it to come off — ' +
-            'this is why the rule asks houseIsOnTheBill rather than deciding for itself');
+          /* ⛔ REVERSED 2026-12-06 ([[MON-86]]). This asserted a hung-then-no house still
+             earned it THIS season, because Q-013 kept it on the bill. The owner closed that:
+             a hung No is off the bill like any other no, so the credit waits for next season
+             — and the rule followed without an edit, because it asks houseIsOnTheBill. */
+          check('S299', 'and a house that was hung and then said no earns it NEXT season (MON-86)',
+            api.referralCreditSeason({rsvpStatus: 'no', completed: true}) === thisYear + 1,
+            'there is no bill this season for it to come off — this is why the rule asks ' +
+            'houseIsOnTheBill rather than deciding for itself');
           /* ⚠ RUN AGAINST THE LINE BUILDER TOO, not only the count. The red-check that
              found this had changed the builder's own copy of the season filter, which put
              next season's credits onto this season's invoice while every count-based
