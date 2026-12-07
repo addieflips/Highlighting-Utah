@@ -1141,7 +1141,8 @@ one time. A few pixels of hand jitter still counts as a click.
 Measure Roof, the quote card's estimate, a re-quote, Add Customer and Edit Customer, the Quick Calculator — is never
 below it, and Measure Roof says so in its working when it lifts one. It is a second box on Per Foot Pricing, saved
 beside the rate as `minimumPrice` in `pricing/config`; never saved reads as 170, and 0 means no minimum. Prices typed by
-hand are left alone. `housePriceFromFeet`; run-all Suite 446.
+hand, and every price already saved on a quote or customer, are left alone (*"but keep everyone that already
+has a price"*). `housePriceFromFeet`; run-all Suite 446.
 
 **What Easy, Medium and Hard cost.** $1.85, $2.00 and $2.20 a foot — set as
 multipliers of whatever Per Foot Pricing says, so that box stays the one number
