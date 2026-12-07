@@ -2080,6 +2080,9 @@ if (JSDOM) {
   global.RM_DIFFICULTY_RATE = {Easy: 0.85, Medium: 1, Hard: 1.25};
   eval(extractFn(admin, 'quoteDifficultyGrade') + '\nglobal.quoteDifficultyGrade = quoteDifficultyGrade;');
   eval(extractFn(admin, 'quoteDifficultyMult') + '\nglobal.quoteDifficultyMult = quoteDifficultyMult;');
+  /* and the minimum house price it now goes through (QT-63), lifted for the same reason */
+  global.houseMinimumPrice = Number((admin.match(/const HOUSE_MIN_PRICE_DEFAULT = ([^;]+);/) || [])[1]);
+  eval(extractFn(admin, 'housePriceFromFeet') + '\nglobal.housePriceFromFeet = housePriceFromFeet;');
   eval(extractFn(admin, 'quoteEstimatedPrice') + '\nglobal.quoteEstimatedPrice = quoteEstimatedPrice;');
   eval(extractFn(admin, 'quoteDifficultyNote') + '\nglobal.quoteDifficultyNote = quoteDifficultyNote;');
   /* ⚠ AND WHAT A RE-QUOTED HOUSE ALREADY HAS (added 2026-08-30). The "On file" strip
@@ -27564,6 +27567,7 @@ suite('Suite 107. Pricing a re-quote from the popup');
               extractFn(admin, 'requoteFormSummary') + '\n' +
               extractFn(admin, 'requoteSetSelect') + '\n' +
               extractFn(admin, 'applyRequoteFormAnswers') + '\n' +
+              extractFn(admin, 'housePriceFromFeet') + '\n' +
               extractFn(admin, 'showApplyRequoteChoice');
   check('S107', 'showApplyRequoteChoice is still there', /function showApplyRequoteChoice/.test(src));
   check('S107', 'and so are the helpers it now calls',
@@ -27663,6 +27667,8 @@ suite('Suite 107. Pricing a re-quote from the popup');
       cnBinsForFeet: (f) => (Number(f) > CN_DOUBLE_BIN_FEET ? 2 : 1),
       CN_DOUBLE_BIN_FEET: 260,
       perFootRate: rate,
+      /* the minimum a house is priced at (QT-63), the shipped default */
+      houseMinimumPrice: Number((admin.match(/const HOUSE_MIN_PRICE_DEFAULT = ([^;]+);/) || [])[1]),
       openEditCustomerModal: (id) => { opened = id; },
       toast: (t) => toasts.push(t),
       updateDoc: (ref, payload) => { writes.push(payload); return {catch: function(){}}; },
@@ -46984,7 +46990,7 @@ suite('256. Measure Roof - Edit Customer prices from feet like Add Customer does
 
   const handler = (admin.split("getElementById('editCustFeet').addEventListener('input'")[1] || '').slice(0, 900);
   check('S256', 'and it writes the per-foot sum into This House’s Price',
-    /editCustHousePrice'\)\.value\s*=\s*Math\.round\(feet \* perFootRate\)/.test(handler),
+    /editCustHousePrice'\)\.value\s*=\s*Math\.round\(housePriceFromFeet\(feet\)\)/.test(handler),
     'a handler that computes and never assigns looks identical on screen to no handler at all');
   check('S256', 'it says nothing rather than guessing when no rate is set',
     /if\(!perFootRate\)/.test(handler) &&
@@ -47578,7 +47584,7 @@ suite('259. Measure Roof - one difficulty rule, and one vocabulary');
      customer's field. */
   const LF_ = String.fromCharCode(10);
   const NEED = ['quoteDifficultyGrade', 'quoteDifficultyMult', 'quoteEstimatedPrice',
-                'quoteDifficultyNote'];
+                'quoteDifficultyNote', 'housePriceFromFeet'];
   const parts = NEED.map(n => extractFn(admin, n));
   const missing = NEED.filter((n, i) => !parts[i]);
   check('S259', 'the one pricing rule is findable', missing.length === 0,
@@ -47588,6 +47594,7 @@ suite('259. Measure Roof - one difficulty rule, and one vocabulary');
     const mk = rate => new Function(
       'const RM_DIFFICULTY_RATE = {Easy: 0.85, Medium: 1, Hard: 1.25};' + LF_ +
       'const perFootRate = ' + rate + ';' + LF_ +
+      'let houseMinimumPrice = 170;' + LF_ +
       parts.join(LF_) + LF_ +
       'return {price:quoteEstimatedPrice, mult:quoteDifficultyMult,' +
       ' grade:quoteDifficultyGrade, note:quoteDifficultyNote};')();
@@ -70543,4 +70550,37 @@ suite('445. Measure Roof - the drafted front is the edges that face the street a
   const tl = extractFn(admin, 'rmScanToLines') || '';
   check('S445', 'the scan’s lines carry their facing and the house outline into the draft', /out: facesOf\(s\), house: house/.test(tl));
   check('S445', 're-siding a drafted line passes its facing back in', /rmEaveSide\(\{a: r\.path\[0\], b: r\.path\[r\.path\.length - 1\], out: r\.out, house: r\.house\}\)/.test(admin));
+}
+
+suite('446. A house is never priced under the minimum, $170 unless the office changes it (QT-63)');
+{
+  const LF_ = String.fromCharCode(10);
+  const def = Number((admin.match(/const HOUSE_MIN_PRICE_DEFAULT = ([^;]+);/) || [])[1]);
+  check('S446', 'the shipped minimum is $170', def === 170, String(def));
+  const mk = function(rate, min){
+    return new Function('let perFootRate = ' + rate + ', houseMinimumPrice = ' + min + ';' + LF_ +
+      extractFn(admin, 'housePriceFromFeet') + LF_ + extractFn(admin, 'housePriceIsMinimum') + LF_ +
+      'return {price: housePriceFromFeet, isMin: housePriceIsMinimum};')();
+  };
+  const a = mk(2, 170);
+  check('S446', 'RUN: 65 ft at $2 (Aiysha Nelson) prices at the $170 minimum, not $130', a.price(65) === 170 && a.isMin(65) === true, String(a.price(65)));
+  check('S446', 'RUN: 99 ft at $2 x Hard 1.1 is $217.80, over the minimum and untouched', Math.abs(a.price(99, 1.1) - 217.8) < 1e-9 && a.isMin(99, 1.1) === false, String(a.price(99, 1.1)));
+  check('S446', 'RUN: exactly the minimum is not called raised', a.price(85) === 170 && a.isMin(85) === false);
+  check('S446', 'RUN: no feet or no rate is no price, never $170 out of nothing', a.price(0) === null && mk(0, 170).price(80) === null);
+  check('S446', 'RUN: a minimum of 0 means none', mk(2, 0).price(65) === 130 && mk(2, 0).isMin(65) === false);
+  const est = new Function('let perFootRate = 2, houseMinimumPrice = 170; const RM_DIFFICULTY_RATE = {Easy: 0.925, Medium: 1, Hard: 1.1};' + LF_ +
+    ['quoteDifficultyGrade', 'quoteDifficultyMult', 'housePriceFromFeet', 'quoteEstimatedPrice'].map(function(n){ return extractFn(admin, n); }).join(LF_) + LF_ +
+    'return quoteEstimatedPrice;')();
+  check('S446', 'RUN: the quote card estimate for a 70 ft house is the minimum too', est({estimatedFeet: 70}) === 170, String(est({estimatedFeet: 70})));
+  const rp = extractFn(admin, 'rmRenderPrice') || '';
+  check('S446', 'Measure Roof prices through the same rule and says when the minimum raised it',
+    /housePriceFromFeet\(feet, mult\)/.test(rp) && /housePriceIsMinimum\(feet, mult\)/.test(rp) && /minimum/.test(rp));
+  const load = extractFn(admin, 'loadPerFootRate') || '';
+  check('S446', 'the minimum is read from pricing/config, an unsaved one reading as the default',
+    /snap\.data\(\)\.minimumPrice/.test(load) && /HOUSE_MIN_PRICE_DEFAULT/.test(load));
+  check('S446', 'Save Rate writes the minimum beside the rate', /\{perFootRate: rate, minimumPrice: minimum\}/.test(admin));
+  check('S446', 'Add Customer, Edit Customer and the re-quote price from feet through it',
+    /priceInput\.value = Math\.round\(housePriceFromFeet\(feet\)\)/.test(admin) &&
+    /editCustHousePrice'\)\.value = Math\.round\(housePriceFromFeet\(feet\)\)/.test(admin) &&
+    /feetPrice = \(newFeet && perFootRate\) \? Math\.round\(housePriceFromFeet\(newFeet\)\)/.test(admin));
 }
