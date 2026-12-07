@@ -40134,7 +40134,8 @@ suite('126. Measure Roof — sky view and Street View are one set of points');
      real foot on medium", with the label held at $2 a foot. So 1.15 is not a
      chosen number, it is 2.30 / 2.00 — S255 pins that arithmetic; this one only
      keeps the constant from moving by accident. */
-  check('S126', 'the feet multiplier is the owner-set 1.15', mult && mult[1] === '1.15',
+  /* ⛔ 1 SINCE 2026-12-07 (MR-50): the owner chose 'Drop the x 1.15' - the feet shown are the feet traced. */
+  check('S126', 'the feet multiplier is the owner-set 1 (MR-50)', mult && mult[1] === '1',
     'this multiplies the price, the bin count and the bulb order together; ' +
     'it is not a display setting');
   /* ⚠ sectionFrom takes an INDEX, not a string. Handed a string it coerces to
@@ -42317,6 +42318,8 @@ suite('129. Measure Roof — the guessed roofline, the grade, and the price');
       /* peaks are their own thing and have their own checks; this harness is
          about which RUNS are counted, so it is given an empty peak list */
       'function rmPeaksFeet(){ return 0; }' + LF_ +
+      /* and no two of these runs lie on top of each other; Suite 448 runs the counted-once rule */
+      'function rmOverlappingRuns(){ return {feet: 0, pairs: 0}; }' + LF_ +
       onFn + LF_ + totalsFn + LF_ +
       'return function(runs, extra){ rmRuns=runs; rmPhotoExtraFeet=extra||0; return rmTotals(); };')();
     const runs = [{type: 'perimeter', feet: 50}, {type: 'perimeter', feet: 30, on: false}];
@@ -42989,8 +42992,11 @@ suite('141. Measure Roof - the street decides, and it is allowed to be late');
 
   /* ---- 3. a picked line is never re-picked ----------------------------- */
   const reside = pick('rmResideSuggestions');
+  /* ⛔ REPOINTED 2026-12-07 (MR-51): re-siding now switches NOTHING on or off, touched
+     or not - a drafted line counts only once somebody switches it on. That still means
+     a line somebody picked is never overruled, which is what this check was for. */
   check('S141', 're-siding never overrules a line somebody has already touched',
-    !!reside && /if\(!r\.touched\)/.test(reside),
+    !!reside && !/r\.on\s*=/.test(stripComments(reside)) && /r\.side = side/.test(reside),
     'the camera arriving late must not undo work done while it was loading');
   check('S141', 'and it does nothing at all until there is a road to reason from',
     !!reside && /if\(!rmCamOnRoad\(\)\) return false;/.test(reside));
@@ -43486,7 +43492,8 @@ suite('144. Measure Roof - the peaks are offered too, and only once each');
     !!build && /if\(rmRunFeet\(run\) < 6\) return;/.test(build),
     'a two-foot peak is noise on the list, not a run somebody wants');
   check('S144', 'and a peak is sided and defaulted the same way a gutter is',
-    !!build && /on: rmFaceFacesTheRoad\(line\)/.test(build) && /side: rmEaveSide\(line\)/.test(build),
+    /* ⛔ REPOINTED 2026-12-07 (MR-51): every drafted line now starts OFF, peaks included. */
+    !!build && /suggested: true, on: false/.test(build) && /side: rmEaveSide\(line\)/.test(build),
     'the front of the house means the front of the house, peaks included');
 }
 
@@ -45977,12 +45984,14 @@ suite('170. Measure Roof - a peak is two dots and a grade');
              g.score === g.parts.steepness + g.parts.walkability + g.parts.strands;
     })());
   /* ⭐ AND THE RATES ARE HERS. */
-  check('S170', 'the three rates are $1.85, $2.00 and $2.20 on a $2 baseline',
+  /* ⛔ SUPERSEDED 2026-12-07 (QT-64): "Remove it from price". Easy, Medium and Hard are
+     all $2.00 a foot now; the grade is still worked out and saved, it just moves no money. */
+  check('S170', 'the three rates are all $2.00 on a $2 baseline - the grade no longer moves the price (QT-64)',
     (function(){
       const r = admin.match(/RM_DIFFICULTY_RATE = \{Easy: ([\d.]+), Medium: ([\d.]+), Hard: ([\d.]+)\}/);
       if(!r) return false;
       const f = n => Math.round(Number(r[n]) * 2 * 100) / 100;
-      return f(1) === 1.85 && f(2) === 2 && f(3) === 2.20;
+      return f(1) === 2 && f(2) === 2 && f(3) === 2;
     })(),
     'written as multipliers so Per Foot Pricing stays the one dial she changes');
   /* ⭐ IT RE-CUTS ITSELF AS SHE MEASURES, AND STOPS ONCE SHE HAS CHOSEN. */
@@ -46956,13 +46965,15 @@ suite('255. Measure Roof - the footage saved is the footage measured');
      own says nothing about what anybody is charged — it only means something
      multiplied by the rate box and her difficulty table. Written this way the check
      fails if ANY of the three drifts, and the failure names the real-foot price. */
-  check('S255', 'a medium house is charged $2.30 for every real foot',
+  /* ⛔ SUPERSEDED 2026-12-07 (MR-50, QT-64): "Drop the x 1.15" and "Remove it from price".
+     Every house is now $2.00 for every real foot, whatever its grade. */
+  check('S255', 'every house is charged $2.00 for every real foot (MR-50, QT-64)',
     (function(){
       var m = admin.match(/const RM_FEET_MULTIPLIER = ([0-9.]+);/);
       var d = admin.match(/RM_DIFFICULTY_RATE = \{Easy: ([0-9.]+), Medium: ([0-9.]+), Hard: ([0-9.]+)\}/);
       if(!m || !d) return false;
       var per = function(mult){ return Math.round(Number(m[1]) * 2.00 * Number(mult) * 100) / 100; };
-      return per(d[2]) === 2.30 && per(d[1]) === 2.13 && per(d[3]) === 2.53;
+      return per(d[2]) === 2.00 && per(d[1]) === 2.00 && per(d[3]) === 2.00;
     })(),
     'if this ever moves without a ruling behind it, every quote, bin count ' +
     'and bulb order moves with it — and the invoice still says $2.00/ft');
@@ -47028,7 +47039,9 @@ suite('257. Measure Roof - the drawing is saved, not just the number');
      itself about that and prove nothing. */
   const NAMES = ['rmMetresPerDeg', 'rmToLocal', 'rmFeetBetween', 'rmRunIsOn', 'rmRunSpanFeet', 'rmPeakExtraFraction', 'rmPeakSpanFeet', 'rmPeakFeet', 'rmPeaksFeet', 'rmRunFeet',
                  'rmTotals', 'rmRunName', 'rmRunArea', 'rmPanoState', 'rmMeasurementDoc',
-                 'rmCornersToRun', 'rmRestoreMeasurement'];
+                 'rmCornersToRun', 'rmRestoreMeasurement',
+                 /* lifted with rmTotals since an edge drawn twice is counted once (MR-51) */
+                 'rmDistToSegment', 'rmRunOverlapFeet', 'rmOverlappingRuns'];
   const missing = NAMES.filter(n => !pick(n));
   check('S257', 'the save-and-restore pair is findable', missing.length === 0,
     'not found: ' + missing.join(', '));
@@ -47039,6 +47052,7 @@ suite('257. Measure Roof - the drawing is saved, not just the number');
     const PRE =
       'const RM_M_TO_FT=3.280839895, RM_ASSUMED_EAVE_M=3;' + LF_ +
       'const RM_MEASUREMENT_VERSION=2;' + LF_ +
+      'const RM_OVERLAP_TOL_M=1.5, RM_OVERLAP_MIN_FRAC=0.5;' + LF_ +
       'const RM_TYPES={perimeter:{label:"Perimeter"},ridge:{label:"Ridge"},ground:{label:"Ground"}};' + LF_ +
       'let rmOrigin={lat:40.2969,lng:-111.6946};' + LF_ +
       'let rmPeaks=[], rmRuns=[], rmPhotoExtraFeet=0, rmRoofDatumM=null, rmDatumSource="";' + LF_ +
@@ -49304,8 +49318,11 @@ suite('271. Measure Roof - the front eaves are offered, and an offer is not a me
   const build = extractFn(admin, 'rmBuildSuggestions') || '';
   /* ⚠ ON BY DEFAULT ONLY WHERE IT FACES THE ROAD. Every side switched on
      would bill for three sides of a house nobody has looked at. */
-  check('S271', 'only the sides facing the road are switched on to start with',
-    /on: rmFaceFacesTheRoad\(line\)/.test(build),
+  /* ⛔ NARROWED 2026-12-07 (MR-51): no side is switched on to start with - the owner chose
+     "Drafted lines start off". Its own reason still holds, more strongly: nothing drafted
+     bills for roof nobody has looked at. */
+  check('S271', 'no drafted side is switched on to start with (MR-51)',
+    /suggested: true, on: false/.test(build),
     'switching every side on bills for roof nobody has looked at');
   /* ⚠ AND A PEAK IS NOT A GUTTER. Lights do not go along a ridge. */
   check('S271', 'the peak is never offered as somewhere to hang lights',
@@ -69782,12 +69799,13 @@ suite('437. Measure Roof - Google drafts the outline only when asked (MR-44)');
     check('S437', 'RUN: no roof model for the house says to click by hand',
       none.made === 0 && none.calls.length === 0 && /no roof model/.test(none.note) && /by hand/.test(none.note), none.note);
     const front = runDraft({road: true, made: 5});
-    check('S437', 'RUN: with a street photo it builds from the model, then sides it, front on',
+    /* MR-51: the note says nothing counts yet and names the Front button. */
+    check('S437', 'RUN: with a street photo it builds from the model, then sides it, nothing counted yet',
       front.made === 5 && front.calls.join() === 'build:true,reside' &&
-      /^5 lines drafted/.test(front.note) && /the front is on and the other sides are grey/.test(front.note), front.calls.join() + ' | ' + front.note);
+      /^5 lines drafted/.test(front.note) && /nothing counts yet: press Front/.test(front.note), front.calls.join() + ' | ' + front.note);
     const top = runDraft({road: false, made: 1});
-    check('S437', 'RUN: with no street photo it drafts from the top view and says every side is on',
-      top.made === 1 && /^1 line drafted/.test(top.note) && /no street photo here, so every side is on/.test(top.note), top.note);
+    check('S437', 'RUN: with no street photo it drafts from the top view and says to pick the sides',
+      top.made === 1 && /^1 line drafted/.test(top.note) && /no street photo here, so pick the sides/.test(top.note), top.note);
     check('S437', 'RUN: the note says a drafted line is a guess until it is touched',
       /counts as a guess until you touch it/.test(front.note));
     check('S437', 'RUN: a press never sets rmSuggestionsBuilt, so the framing pass still runs when the photo arrives',
@@ -70096,8 +70114,8 @@ suite('438. Measure Roof - the outline traced from Google\u2019s detailed roof s
     const a = await harness({scan: ok, road: true});
     check('S438', 'RUN: with a scan it builds from the scan, sides it, and never touches the boxes',
       a.made === 7 && a.calls.join() === 'fetch,lines,build:1,reside', a.calls.join());
-    check('S438', 'RUN: the note names the scan, its date, the front-on rule and that it is still a guess until touched',
-      /traced from Google\u2019s detailed roof scan \(photographed Jul 2022\)/.test(a.note) && /front is on/.test(a.note) &&
+    check('S438', 'RUN: the note names the scan, its date, that nothing counts yet, and that it is still a guess until touched',
+      /traced from Google\u2019s detailed roof scan \(photographed Jul 2022\)/.test(a.note) && /nothing counts yet/.test(a.note) &&
       /true length/.test(a.note) && /guess until you touch it/.test(a.note), a.note);
     check('S438', 'RUN: and the button is given back afterwards', a.btn.disabled === false);
     const b = await harness({scan: {ok: false, why: 'Google has no detailed scan of this house'}});
@@ -70140,7 +70158,7 @@ suite('438. Measure Roof - the outline traced from Google\u2019s detailed roof s
   /* ---- the rest of the wiring ---- */
   const buildSrc = extractFn(admin, 'rmBuildScanRuns') || '';
   check('S438', 'a scanned line is a drafted perimeter line that keeps its own heights',
-    /type: 'perimeter', suggested: true, fromScan: true/.test(buildSrc) && /on: rmFaceFacesTheRoad\(line\), side: rmEaveSide\(line\)/.test(buildSrc));
+    /type: 'perimeter', suggested: true, fromScan: true/.test(buildSrc) && /on: false, side: rmEaveSide\(line\)/.test(buildSrc));
   check('S438', 'and a new house forgets the last one\u2019s scan', /rmScanCache = null;/.test(extractFn(admin, 'rmForgetLastHouse') || ''));
   const outline = extractFn(admin, 'rmDraftOutline') || '';
   check('S438', 'the boxes, when they are the fallback, say so first and skip the second question',
@@ -70647,4 +70665,75 @@ suite('447. Measure Roof - every peak added stays in view, and the mouse wheel s
     /showRoadLabels: false, zoomControl: true, scrollwheel: false/.test(admin) &&
     /rmPano\.setOptions\(\{clickToGo: !stLock, scrollwheel: false/.test(admin));
   void LF_;
+}
+
+suite('448. Measure Roof - one footage, priced at feet x $2, drafted lines count only once switched on, an edge drawn twice counted once (MR-50, MR-51, QT-64)');
+{
+  /* The owner's spec: "Total linear footage x $2 = quoted price", "Do not add Google's
+     roof model measurement to the manually traced measurement", "Each roof edge should
+     only be counted once". Her answers: "Drop the x 1.15", "Remove it from price",
+     "Keep $170 minimum", "Drafted lines start off". */
+  const LF_ = String.fromCharCode(10);
+  const pick = n => extractFn(admin, n);
+  const fm = admin.match(/const RM_FEET_MULTIPLIER = ([0-9.]+);/);
+  const dr = admin.match(/const RM_DIFFICULTY_RATE = \{Easy: ([0-9.]+), Medium: ([0-9.]+), Hard: ([0-9.]+)\}/);
+  check('S448', 'the feet saved are the feet traced - no x1.15 (MR-50)', !!fm && Number(fm[1]) === 1, fm && fm[1]);
+  check('S448', 'and no grade moves the price (QT-64)', !!dr && Number(dr[1]) === 1 && Number(dr[2]) === 1 && Number(dr[3]) === 1);
+  /* RUN: her four examples, at every grade, through the one pricing rule. */
+  const price = new Function('let perFootRate = 2, houseMinimumPrice = 170;' + LF_ +
+    'const RM_DIFFICULTY_RATE = {Easy: ' + (dr ? dr[1] : 'NaN') + ', Medium: ' + (dr ? dr[2] : 'NaN') + ', Hard: ' + (dr ? dr[3] : 'NaN') + '};' + LF_ +
+    'const RM_FEET_MULTIPLIER = ' + (fm ? fm[1] : 'NaN') + ';' + LF_ +
+    pick('housePriceFromFeet') + LF_ +
+    'return function(traced, grade){ return housePriceFromFeet(traced * RM_FEET_MULTIPLIER, RM_DIFFICULTY_RATE[grade] || 1); };')();
+  const ex = [[100, 200], [150, 300], [200, 400], [250, 500]];
+  check('S448', 'RUN: 100 / 150 / 200 / 250 traced feet are $200 / $300 / $400 / $500 at Easy, Medium and Hard',
+    ex.every(function(e){ return ['Easy', 'Medium', 'Hard'].every(function(g){ return price(e[0], g) === e[1]; }); }),
+    ex.map(function(e){ return e[0] + ':' + price(e[0], 'Hard'); }).join(' '));
+  check('S448', 'RUN: and the $170 minimum is kept - 53 ft is $170, not $106', price(53, 'Medium') === 170, String(price(53, 'Medium')));
+  const rp = pick('rmRenderPrice') || '';
+  check('S448', 'the price panel draws no grade row while the grade moves nothing',
+    /\(mult !== 1 \? '<div class="rm-mini"><span>'\+esc\(grade\)/.test(rp));
+
+  /* Drafted lines start off, in both builders, and nothing switches them on by itself. */
+  check('S448', 'a line drafted from the roof boxes starts off', /type: line\.kind, suggested: true, on: false,/.test(pick('rmBuildSuggestions') || ''));
+  check('S448', 'a line drafted from the detailed scan starts off', /suggested: true, fromScan: true, facing: 'scanned',\s*\/\*[\s\S]*?\*\/\s*on: false,/.test(pick('rmBuildScanRuns') || ''));
+  check('S448', 're-siding a drafted line never switches it on', !/r\.on\s*=/.test(stripComments(pick('rmResideSuggestions') || '')));
+  check('S448', 'and the Front button does not start lit', admin.indexOf('<button type="button" class="rm-sidebtn" data-rmside="front">Front</button>') !== -1);
+  check('S448', 'the roof model figure says it is not in the total',
+    admin.indexOf("'⚠ Not in the total: Google\\'s roof model shows about '") !== -1);
+
+  /* RUN: an edge drawn twice is counted once - the real totals, the real overlap. */
+  const NAMES = ['rmMetresPerDeg', 'rmToLocal', 'rmFeetBetween', 'rmRunIsOn', 'rmRunSpanFeet', 'rmRunFeet',
+    'rmDistToSegment', 'rmRunOverlapFeet', 'rmOverlappingRuns', 'rmTotals'];
+  const missing = NAMES.filter(function(n){ return !pick(n); });
+  check('S448', 'the totals and the overlap rule are findable', missing.length === 0, missing.join(', '));
+  if(!missing.length){
+    const ov = admin.match(/const RM_OVERLAP_TOL_M = ([0-9.]+);/), of = admin.match(/const RM_OVERLAP_MIN_FRAC = ([0-9.]+);/);
+    const BODY = 'const RM_M_TO_FT=3.280839895, RM_OVERLAP_TOL_M=' + (ov ? ov[1] : 'NaN') + ', RM_OVERLAP_MIN_FRAC=' + (of ? of[1] : 'NaN') + ';' + LF_ +
+      'let rmOrigin={lat:40.3854,lng:-111.8627}, rmRuns=[], rmPhotoExtraFeet=0;' + LF_ +
+      /* peaks have their own suites; these fixtures carry none */
+      'function rmPeaksFeet(){ return 0; }' + LF_ +
+      NAMES.map(pick).join(LF_) + LF_ +
+      'return {totals: function(rs){ rmRuns = rs; return rmTotals(); }, runFeet: rmRunFeet};';
+    assertSandbox('S448', 'counted-once totals', BODY, admin, ['rmPeaksFeet']);
+    const api = new Function(BODY)();
+    const per = (function(){ const p = 40.3854 * Math.PI / 180; return {lat: 111132.92 - 559.82*Math.cos(2*p), lng: 111412.84*Math.cos(p)}; })();
+    const pt = function(e, n){ return {lat: 40.3854 + n / per.lat, lng: -111.8627 + e / per.lng, h: 3}; };
+    const eave = {type: 'perimeter', path: [pt(0, 0), pt(12, 0)]};              /* about 39 ft */
+    const again = {type: 'perimeter', path: [pt(0, 0.3), pt(12, 0.3)]};         /* the same edge, drawn again */
+    const side = {type: 'perimeter', path: [pt(12, 0), pt(12, 9)]};             /* a different edge */
+    const one = api.runFeet(eave), sideFt = api.runFeet(side);
+    const t1 = api.totals([eave, side]);
+    const t2 = api.totals([eave, again, side]);
+    check('S448', 'RUN: two different edges both count', Math.abs(t1.all - (one + sideFt)) < 0.01, t1.all.toFixed(2));
+    check('S448', 'RUN: the same edge drawn a second time adds nothing - counted once',
+      Math.abs(t2.all - t1.all) < 1, t2.all.toFixed(2) + ' vs ' + t1.all.toFixed(2));
+    check('S448', 'RUN: and the total says how much it took off', (t2.dup || 0) > one * 0.9, String(t2.dup));
+    const offDraft = {type: 'perimeter', suggested: true, on: false, path: [pt(0, 0), pt(12, 0)]};
+    check('S448', 'RUN: a drafted line nobody switched on adds nothing', Math.abs(api.totals([eave, offDraft]).all - one) < 0.01);
+  }
+  /* Saving uses the number on screen: both save paths and the panel read rmTotals().all x RM_FEET_MULTIPLIER. */
+  check('S448', 'the panel prices the same footage the save writes',
+    /rmRenderPrice\(t\.all \* RM_FEET_MULTIPLIER\)/.test(admin) &&
+    /const feet {2}= Math\.round\(rmTotals\(\)\.all \* RM_FEET_MULTIPLIER\);/.test(admin));
 }

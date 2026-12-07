@@ -6593,7 +6593,7 @@
                 <div id="rmSidesBar" style="display:none; margin-top:6px; width:100%;">
                   <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
                     <span style="font-size:11px; color:var(--slate); margin-right:3px;">Sides of the house</span>
-                    <button type="button" class="rm-sidebtn on" data-rmside="front">Front</button>
+                    <button type="button" class="rm-sidebtn" data-rmside="front">Front</button>
                     <button type="button" class="rm-sidebtn" data-rmside="left">Left</button>
                     <button type="button" class="rm-sidebtn" data-rmside="right">Right</button>
                     <button type="button" class="rm-sidebtn" data-rmside="back">Back</button>
@@ -6602,7 +6602,7 @@
                 </div>
                 <p id="rmDraftNote" style="font-size:11.5px; color:var(--dusk); margin:6px 0 0; display:none;"></p>
                 <p id="rmDrawHint" style="font-size:11.5px; color:var(--slate); margin:8px 0 0;">Load an address first.</p>
-                <!-- Front is on by default; the rest are one click each. The
+                <!-- Every side starts off (MR-51); each is one click. The
                      count on each button is what makes an empty side obvious
                      rather than a button that appears to do nothing. -->
                 <!-- The corners the detector found. Each has a key: press it to
@@ -6711,9 +6711,9 @@
                 <div style="display:flex; gap:8px; align-items:center; margin-bottom:6px;">
                   <label style="font-size:11.5px; color:var(--slate);">Difficulty</label>
                   <select id="rmDifficulty" style="padding:6px 8px; border-radius:8px; border:1px solid var(--line); font-size:12.5px;">
-                    <option value="Easy">Easy &times;0.85</option>
-                    <option value="Medium" selected>Medium &times;1</option>
-                    <option value="Hard">Hard &times;1.25</option>
+                    <option value="Easy">Easy</option>
+                    <option value="Medium" selected>Medium</option>
+                    <option value="Hard">Hard</option>
                   </select>
                 </div>
                 <p id="rmGradeWhy" style="font-size:11px; color:var(--slate); margin:0 0 5px;"></p>
@@ -32635,7 +32635,14 @@ const RM_TYPES = {
    so it also sizes the bins, picks the number series and counts the
    bundles at 40 ft - see the note in system-map.md. Lowering it to 1.15 narrows
    that distortion; it does not remove it. */
-const RM_FEET_MULTIPLIER = 1.15;
+/* ⛔ NOW 1: THE FEET SHOWN ARE THE FEET TRACED, AND THE PRICE IS THEM x $2 (2026-12-07, MR-50).
+   Owner, asked whether to keep $2.30 a real foot or drop the x1.15: "Drop the x 1.15".
+   Her own spec: "Total linear footage x $2 = quoted price", one footage everywhere.
+   This REVERSES the 2026-08-28 ruling above (R-024); its reasoning is kept because it
+   says what the 1.15 bought - about 13% on every measured price - and that cost was
+   put to her before she chose. The constant stays, at 1, so every reader is unchanged
+   and the "x1.15 for pricing" row simply stops drawing. Saved quotes keep their feet. */
+const RM_FEET_MULTIPLIER = 1;
 const RM_STATIC_MAX = 640;
 const RM_CAM_HEIGHT_M = 2.5;      /* Google's street camera sits about here */
 const RM_M_TO_FT = 3.280839895;
@@ -36920,10 +36927,8 @@ function rmResideSuggestions(){
     if(!r.suggested || !r.path || r.path.length < 2) return;
     const side = rmEaveSide({a: r.path[0], b: r.path[r.path.length - 1], out: r.out, house: r.house});
     if(side !== r.side){ r.side = side; changed = true; }
-    if(!r.touched){
-      const on = (side === 'front');
-      if(on !== r.on){ r.on = on; changed = true; rmSyncSky(r); }
-    }
+    /* ⛔ IT NO LONGER SWITCHES THE FRONT ON (MR-51): a drafted line counts only once
+       somebody switches it on - the Front button does the whole front in one press. */
   });
   if(changed){
     if(window.rmRefreshSideButtons) window.rmRefreshSideButtons();
@@ -37582,7 +37587,10 @@ function rmBuildScanRuns(lines){
   (lines || []).forEach(function(line){
     const run = {
       type: 'perimeter', suggested: true, fromScan: true, facing: 'scanned',
-      on: rmFaceFacesTheRoad(line), side: rmEaveSide(line), out: line.out || null, house: line.house || null,
+      /* ⭐ OFF UNTIL SOMEBODY SWITCHES IT ON (2026-12-07, MR-51). Owner: "Drafted lines
+         start off". A drafted line that counted on its own was Google's measurement in the
+         total beside the hand-traced one, and the same edge drawn by hand then counted twice. */
+      on: false, side: rmEaveSide(line), out: line.out || null, house: line.house || null,
       path: [{lat: line.a.lat, lng: line.a.lng, h: line.a.h}, {lat: line.b.lat, lng: line.b.lng, h: line.b.h}],
       line: null, dots: []
     };
@@ -37637,7 +37645,7 @@ async function rmDraftPress(){
   const d = scan.date;
   const when = d && d.year ? ' (photographed ' + ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.month || 0] + ' ' + d.year + ')' : '';
   say(made + ' line' + (made === 1 ? '' : 's') + ' traced from Google\u2019s detailed roof scan' + when +
-    (rmCamOnRoad() ? ' \u2014 the front is on and the other sides are grey.' : ' \u2014 there is no street photo here, so every side is on.') +
+    (rmCamOnRoad() ? ' \u2014 nothing counts yet: press Front to use the front, or click a line to switch it on.' : ' \u2014 there is no street photo here, so pick the sides with the buttons or click a line to switch it on.') +
     ' Sloped edges are their true length. Click a line to switch it on or off, drag an end to move it, and click corners for anything it missed.' +
     ' A drafted line counts as a guess until you touch it.');
   return made;
@@ -37693,7 +37701,7 @@ function rmDraftOutline(opts){
   if(!made){ say('Google\u2019s model had no outside edge worth hanging here. Click the corners by hand.'); return 0; }
   const onRoad = !!rmCamOnRoad();
   say(made + ' line' + (made === 1 ? '' : 's') + ' drafted from Google\u2019s roof model' +
-    (onRoad ? ' \u2014 the front is on and the other sides are grey.' : ' \u2014 there is no street photo here, so every side is on.') +
+    (onRoad ? ' \u2014 nothing counts yet: press Front to use the front, or click a line to switch it on.' : ' \u2014 there is no street photo here, so pick the sides with the buttons or click a line to switch it on.') +
     ' Click a line to switch it on or off, drag an end to move it, and click corners for anything it missed.' +
     ' A drafted line counts as a guess until you touch it.');
   return made;
@@ -37737,7 +37745,7 @@ function rmBuildSuggestions(faces){
        so does the strand count. */
     if(alreadySeen(line)) return;
     const run = {
-      type: line.kind, suggested: true, on: rmFaceFacesTheRoad(line),
+      type: line.kind, suggested: true, on: false,   /* off until switched on (MR-51) */
       facing: line.facing, side: rmEaveSide(line),
       /* Kept so the photo solver can find this gutter's own ridge. */
       face: face,
@@ -38219,6 +38227,17 @@ function rmTotals(){
      their own. */
   const pk = rmPeaksFeet();
   if(pk){ out.perimeter += pk; out.all += pk; }
+  /* ⭐ THE SAME EDGE DRAWN TWICE IS COUNTED ONCE (2026-12-07, MR-51). Owner: "Each roof
+     edge should only be counted once." Two switched-on lines lying on top of each other
+     (a gable traced from the street over an eave traced from above) used to be warned
+     about and billed twice; the overlap now comes off the total, and the panel says how
+     much. rmOverlappingRuns is the one answer to how much that is. */
+  const dup = rmOverlappingRuns().feet;
+  if(dup > 0){
+    out.dup = Math.min(dup, out.all);
+    out.perimeter = Math.max(0, out.perimeter - out.dup);
+    out.all = Math.max(0, out.all - out.dup);
+  }
   return out;
 }
 function rmRunsOn(){ return rmRuns.filter(rmRunIsOn); }
@@ -39171,7 +39190,7 @@ function rmRenderResults(){
       if(!m.count) return '';
       const back = Object.keys(m.sides).filter(function(s){ return s !== 'front'; });
       return '<div class="rm-runrow" style="color:#8A6100; font-weight:600; line-height:1.5;">' +
-        '⚠ Google\'s roof model shows about ' + rmFmtFeet(m.feet) + ' with nothing traced near it' +
+        '⚠ Not in the total: Google\'s roof model shows about ' + rmFmtFeet(m.feet) + ' with nothing traced near it' +
         (back.length ? ', including ' + back.join(' and ') : '') +
         (m.slopes
           ? '. ' + m.slopes + ' of those climb, so they are gable slopes — trace those in ' +
@@ -39188,8 +39207,8 @@ function rmRenderResults(){
       if(!o.pairs) return '';
       return '<div class="rm-runrow" style="color:var(--ember); font-weight:600; line-height:1.5;">' +
         '⚠ ' + (o.pairs === 1 ? 'Two lines lie' : o.pairs + ' pairs of lines lie') +
-        ' on top of each other — about ' + rmFmtFeet(o.feet) + ' counted twice. ' +
-        'A gable traced from the street already includes its eave. Switch one off below.</div>';
+        ' on top of each other — about ' + rmFmtFeet(o.feet) + ' drawn twice and counted once. ' +
+        'A gable traced from the street already includes its eave; switch one off below to tidy it.</div>';
     })() +
     (live ? '<div class="rm-runrow" style="color:var(--dusk);">drawing now&hellip; '+rmFmtFeet(live)+'</div>' : '');
 
@@ -39620,7 +39639,8 @@ function rmRenderPrice(feet){
   const price = housePriceFromFeet(feet, mult);
   box.innerHTML =
     '<div class="rm-mini"><span>'+rmFmtFeet(feet)+' at '+fmtMoney(perFootRate)+'/ft</span><strong>'+fmtMoney(feet*perFootRate)+'</strong></div>'+
-    '<div class="rm-mini"><span>'+esc(grade)+' house &times;'+mult+'</span><strong>'+(mult === 1 ? 'no change' : (mult > 1 ? '+' : '')+fmtMoney(feet*rate - feet*perFootRate))+'</strong></div>'+
+    /* The grade row is drawn only if a grade ever moves the price again (QT-64). */
+    (mult !== 1 ? '<div class="rm-mini"><span>'+esc(grade)+' house &times;'+mult+'</span><strong>'+(mult > 1 ? '+' : '')+fmtMoney(feet*rate - feet*perFootRate)+'</strong></div>' : '')+
     (atMin ? '<div class="rm-mini"><span>Under the '+fmtMoney(houseMinimumPrice)+' minimum</span><strong>raised to '+fmtMoney(houseMinimumPrice)+'</strong></div>' : '')+
     '<div class="rm-mini" style="border-top:1px solid var(--line); margin-top:5px; padding-top:6px; font-size:14px;"><span style="font-weight:700;">Suggested price</span><strong>'+fmtMoney(price)+'</strong></div>'+
     '<p style="font-size:11px; color:var(--slate); margin:8px 0 0;">A suggestion, not a decision &mdash; nothing is saved until you press Save below.</p>';
@@ -45677,7 +45697,13 @@ const RM_TWO_STOREY_FT = 17;
    changed by hand, and the day she moves the baseline to $2.50 the easy houses
    would quietly still be on $1.85. On $2.00 these give exactly her numbers:
    0.925 x 2 = 1.85, 1 x 2 = 2.00, 1.10 x 2 = 2.20. */
-const RM_DIFFICULTY_RATE = {Easy: 0.925, Medium: 1, Hard: 1.10};
+/* ⛔ AND THE GRADE NO LONGER MOVES THE PRICE (2026-12-07, QT-64). Owner, asked whether
+   Easy / Medium / Hard should still change it: "Remove it from price". So every grade
+   is 1 and the price is feet x Per Foot Pricing, never under the minimum (QT-63, kept:
+   "Keep $170 minimum"). The grade is still worked out, shown and saved - it is still
+   what the crew is told about the roof. Was {Easy: 0.925, Medium: 1, Hard: 1.10}, her
+   $1.85 / $2.00 / $2.20 of 2026-08-28; that ruling is superseded, its reasoning kept. */
+const RM_DIFFICULTY_RATE = {Easy: 1, Medium: 1, Hard: 1};
 
 /* ⭐ ONE RULE FOR WHAT A QUOTE'S FOOTAGE IS WORTH (2026-08-25).
  *
