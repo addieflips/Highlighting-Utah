@@ -70447,6 +70447,30 @@ suite('443. A customer made from a measured quote is pinned on the house that wa
   })());
 }
 
+
+suite('444. Emptying the Quoted Price box clears the price, asked first, never once it has gone out (QT-62)');
+{
+  const refusal = new Function(extractFn(admin, 'quotePriceClearRefusal') + String.fromCharCode(10) + 'return quotePriceClearRefusal;')();
+  check('S444', 'RUN: an unsent, unanswered quote may be cleared', refusal({quotedPrice: 119, approvalStatus: 'pending'}) === '');
+  check('S444', 'RUN: a quote with no data at all may be cleared', refusal(null) === '');
+  check('S444', 'RUN: a sent quote keeps its price', !!refusal({quotedPrice: 119, quoteSentAt: {seconds: 1}}));
+  check('S444', 'RUN: a quote sent by hand keeps its price', !!refusal({quotedPrice: 119, quoteManuallySent: true}));
+  check('S444', 'RUN: an approved quote keeps its price', !!refusal({quotedPrice: 119, approvalStatus: 'approved'}));
+  check('S444', 'RUN: a declined quote keeps its price', !!refusal({quotedPrice: 119, approvalStatus: 'declined'}));
+  check('S444', 'RUN: a converted quote keeps its price', !!refusal({quotedPrice: 119, convertedToCustomerAt: {seconds: 1}}));
+  check('S444', 'RUN: a closed quote keeps its price', !!refusal({quotedPrice: 119, status: 'closed'}));
+  const at = admin.indexOf("list.querySelectorAll('.quotePriceInput').forEach");
+  const end = admin.indexOf("list.querySelectorAll('[data-usequoteprice]')", at);
+  const h = at >= 0 && end > at ? admin.slice(at, end).replace(/\/\*[\s\S]*?\*\//g, '') : '';
+  check('S444', 'the price box handler was found', h.length > 200);
+  const clr = h.indexOf("if(raw === '' && prev !== null)");
+  const ref = h.indexOf('quotePriceClearRefusal(', clr), ask = h.indexOf('confirm(', clr), wr = h.indexOf('{quotedPrice: null}', clr);
+  check('S444', 'an emptied box over a saved price is its own branch, ahead of the put-it-back rule',
+    clr >= 0 && clr < h.indexOf("if(raw === '' || !isFinite(price)"));
+  check('S444', 'the refusal is asked, then the confirm, then the write', clr >= 0 && ref > clr && ask > ref && wr > ask);
+  check('S444', 'a refused or cancelled clear puts the old number back', (h.slice(clr, wr).match(/input\.value = prev/g) || []).length >= 2);
+}
+
 suite('445. Measure Roof - the drafted front is the edges that face the street and can be seen from it (MR-47)');
 {
   /* Owner, on a draft that lit short pieces round the garage and a line running back

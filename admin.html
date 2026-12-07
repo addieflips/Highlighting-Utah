@@ -20415,6 +20415,28 @@ function renderQuoteRows(filtered){
       const prev = (item && typeof item.data.quotedPrice === 'number') ? item.data.quotedPrice : null;
       const raw = input.value.trim();
       const price = Number(raw);
+      /* ⭐ AN EMPTIED BOX CLEARS THE PRICE, ASKED FIRST (2026-12-07, QT-62). Owner, on a
+         quote holding a $119 she had saved by mistake: "How do you clear this?", then "Yes,
+         add that". Blank used to be read as a slip and put the old number back, so a price
+         saved too early could only ever be typed over.
+         ⚠ NEVER ONCE IT HAS GONE OUT OR BEEN ANSWERED: the customer is holding that number,
+         and clearing it here would leave the card saying "needs a price" about a quote they
+         may already have said yes to. quotePriceClearRefusal says why, and the box keeps it.
+         ⚠ null, NOT A DELETE: the same clear raising a re-quote makes, and what quoteStage
+         reads as unpriced. */
+      if(raw === '' && prev !== null){
+        const refusal = quotePriceClearRefusal(item ? item.data : null);
+        if(refusal){ input.value = prev; toast(refusal); return; }
+        if(!confirm('Clear the ' + fmtMoney(prev) + ' price on this quote? It goes back to needing a price.')){ input.value = prev; return; }
+        updateDoc(doc(db,'quotes',id), {quotedPrice: null}).then(function(){
+          if(item) item.data.quotedPrice = null;
+          toast('Price cleared');
+        }).catch(function(){
+          input.value = prev;
+          toast('Could not clear the price — check your connection and try again');
+        });
+        return;
+      }
       /* Blank or nonsense - put back what was there and change nothing. */
       if(raw === '' || !isFinite(price) || price < 0){
         if(prev !== null) input.value = prev;
@@ -45629,6 +45651,15 @@ function quoteDifficultyMult(d){
 /* ⚠ null, NOT 0. "No rate has been set" and "this house is free" are different
    answers, and the card says something different for each — returning 0 would
    print a confident $0.00 where the words "set a rate first" belong. */
+/* Why a quote's price may not be cleared from its card, or '' when it may (QT-62).
+   Pure, so a suite can run it: sent, answered or converted keeps the number. */
+function quotePriceClearRefusal(d){
+  const q = d || {};
+  if(q.convertedToCustomerAt || q.status === 'closed') return 'This quote is closed — its price stays.';
+  if((q.approvalStatus || 'pending') !== 'pending') return 'They have already answered this quote — type a new price instead of clearing it.';
+  if(q.quoteSentAt || q.quoteManuallySent) return 'This quote has been sent — type a new price instead of clearing it, then send it again.';
+  return '';
+}
 function quoteEstimatedPrice(d){
   const feet = Number(d && d.estimatedFeet) || 0;
   if(!feet || !perFootRate) return null;
