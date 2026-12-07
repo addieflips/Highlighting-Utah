@@ -15087,6 +15087,35 @@ function quoteFolder(d){
 function quoteWaitingForPictures(d){
   return !!(d && quoteStage(d) === 'new' && !isRequote(d) && d.waitingForPhotosAt);
 }
+/* ⭐ QUOTES › NOT URGENT ([[QT-65]], 2026-12-07). Addie: "anyone who is already installed or
+   said back next year on quotes for someone who wants to be requoted can you put them in there
+   own subtab for now. Those are not urgent."
+   ⚠ DERIVED, NEVER A MARK. A re-quote still waiting under Quotes whose customer is already hung
+   this season (`completed`) or has said Back Next Year (either half - the RSVP link writes the
+   status alone, the office button also sets the flag) goes here, and comes back on its own the
+   moment that stops being true. Nothing is written to the quote.
+   ⚠ ONLY UNDER QUOTES, the same as Waiting for pictures: once it is priced and sent it is waiting
+   on an answer and sits under Awaiting Response with everybody else.
+   ⚠ THE CUSTOMER IS THE ONE THE RE-QUOTE WAS RAISED OFF (`existingCustomerId`), falling back to
+   the same address-and-contact match the card already uses. No customer found is not "not
+   urgent": a re-quote nobody can place stays in the main list where somebody will look at it. */
+function quoteRequoteCustomer(d){
+  if(!d) return null;
+  const id = d.existingCustomerId;
+  if(id && typeof custById !== 'undefined' && custById.has(id)) return custById.get(id);
+  return typeof quoteExistingCustomer === 'function' ? quoteExistingCustomer(d) : null;
+}
+function quoteNotUrgent(d){
+  if(!d || quoteStage(d) !== 'new' || !isRequote(d)) return false;
+  const c = quoteRequoteCustomer(d);
+  const cd = c && c.data;
+  if(!cd) return false;
+  if(cd.completed === true) return true;
+  /* effectiveRsvpStatus answers Back Next Year from the status OR the office's badge; it
+     is a declared reader of that flag (connections/manifest.js), so this is not a second
+     opinion about who is sitting the season out. */
+  return effectiveRsvpStatus(cd) === 'backnextyear';
+}
 /* ⭐ WHAT A RE-QUOTED HOUSE ALREADY HAS, READ OFF THE CUSTOMER (2026-08-30).
    Addie, 2026-08-18: "we should be able to find what their old # was no matter what",
    and "hold everything as long as they stay below 260 feet".
@@ -15378,11 +15407,16 @@ function renderQuoteStageControls(){
        list and the counts, so the number beside the sub-tab and the cards under it agree. */
     const inNew = quotesCache.filter(function(q){ return quoteFolder(q.data) === 'new'; });
     const waiting = inNew.filter(function(q){ return quoteWaitingForPictures(q.data); }).length;
+    const notUrgent = inNew.filter(function(q){ return quoteNotUrgent(q.data); }).length;
     el.innerHTML =
-      '<div style="display:flex; gap:8px; margin-bottom:10px;">'+
-        '<button type="button" class="btn btn-sm '+(quoteNewSub === 'all' ? 'btn-gold' : 'btn-outline')+'" data-quotenewsub="all">Quotes ('+(inNew.length - waiting)+')</button>'+
+      '<div style="display:flex; gap:8px; margin-bottom:10px; flex-wrap:wrap;">'+
+        '<button type="button" class="btn btn-sm '+(quoteNewSub === 'all' ? 'btn-gold' : 'btn-outline')+'" data-quotenewsub="all">Quotes ('+(inNew.length - waiting - notUrgent)+')</button>'+
         '<button type="button" class="btn btn-sm '+(quoteNewSub === 'pictures' ? 'btn-gold' : 'btn-outline')+'" data-quotenewsub="pictures">Waiting for pictures ('+waiting+')</button>'+
+        '<button type="button" class="btn btn-sm '+(quoteNewSub === 'noturgent' ? 'btn-gold' : 'btn-outline')+'" data-quotenewsub="noturgent">Not urgent ('+notUrgent+')</button>'+
       '</div>'+
+      (quoteNewSub === 'noturgent'
+        ? '<div class="rtext" style="color:var(--slate); margin-top:-4px; margin-bottom:6px;">Re-quotes for customers who are already installed this season or said Back Next Year. They come back to Quotes by themselves if that changes.</div>'
+        : '')+
       (quoteNewSub === 'pictures'
         ? '<div class="rtext" style="color:var(--slate); margin-top:-4px; margin-bottom:6px;">The ones you have emailed asking for photos of the house. Press <b>Pictures arrived</b> on a card to bring it back under Quotes.</div>'
         : '');
@@ -16770,7 +16804,11 @@ function renderQuotesList(){
   /* ⭐ [[QT-58]]: a quote marked waiting for pictures sits under Quotes › Waiting for pictures,
      not under Quotes, until the office says they arrived. One rule decides both halves. */
   if(quoteStageFilter === 'new'){
-    filtered = filtered.filter(item => (quoteNewSub === 'pictures') === quoteWaitingForPictures(item.data));
+    /* [[QT-65]]: and a not-urgent re-quote sits under Quotes › Not urgent. The two rules never
+       overlap - pictures is for first quotes only, not urgent for re-quotes only. */
+    filtered = filtered.filter(item => quoteNewSub === 'noturgent'
+      ? quoteNotUrgent(item.data)
+      : (quoteNewSub === 'pictures') === quoteWaitingForPictures(item.data) && !quoteNotUrgent(item.data));
   }
   if(quoteStageFilter === 'send'){
     /* ⭐ NOTHING IS FOLDED AWAY HERE ANY MORE (2026-08-25). This tab used to be a
@@ -16810,7 +16848,9 @@ function renderQuotesList(){
     const emptyMsg = {
       new: quoteNewSub === 'pictures'
         ? 'Nobody is waiting on pictures. Press Waiting for pictures on a quote after you email them asking for photos of the house, and it moves here.'
-        : 'Nothing here to price or send.',
+        : quoteNewSub === 'noturgent'
+          ? 'No re-quotes for customers who are already installed or said Back Next Year.'
+          : 'Nothing here to price or send.',
       send: quoteQuietDays > 0 ? 'Nobody has been quiet that long. Lower the number to see everyone.' : 'Nothing waiting on a customer right now.',
       form: 'Nobody has finished their form yet.',
       closed: showArchivedQuotes ? 'Nothing archived.' : 'Nothing closed yet.'

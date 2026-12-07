@@ -22939,7 +22939,9 @@ suite('Suite 65. Re-quotes have their own folder and update the customer');
     /data-quotenewsub="all"/.test(admin) && /data-quotenewsub="pictures"/.test(admin),
     'she asked for a sub-section where the Send text one sits');
   check('S65', 'and the list is split by the one rule',
-    /if\(quoteStageFilter === 'new'\)\{\s*\r?\n\s*filtered = filtered\.filter\(item => \(quoteNewSub === 'pictures'\) === quoteWaitingForPictures\(item\.data\)\);/.test(admin),
+    /* ⚠ REPOINTED 2026-12-07 ([[QT-65]]): the same filter now also keeps Not urgent re-quotes out of the
+       main list; the pictures half must still be decided by quoteWaitingForPictures alone. */
+    /if\(quoteStageFilter === 'new'\)\{[\s\S]{0,400}?filtered = filtered\.filter\(item => quoteNewSub === 'noturgent'[\s\S]{0,120}?: \(quoteNewSub === 'pictures'\) === quoteWaitingForPictures\(item\.data\) && !quoteNotUrgent\(item\.data\)\);/.test(admin),
     'the strip and the list must ask the same function, or the count and the cards disagree');
   check('S65', 'the strip counts with the same rule',
     /quoteWaitingForPictures\(q\.data\); \}\)\.length;/.test(admin),
@@ -70795,4 +70797,56 @@ suite('449. Measure Roof - a peak is added by clicking the edge under it, no let
     /if\(rmPeakPicking\) rmSetPeakPicking\(false\);/.test(admin) &&
     /if\(n !== 2 && rmPeakPicking && window\.rmSetPeakPicking\) window\.rmSetPeakPicking\(false\);/.test(pick('rmGoStep') || '') &&
     (admin.match(/rmPeaks = \[\]; rmPeakPicking = false;/g) || []).length === 2);
+}
+
+suite('450. Quotes - re-quotes for customers already installed or Back Next Year sit under Quotes > Not urgent (QT-65)');
+{
+  /* Addie: "anyone who is already installed or said back next year on quotes for someone who
+     wants to be requoted can you put them in there own subtab for now. Those are not urgent." */
+  const LF_ = String.fromCharCode(10);
+  const pick = n => extractFn(admin, n);
+  const NAMES = ['quoteWasSentOut', 'quoteStage', 'isRequote', 'quoteRequoteCustomer', 'quoteNotUrgent', 'effectiveRsvpStatus', 'audienceNeverAsked', 'audienceQuoteJoinYear', 'quoteMatchAddress', 'quoteWaitingForPictures'];
+  const missing = NAMES.filter(function(n){ return !pick(n); });
+  check('S450', 'the rule is findable', missing.length === 0, missing.join(', '));
+  if(!missing.length){
+    /* effectiveRsvpStatus is LIFTED with what it calls (audienceNeverAsked and its quote
+       half); quotesCache is empty, the honest default with no quotes loaded. */
+    const BODY = 'let custById = new Map(); let quotesCache = [];' + LF_ +
+      extractFn(read('js/money.js'), 'enrollmentYearOf') + LF_ +
+      /* the fall-back address match has its own suites; here a fixture names who it matches */
+      'function quoteExistingCustomer(d){ return d && d._match ? custById.get(d._match) : null; }' + LF_ +
+      NAMES.map(pick).join(LF_) + LF_ +
+      'return {set: function(list){ custById = new Map(list.map(function(c){ return [c.id, c]; })); }, notUrgent: quoteNotUrgent, pics: quoteWaitingForPictures};';
+    assertSandbox('S450', 'not urgent', BODY, admin, ['quoteExistingCustomer']);
+    const api = new Function(BODY)();
+    api.set([
+      {id: 'hung', data: {completed: true}},
+      {id: 'bny', data: {rsvpStatus: 'backnextyear'}},
+      {id: 'bnyFlag', data: {maybeNextYear: true}},
+      {id: 'BNYcase', data: {rsvpStatus: ' BackNextYear '}},
+      {id: 'waiting', data: {rsvpStatus: 'yes', completed: false}}
+    ]);
+    const rq = function(id, extra){ return Object.assign({existingCustomerId: id, status: 'new'}, extra || {}); };
+    check('S450', 'RUN: a re-quote for a customer already installed is not urgent', api.notUrgent(rq('hung')) === true);
+    check('S450', 'RUN: a re-quote for a customer who said Back Next Year is not urgent, by the status or by the flag',
+      api.notUrgent(rq('bny')) && api.notUrgent(rq('bnyFlag')) && api.notUrgent(rq('BNYcase')));
+    check('S450', 'RUN: a re-quote for a customer still waiting on their install stays in the main list', api.notUrgent(rq('waiting')) === false);
+    check('S450', 'RUN: a re-quote nobody can place stays in the main list', api.notUrgent(rq('gone')) === false);
+    /* ⚠ the first quote MATCHES an installed customer by address, so only the re-quote test keeps it out */
+    check('S450', 'RUN: a first quote is never filed here, even at an installed customer\'s address', api.notUrgent({status: 'new', _match: 'hung'}) === false);
+    check('S450', 'RUN: a re-quote found by address rather than by id is filed here too', api.notUrgent({status: 'new', requoteCount: 1, _match: 'hung'}) === true);
+    check('S450', 'RUN: once it is priced and sent it is under Awaiting Response, not here',
+      api.notUrgent(rq('hung', {quotedPrice: 300, quoteSentAt: 1})) === false);
+    check('S450', 'RUN: a closed re-quote is not here either', api.notUrgent(rq('hung', {status: 'closed'})) === false);
+    check('S450', 'RUN: no quote is in both Not urgent and Waiting for pictures',
+      !(api.notUrgent(rq('hung', {waitingForPhotosAt: 1})) && api.pics(rq('hung', {waitingForPhotosAt: 1}))));
+  }
+  check('S450', 'the strip has a Not urgent sub-tab counted by the same rule',
+    /data-quotenewsub="noturgent">Not urgent \('\+notUrgent\+'\)/.test(admin) &&
+    /const notUrgent = inNew\.filter\(function\(q\)\{ return quoteNotUrgent\(q\.data\); \}\)\.length;/.test(admin) &&
+    /Quotes \('\+\(inNew\.length - waiting - notUrgent\)\+'\)/.test(admin));
+  check('S450', 'and the list under it is decided by the same rule, kept out of the main list',
+    /quoteNewSub === 'noturgent'\s*\r?\n\s*\? quoteNotUrgent\(item\.data\)/.test(admin) && /&& !quoteNotUrgent\(item\.data\)\);/.test(admin));
+  check('S450', 'nothing is written to a quote to file it here - the rule is derived',
+    !/notUrgent\w*\s*:/.test(stripComments(pick('quoteNotUrgent') || '')) && !/updateDoc|setDoc/.test(pick('quoteNotUrgent') || ''));
 }
