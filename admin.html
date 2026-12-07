@@ -36799,8 +36799,10 @@ function rmResideSuggestions(){
 const RM_SCAN_RADIUS_M = 35;      /* half the square fetched round the house */
 const RM_SCAN_STEP_M = 0.3;       /* a fall bigger than this between neighbours is an edge */
 const RM_SCAN_FIT_TOL_M = 0.2;    /* how far a pixel may sit off a straight edge */
+const RM_SCAN_OUTLINE_TOL_M = 0.45; /* the outline's own allowance: the mask's edge is ragged by a hand's width */
 const RM_SCAN_GAP_M = 0.6;        /* a gap longer than this splits one edge into two */
 const RM_SCAN_MIN_SEG_M = 0.8;    /* anything shorter is a vent, a chimney or noise */
+const RM_SCAN_MIN_STEP_M = 1.5;   /* a line inside the roof shorter than this is not an upper roof over a lower one */
 const RM_SCAN_SNAP_M = 0.6;       /* two ends this close are one corner */
 const RM_SCAN_TWIN_M = 0.6;       /* a parallel line this close beside a longer one is the same edge */
 const RM_SCAN_Z_TOL_M = 0.5;      /* a line splits where its height is off its straight line by more than this */
@@ -37045,29 +37047,34 @@ function rmScanEdges(dsm, mask, W, H, px, cx, cy){
       pts[i].z = w[half];
     }
   }
-  /* ⭐ STRAIGHTENED IN 3D, NOT ON THE PLAN. A gable end is one straight line
-     seen from above, and it climbs to the peak and comes back down: kept as
-     one line it gets the same height at both ends and loses exactly the extra
-     feet a rake has over its span. So the height counts toward how far a point
-     sits off the line (in pixels, like the plan), and a peak always splits it. */
+  /* ⭐ STRAIGHTENED ON THE PLAN FIRST, THEN SPLIT BY HEIGHT (2026-12-06). It was one
+     straightening in plan and height together at 0.2 m, and on a real roof that kept
+     every bump of the mask's ragged edge: Tanner Squires' sides came out as runs of
+     pieces turning 30 to 77 degrees against each other, 46 in all, averaging under six
+     feet. So the outline is straightened on the plan alone at RM_SCAN_OUTLINE_TOL_M,
+     a little wider than that raggedness, and each straight side is then split only
+     where its HEIGHT leaves a straight line by more than RM_SCAN_Z_TOL_M.
+     ⚠ THE SECOND PASS IS WHAT KEEPS A GABLE. A gable end is one straight line seen
+     from above and climbs to the peak and back down: kept as one line it gets the same
+     height at both ends and loses exactly the extra feet a rake has over its span. */
   const tolPx = RM_SCAN_FIT_TOL_M / px;
+  const outTolPx = RM_SCAN_OUTLINE_TOL_M / px;
   const keep = new Uint8Array(pts.length + 1);
-  /* how far a point sits off the line, as a share of what is allowed: on the
-     plan against RM_SCAN_FIT_TOL_M, in height against RM_SCAN_Z_TOL_M */
   const zTol = RM_SCAN_Z_TOL_M;
-  const off3d = function(P, A, B){
+  const along = function(P, A, B){
     const bx = B.x - A.x, by = B.y - A.y, bb = bx * bx + by * by;
     const vx = P.x - A.x, vy = P.y - A.y;
     const t = bb ? Math.max(0, Math.min(1, (vx * bx + vy * by) / bb)) : 0;
-    const plan = Math.hypot(vx - t * bx, vy - t * by) / tolPx;
-    const high = Math.abs(P.z - (A.z + t * (B.z - A.z))) / zTol;
-    return Math.max(plan, high);
+    return {t: t, off: Math.hypot(vx - t * bx, vy - t * by)};
   };
+  const offPlan = function(P, A, B){ return along(P, A, B).off / outTolPx; };
+  const offHigh = function(P, A, B){ const t = along(P, A, B).t; return Math.abs(P.z - (A.z + t * (B.z - A.z))) / zTol; };
+  let offNow = offPlan;
   const dp = function(i0, i1){
     let worst = -1, wd = 0;
     const A = pts[i0], B = pts[i1];
     for(let i = i0 + 1; i < i1; i++){
-      const d = off3d(pts[i], A, B);
+      const d = offNow(pts[i], A, B);
       if(d > wd){ wd = d; worst = i; }
     }
     if(worst >= 0 && wd > 1){ keep[worst] = 1; dp(i0, worst); dp(worst, i1); }
@@ -37080,6 +37087,11 @@ function rmScanEdges(dsm, mask, W, H, px, cx, cy){
     pts.push(pts[0]);
     keep[pts.length - 1] = 1;
     dp(far, pts.length - 1);
+    /* then each straight side is split where its height says there is a peak */
+    offNow = offHigh;
+    const sides = [];
+    for(let i = 0; i < pts.length; i++) if(keep[i]) sides.push(i);
+    for(let k = 1; k < sides.length; k++) dp(sides[k - 1], sides[k]);
     const corners = [];
     for(let i = 0; i < pts.length; i++) if(keep[i]) corners.push(i);
     for(let c = 1; c < corners.length; c++){
@@ -37251,7 +37263,13 @@ function rmScanEdges(dsm, mask, W, H, px, cx, cy){
   /* ⚠ A CORNER CAN SWALLOW A SHORT PIECE WHOLE. After the ends are joined, a
      piece with no length left on the plan is no edge at all - counted, it adds
      its height difference as feet of a line that goes straight up. */
-  const out = segs.filter(function(sg){ return Math.hypot(sg.b.x - sg.a.x, sg.b.y - sg.a.y) * px >= 0.3; });
+  /* ⚠ AND A LINE INSIDE THE ROOF HAS TO BE LONG ENOUGH TO BE A ROOF. Where an upper roof
+     stands over a lower one the edge runs metres; under RM_SCAN_MIN_STEP_M it is a vent,
+     a chimney cap or a pergola slat, and each one drafted is a line to switch off. */
+  const out = segs.filter(function(sg){
+    const flat = Math.hypot(sg.b.x - sg.a.x, sg.b.y - sg.a.y) * px;
+    return flat >= 0.3 && (sg.outer || flat >= RM_SCAN_MIN_STEP_M);
+  });
   return {segs: out, ground: ground, edgePx: n, outline: loop.length};
 }
 /* ⭐ WHAT THE DRAFT BUTTON NOW READS FIRST (2026-12-06, MR-46). Owner: "for
