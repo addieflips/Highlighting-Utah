@@ -43975,7 +43975,7 @@ function quoteStreetKey(t){
 function quoteMeasuredSpot(q, streetSaved){
   const m = q && q.measurement;
   if(!m || !Array.isArray(m.runs)) return null;
-  const quoteStreet = quoteStreetKey(q.street || q.address);
+  const quoteStreet = quoteStreetKey(q.address || q.street);   /* the address line is the truth, as everywhere else */
   if(!quoteStreet || quoteStreetKey(streetSaved) !== quoteStreet) return null;
   let la = 0, ln = 0, n = 0;
   m.runs.forEach(function(r){
