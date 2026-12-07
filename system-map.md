@@ -683,6 +683,22 @@ line and the model is where the feet come from. A house Google has no roof model
 (new builds, some rural houses) gets a sentence saying to click the corners by hand.
 **The pricing is unchanged.** Questions map [[MR-44]].
 
+⭐ **AND THE DRAFT NOW COMES FROM GOOGLE'S DETAILED ROOF SCAN** (2026-12-06, the same
+day). Asked *"I need this to be accurate"*, then *"Yes, do both"*, the Draft button
+reads Google's detailed scan of the house first: a height map and a rooftop outline
+at 10 cm a pixel, the same scan Google's solar tool uses. It traces the roof's real
+edge off that outline (not the rough boxes the first version used), drops any edge a
+tree is standing over, finds where an upper roof stands over a lower one, and gives
+every line its height from the scan, so a sloped gable edge counts at its true length
+rather than its width across. The note under the button names the scan and the month
+it was photographed. A house Google has not scanned in detail falls back to the
+rougher boxes, and the note says so first. **It is still a draft:** an untouched
+drafted line counts as Google's guess until you touch it, exactly as before, and it
+has not yet been checked against houses whose hung feet are known. Cost: Google
+charges for this scan past 1,000 houses a month (about 7½ cents a house after that);
+a second press on the same house reuses the first read. The scan files are never
+saved. **The pricing is unchanged.** Questions map [[MR-46]].
+
 ⭐ **AND YOU CAN FILTER BY IT** (2026-09-01). All Customers → Filters has a
 **Season Badge** row — Any / Confirmed / Pending / Back Next Year / **No** — next to
 Route Status, because Confirmed *is* the route answer now. The badge is worked

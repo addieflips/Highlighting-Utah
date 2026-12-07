@@ -36784,6 +36784,603 @@ function rmResideSuggestions(){
   }
   return changed;
 }
+/* ================= GOOGLE'S DETAILED ROOF SCAN (MR-46) =====================
+ * Pure functions: no DOM, no Firebase, no Google Maps object. They are lifted
+ * into run-all.js and run against fixtures, and they are what turns the scan
+ * into roof edges. The async fetch around them lives in rmFetchRoofScan. */
+const RM_SCAN_RADIUS_M = 35;      /* half the square fetched round the house */
+const RM_SCAN_STEP_M = 0.3;       /* a fall bigger than this between neighbours is an edge */
+const RM_SCAN_FIT_TOL_M = 0.2;    /* how far a pixel may sit off a straight edge */
+const RM_SCAN_GAP_M = 0.6;        /* a gap longer than this splits one edge into two */
+const RM_SCAN_MIN_SEG_M = 0.8;    /* anything shorter is a vent, a chimney or noise */
+const RM_SCAN_SNAP_M = 0.6;       /* two ends this close are one corner */
+const RM_SCAN_TWIN_M = 0.6;       /* a parallel line this close beside a longer one is the same edge */
+const RM_SCAN_Z_TOL_M = 0.5;      /* a line splits where its height is off its straight line by more than this */
+
+/* A GeoTIFF as Google sends it: big- or little-endian, tiled or striped, deflate
+   (8 or 32946) or uncompressed, one band of float32 or uint8. Anything else is
+   refused by name rather than read wrong. inflate(Uint8Array) -> Promise<Uint8Array>. */
+async function rmTiffRead(buf, inflate){
+  const dv = new DataView(buf instanceof ArrayBuffer ? buf : buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+  const bo = String.fromCharCode(dv.getUint8(0), dv.getUint8(1));
+  if(bo !== 'II' && bo !== 'MM') throw new Error('not a TIFF');
+  const le = bo === 'II';
+  if(dv.getUint16(2, le) !== 42) throw new Error('not a classic TIFF');
+  const ifd = dv.getUint32(4, le), count = dv.getUint16(ifd, le);
+  const SIZE = {1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 11: 4, 12: 8, 16: 8};
+  const tags = {};
+  for(let i = 0; i < count; i++){
+    const e = ifd + 2 + i * 12, tag = dv.getUint16(e, le), type = dv.getUint16(e + 2, le), n = dv.getUint32(e + 4, le);
+    const at = (SIZE[type] || 1) * n <= 4 ? e + 8 : dv.getUint32(e + 8, le);
+    const vals = [];
+    for(let k = 0; k < n; k++){
+      if(type === 3) vals.push(dv.getUint16(at + 2 * k, le));
+      else if(type === 4) vals.push(dv.getUint32(at + 4 * k, le));
+      else if(type === 12) vals.push(dv.getFloat64(at + 8 * k, le));
+      else if(type === 1 || type === 2 || type === 7) vals.push(dv.getUint8(at + k));
+      else break;
+    }
+    tags[tag] = vals;
+  }
+  const one = function(t, d){ return tags[t] && tags[t].length ? tags[t][0] : d; };
+  const W = one(256), H = one(257), bits = one(258, 8), comp = one(259, 1), fmt = one(339, 1);
+  if(one(277, 1) !== 1) throw new Error('more than one band');
+  if(one(317, 1) !== 1) throw new Error('a TIFF predictor is not supported');
+  if(comp !== 1 && comp !== 8 && comp !== 32946) throw new Error('compression ' + comp + ' is not supported');
+  const isFloat = bits === 32 && fmt === 3, isByte = bits === 8 && (fmt === 1 || fmt === 2);
+  if(!isFloat && !isByte) throw new Error(bits + '-bit format ' + fmt + ' is not supported');
+  const out = isFloat ? new Float32Array(W * H) : new Uint8Array(W * H);
+  const tiled = !!tags[322];
+  const bw = tiled ? one(322) : W, bh = tiled ? one(323) : one(278, H);
+  const offs = tiled ? tags[324] : tags[273], lens = tiled ? tags[325] : tags[279];
+  const across = tiled ? Math.ceil(W / bw) : 1, bpp = bits / 8;
+  for(let b = 0; b < offs.length; b++){
+    let raw = new Uint8Array(dv.buffer, offs[b], lens[b]);
+    if(comp !== 1) raw = await inflate(raw);
+    const bdv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+    const c0 = (b % across) * bw, r0 = Math.floor(b / across) * bh;
+    for(let r = 0; r < bh; r++){
+      const row = r0 + r;
+      if(row >= H) break;
+      for(let c = 0; c < bw; c++){
+        const col = c0 + c;
+        if(col >= W) continue;
+        const o = (r * bw + c) * bpp;
+        if(o + bpp > raw.byteLength) continue;
+        out[row * W + col] = isFloat ? bdv.getFloat32(o, le) : raw[o];
+      }
+    }
+  }
+  /* Where the grid sits: the ModelTransformation matrix, else scale + tie point. */
+  let x0, y0, dx, dy;
+  if(tags[34264]){ const m = tags[34264]; dx = m[0]; x0 = m[3]; dy = m[5]; y0 = m[7]; }
+  else if(tags[33550] && tags[33922]){
+    const s = tags[33550], t = tags[33922];
+    dx = s[0]; dy = -s[1]; x0 = t[3] - t[0] * dx; y0 = t[4] - t[1] * dy;
+  }
+  let epsg = null;
+  const gk = tags[34735];
+  if(gk) for(let i = 4; i + 3 < gk.length; i += 4) if(gk[i] === 3072) epsg = gk[i + 3];
+  return {W: W, H: H, data: out, x0: x0, y0: y0, dx: dx, dy: dy, epsg: epsg};
+}
+
+/* UTM on WGS84 (Snyder's series, millimetres across a zone). The scan is in
+   UTM, the app is in latitude and longitude. */
+function rmUtmZoneOf(epsg){
+  if(epsg >= 32601 && epsg <= 32660) return {zone: epsg - 32600, south: false};
+  if(epsg >= 32701 && epsg <= 32760) return {zone: epsg - 32700, south: true};
+  return null;
+}
+function rmLatLngToUtm(lat, lng, zone, south){
+  const a = 6378137, f = 1 / 298.257223563, k0 = 0.9996;
+  const e2 = f * (2 - f), ep2 = e2 / (1 - e2), e4 = e2 * e2, e6 = e4 * e2;
+  const phi = lat * Math.PI / 180, lam0 = ((zone - 1) * 6 - 180 + 3) * Math.PI / 180;
+  const N = a / Math.sqrt(1 - e2 * Math.sin(phi) * Math.sin(phi));
+  const T = Math.tan(phi) * Math.tan(phi), C = ep2 * Math.cos(phi) * Math.cos(phi);
+  const A = Math.cos(phi) * (lng * Math.PI / 180 - lam0);
+  const M = a * ((1 - e2 / 4 - 3 * e4 / 64 - 5 * e6 / 256) * phi - (3 * e2 / 8 + 3 * e4 / 32 + 45 * e6 / 1024) * Math.sin(2 * phi) +
+    (15 * e4 / 256 + 45 * e6 / 1024) * Math.sin(4 * phi) - (35 * e6 / 3072) * Math.sin(6 * phi));
+  const E = k0 * N * (A + (1 - T + C) * Math.pow(A, 3) / 6 + (5 - 18 * T + T * T + 72 * C - 58 * ep2) * Math.pow(A, 5) / 120) + 500000;
+  let Nn = k0 * (M + N * Math.tan(phi) * (A * A / 2 + (5 - T + 9 * C + 4 * C * C) * Math.pow(A, 4) / 24 +
+    (61 - 58 * T + T * T + 600 * C - 330 * ep2) * Math.pow(A, 6) / 720));
+  if(south) Nn += 10000000;
+  return {e: E, n: Nn};
+}
+function rmUtmToLatLng(E, Nn, zone, south){
+  const a = 6378137, f = 1 / 298.257223563, k0 = 0.9996;
+  const e2 = f * (2 - f), ep2 = e2 / (1 - e2), e4 = e2 * e2, e6 = e4 * e2;
+  const e1 = (1 - Math.sqrt(1 - e2)) / (1 + Math.sqrt(1 - e2));
+  const M = (Nn - (south ? 10000000 : 0)) / k0;
+  const mu = M / (a * (1 - e2 / 4 - 3 * e4 / 64 - 5 * e6 / 256));
+  const p1 = mu + (3 * e1 / 2 - 27 * Math.pow(e1, 3) / 32) * Math.sin(2 * mu) + (21 * e1 * e1 / 16 - 55 * Math.pow(e1, 4) / 32) * Math.sin(4 * mu) +
+    (151 * Math.pow(e1, 3) / 96) * Math.sin(6 * mu) + (1097 * Math.pow(e1, 4) / 512) * Math.sin(8 * mu);
+  const s = Math.sin(p1), c = Math.cos(p1), t = Math.tan(p1);
+  const N1 = a / Math.sqrt(1 - e2 * s * s), T1 = t * t, C1 = ep2 * c * c;
+  const R1 = a * (1 - e2) / Math.pow(1 - e2 * s * s, 1.5), D = (E - 500000) / (N1 * k0);
+  const phi = p1 - (N1 * t / R1) * (D * D / 2 - (5 + 3 * T1 + 10 * C1 - 4 * C1 * C1 - 9 * ep2) * Math.pow(D, 4) / 24 +
+    (61 + 90 * T1 + 298 * C1 + 45 * T1 * T1 - 252 * ep2 - 3 * C1 * C1) * Math.pow(D, 6) / 720);
+  const lam = (D - (1 + 2 * T1 + C1) * Math.pow(D, 3) / 6 + (5 - 2 * C1 + 28 * T1 - 3 * C1 * C1 + 8 * ep2 + 24 * T1 * T1) * Math.pow(D, 5) / 120) / c;
+  return {lat: phi * 180 / Math.PI, lng: ((zone - 1) * 6 - 180 + 3) + lam * 180 / Math.PI};
+}
+
+/* ⭐ THE ROOF'S EDGES, FROM THE SCAN. A roof pixel is on an edge when the
+   ground falls away beside it by more than RM_SCAN_STEP_M: off the eave to the
+   yard, or off an upper roof onto a lower one. Where the roof meets a taller
+   wall the fall is the other way, so no edge - lights do not go along a wall.
+   A ridge is continuous, so no edge either. Every edge on a house is straight,
+   so the edge pixels are fitted with straight lines, and a line's two ends
+   take their heights from the scan, which is what makes a sloped edge its true
+   length rather than a guess from the pitch.
+   cx, cy: the house in grid pixels. Returns {segs, ground, edgePx} with each
+   seg {a:{x,y,z}, b:{x,y,z}} in grid pixels and metres above sea level. */
+function rmScanEdges(dsm, mask, W, H, px, cx, cy){
+  const ok = function(i){ return dsm[i] > -9000 && isFinite(dsm[i]); };
+  const roof = new Uint8Array(W * H);
+  for(let i = 0; i < W * H; i++) roof[i] = mask[i] && ok(i) ? 1 : 0;
+  /* the house: the roof nearest the address, within eight metres */
+  let seed = -1, best = Infinity;
+  const reach = Math.ceil(8 / px);
+  for(let y = Math.max(0, Math.round(cy) - reach); y <= Math.min(H - 1, Math.round(cy) + reach); y++)
+    for(let x = Math.max(0, Math.round(cx) - reach); x <= Math.min(W - 1, Math.round(cx) + reach); x++){
+      const i = y * W + x;
+      if(!roof[i]) continue;
+      const d = (x - cx) * (x - cx) + (y - cy) * (y - cy);
+      if(d < best){ best = d; seed = i; }
+    }
+  if(seed < 0) return {segs: [], why: 'no roof within eight metres of the address'};
+  const house = new Uint8Array(W * H);
+  const stack = [seed];
+  house[seed] = 1;
+  while(stack.length){
+    const i = stack.pop(), x = i % W, y = (i - x) / W;
+    for(let dy = -1; dy <= 1; dy++) for(let dx = -1; dx <= 1; dx++){
+      const xx = x + dx, yy = y + dy;
+      if(xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
+      const j = yy * W + xx;
+      if(roof[j] && !house[j]){ house[j] = 1; stack.push(j); }
+    }
+  }
+  /* the ground: a low percentile of the open pixels round the house */
+  let x1 = W, y1 = H, x2 = 0, y2 = 0;
+  for(let i = 0; i < W * H; i++) if(house[i]){ const x = i % W, y = (i - x) / W; if(x < x1) x1 = x; if(x > x2) x2 = x; if(y < y1) y1 = y; if(y > y2) y2 = y; }
+  const pad = Math.ceil(3 / px), gs = [];
+  for(let y = Math.max(0, y1 - pad); y <= Math.min(H - 1, y2 + pad); y++)
+    for(let x = Math.max(0, x1 - pad); x <= Math.min(W - 1, x2 + pad); x++){
+      const i = y * W + x;
+      if(!roof[i] && ok(i)) gs.push(dsm[i]);
+    }
+  gs.sort(function(p, q){ return p - q; });
+  const ground = gs.length ? gs[Math.floor(gs.length * 0.2)] : null;
+  const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  const inGrid = function(x, y){ return x >= 0 && y >= 0 && x < W && y < H; };
+  const reachZ = Math.max(1, Math.round(0.3 / px));
+  const stepOut = Math.max(3, Math.round(0.5 / px));
+  /* the edge's own height: the highest roof within a foot of it, because the
+     pixels right at an edge are blended with whatever is below it */
+  const edgeZ = function(x, y){
+    let zt = -Infinity;
+    for(let dy = -reachZ; dy <= reachZ; dy++) for(let dx = -reachZ; dx <= reachZ; dx++){
+      const xx = Math.round(x) + dx, yy = Math.round(y) + dy;
+      if(!inGrid(xx, yy)) continue;
+      const j = yy * W + xx;
+      if(house[j] && dsm[j] > zt) zt = dsm[j];
+    }
+    return zt;
+  };
+  /* ⭐ A LINE'S HEIGHTS COME FROM ITS OWN MIDDLE. Where the outline turns from
+     one roof onto a lower one, the step in height is smeared over the corner,
+     and an end read there gives a level gutter a slope it does not have. So
+     the height along each line is fitted through its middle three fifths and
+     read off at the two ends. And a line steeper than a 12/12 roof is not a
+     rake - it is a change of level, counted flat. prof: [{t, z}], t in pixels
+     from end A; L: the line's length in pixels. */
+  const endsZ = function(prof, L){
+    let mid = prof.filter(function(q){ return q.t >= 0.2 * L && q.t <= 0.8 * L; });
+    if(mid.length < 3) mid = prof;
+    if(!mid.length) return [0, 0];
+    let st = 0, sz = 0, stt = 0, stz = 0;
+    mid.forEach(function(q){ st += q.t; sz += q.z; stt += q.t * q.t; stz += q.t * q.z; });
+    const k = mid.length, den = k * stt - st * st;
+    let slope = den ? (k * stz - st * sz) / den : 0;
+    if(Math.abs(slope) > px) slope = 0;          /* rise per pixel above one pixel: steeper than 45 degrees */
+    const z0 = (sz - slope * st) / k;
+    return [z0, z0 + slope * L];
+  };
+  const segs = [];
+  /* ---- 1. THE OUTSIDE OF THE HOUSE, from the MASK ----
+     The mask is crisp where the heights blur the drop at an eave over about
+     three pixels (measured on the test house: 4.4, 3.2, 2.2, 1.8 m, then the
+     yard), so the outline is the mask's own boundary, traced as one closed
+     shape and straightened. Each boundary pixel is nudged half a pixel outward
+     so the line sits ON the edge of the roof, not half a pixel inside it. */
+  const D8 = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
+  let start = -1;
+  for(let i = 0; i < W * H && start < 0; i++) if(house[i]) start = i;
+  const loop = [];
+  {
+    let cx0 = start % W, cy0 = (start - cx0) / W, dir = 6, x = cx0, y = cy0;
+    for(let guard = 0; guard < 4 * W * H; guard++){
+      loop.push(y * W + x);
+      let found = false;
+      for(let k = 0; k < 8; k++){
+        const d = (dir + 5 + k) % 8, xx = x + D8[d][0], yy = y + D8[d][1];
+        if(inGrid(xx, yy) && house[yy * W + xx]){ x = xx; y = yy; dir = d; found = true; break; }
+      }
+      if(!found) break;
+      if(x === cx0 && y === cy0 && loop.length > 2) break;
+    }
+  }
+  const pts = loop.map(function(i){
+    const x = i % W, y = (i - x) / W;
+    let nx = 0, ny = 0, higher = 0, outs = 0;
+    for(const d of N4){
+      const xx = x + d[0], yy = y + d[1];
+      if(inGrid(xx, yy) && house[yy * W + xx]) continue;
+      nx += d[0]; ny += d[1]; outs++;
+      if(inGrid(xx, yy) && ok(yy * W + xx) && dsm[yy * W + xx] > dsm[i] + 0.5) higher++;
+    }
+    const l = Math.hypot(nx, ny) || 1;
+    /* a tree standing over the roof is not a gutter */
+    return {x: x + 0.5 + 0.5 * nx / l, y: y + 0.5 + 0.5 * ny / l, z: edgeZ(x, y), lit: !(outs && higher === outs)};
+  });
+  /* ⚠ THE HEIGHTS ARE SMOOTHED ALONG THE LOOP FIRST. Read a pixel at a time
+     they jitter by a hand's width at a blurred eave, and every jitter would
+     split a level gutter and add its little rise as feet. A running median
+     over about a metre keeps a peak (which is a metre or more of climb) and
+     drops the jitter. */
+  {
+    const half = Math.max(2, Math.round(0.5 / px)), zs = pts.map(function(q){ return q.z; });
+    for(let i = 0; i < pts.length; i++){
+      const w = [];
+      for(let k = -half; k <= half; k++) w.push(zs[(i + k + pts.length) % pts.length]);
+      w.sort(function(m, q){ return m - q; });
+      pts[i].z = w[half];
+    }
+  }
+  /* ⭐ STRAIGHTENED IN 3D, NOT ON THE PLAN. A gable end is one straight line
+     seen from above, and it climbs to the peak and comes back down: kept as
+     one line it gets the same height at both ends and loses exactly the extra
+     feet a rake has over its span. So the height counts toward how far a point
+     sits off the line (in pixels, like the plan), and a peak always splits it. */
+  const tolPx = RM_SCAN_FIT_TOL_M / px;
+  const keep = new Uint8Array(pts.length + 1);
+  /* how far a point sits off the line, as a share of what is allowed: on the
+     plan against RM_SCAN_FIT_TOL_M, in height against RM_SCAN_Z_TOL_M */
+  const zTol = RM_SCAN_Z_TOL_M;
+  const off3d = function(P, A, B){
+    const bx = B.x - A.x, by = B.y - A.y, bb = bx * bx + by * by;
+    const vx = P.x - A.x, vy = P.y - A.y;
+    const t = bb ? Math.max(0, Math.min(1, (vx * bx + vy * by) / bb)) : 0;
+    const plan = Math.hypot(vx - t * bx, vy - t * by) / tolPx;
+    const high = Math.abs(P.z - (A.z + t * (B.z - A.z))) / zTol;
+    return Math.max(plan, high);
+  };
+  const dp = function(i0, i1){
+    let worst = -1, wd = 0;
+    const A = pts[i0], B = pts[i1];
+    for(let i = i0 + 1; i < i1; i++){
+      const d = off3d(pts[i], A, B);
+      if(d > wd){ wd = d; worst = i; }
+    }
+    if(worst >= 0 && wd > 1){ keep[worst] = 1; dp(i0, worst); dp(worst, i1); }
+  };
+  if(pts.length > 3){
+    let far = 0, fd = 0;
+    for(let i = 1; i < pts.length; i++){ const d = Math.hypot(pts[i].x - pts[0].x, pts[i].y - pts[0].y); if(d > fd){ fd = d; far = i; } }
+    keep[0] = 1; keep[far] = 1;
+    dp(0, far);
+    pts.push(pts[0]);
+    keep[pts.length - 1] = 1;
+    dp(far, pts.length - 1);
+    const corners = [];
+    for(let i = 0; i < pts.length; i++) if(keep[i]) corners.push(i);
+    for(let c = 1; c < corners.length; c++){
+      const i0 = corners[c - 1], i1 = corners[c];
+      let lit = 0;
+      for(let i = i0; i <= i1; i++) if(pts[i].lit) lit++;
+      if(lit * 2 < (i1 - i0 + 1)) continue;
+      const A = pts[i0], B = pts[i1];
+      /* a corner the straightening left behind is not an edge */
+      if(Math.hypot(B.x - A.x, B.y - A.y) * px < 0.25) continue;
+      const L = Math.hypot(B.x - A.x, B.y - A.y), ux = (B.x - A.x) / L, uy = (B.y - A.y) / L;
+      const prof = [];
+      for(let i = i0; i <= i1; i++) prof.push({t: (pts[i].x - A.x) * ux + (pts[i].y - A.y) * uy, z: pts[i].z});
+      const zz = endsZ(prof, L);
+      segs.push({a: {x: A.x, y: A.y, z: zz[0]}, b: {x: B.x, y: B.y, z: zz[1]}, outer: true});
+    }
+  }
+  /* ---- 2. WHERE AN UPPER ROOF DROPS ONTO A LOWER ONE ----
+     A roof pixel beside more roof is an edge only where the roof falls away
+     from it onto a lower roof that goes on for half a metre - never where it
+     rises into a wall, and never in the blur just inside an eave. Those pixels
+     are fitted with straight lines. */
+  const ex = [], ey = [], ez = [];
+  for(let i = 0; i < W * H; i++){
+    if(!house[i]) continue;
+    const x = i % W, y = (i - x) / W;
+    let nx = 0, ny = 0;
+    for(const d of N4){
+      const x1 = x + d[0], y1 = y + d[1];
+      if(!inGrid(x1, y1)) continue;
+      const j = y1 * W + x1;
+      if(!house[j] || !(dsm[i] - dsm[j] > RM_SCAN_STEP_M / 2)) continue;
+      let lower = true;
+      for(let st = 2; st <= stepOut; st++){
+        const xs = x + st * d[0], ys = y + st * d[1];
+        if(!inGrid(xs, ys)){ lower = false; break; }
+        const k = ys * W + xs;
+        if(!house[k] || !(dsm[i] - dsm[k] > RM_SCAN_STEP_M * 1.5)){ lower = false; break; }
+      }
+      if(lower){ nx += d[0]; ny += d[1]; }
+    }
+    if(!nx && !ny) continue;
+    const l = Math.hypot(nx, ny);
+    ex.push(x + 0.5 + 0.5 * nx / l); ey.push(y + 0.5 + 0.5 * ny / l); ez.push(edgeZ(x, y));
+  }
+  /* straight lines through the drop pixels, longest first, deterministic */
+  const n = ex.length, used = new Uint8Array(n);
+  const tol = RM_SCAN_FIT_TOL_M / px, gap = RM_SCAN_GAP_M / px, minLen = RM_SCAN_MIN_SEG_M / px;
+  let rnd = 12345;
+  const rand = function(k){ rnd = (rnd * 1103515245 + 12345) & 0x7fffffff; return rnd % k; };
+  for(let round = 0; round < 200; round++){
+    const left = [];
+    for(let i = 0; i < n; i++) if(!used[i]) left.push(i);
+    if(left.length < 6) break;
+    let bestRun = null;
+    for(let t = 0; t < 250; t++){
+      const p0 = left[rand(left.length)], q0 = left[rand(left.length)];
+      let ux = ex[q0] - ex[p0], uy = ey[q0] - ey[p0];
+      const L = Math.hypot(ux, uy);
+      if(L < 3) continue;
+      ux /= L; uy /= L;
+      const on = [];
+      for(const i of left){
+        const vx = ex[i] - ex[p0], vy = ey[i] - ey[p0];
+        if(Math.abs(vx * uy - vy * ux) <= tol) on.push({i: i, t: vx * ux + vy * uy});
+      }
+      on.sort(function(m, k){ return m.t - k.t; });
+      let st = 0;
+      for(let k = 1; k <= on.length; k++){
+        if(k === on.length || on[k].t - on[k - 1].t > gap){
+          const run = on.slice(st, k);
+          if(run.length && (!bestRun || run.length > bestRun.length)) bestRun = run;
+          st = k;
+        }
+      }
+    }
+    if(!bestRun || bestRun.length < 6) break;
+    /* refit through the run: its main axis, and its height along it */
+    const idx = bestRun.map(function(r){ return r.i; });
+    let mx = 0, my = 0;
+    idx.forEach(function(i){ mx += ex[i]; my += ey[i]; });
+    mx /= idx.length; my /= idx.length;
+    let sxx = 0, syy = 0, sxy = 0;
+    idx.forEach(function(i){ const dx = ex[i] - mx, dy = ey[i] - my; sxx += dx * dx; syy += dy * dy; sxy += dx * dy; });
+    const ang = 0.5 * Math.atan2(2 * sxy, sxx - syy), ux = Math.cos(ang), uy = Math.sin(ang);
+    let tmin = Infinity, tmax = -Infinity, s1 = 0, sz = 0, stt = 0, stz = 0;
+    idx.forEach(function(i){
+      const t = (ex[i] - mx) * ux + (ey[i] - my) * uy;
+      if(t < tmin) tmin = t;
+      if(t > tmax) tmax = t;
+      s1 += t; sz += ez[i]; stt += t * t; stz += t * ez[i];
+    });
+    idx.forEach(function(i){ used[i] = 1; });
+    if(tmax - tmin < minLen) continue;
+    /* ⭐ AND SPLIT WHERE ITS HEIGHT TURNS - the same gable-end argument as
+       the outline: one straight line up to a peak and back down is two rakes. */
+    const prof = idx.map(function(i){ return {t: (ex[i] - mx) * ux + (ey[i] - my) * uy, z: ez[i]}; })
+      .sort(function(m, q){ return m.t - q.t; });
+    const brk = new Uint8Array(prof.length);
+    brk[0] = 1; brk[prof.length - 1] = 1;
+    const dz = function(i0, i1){
+      let worst = -1, wd = 0;
+      const A = prof[i0], B = prof[i1], span = (B.t - A.t) || 1;
+      for(let i = i0 + 1; i < i1; i++){
+        const zLine = A.z + (B.z - A.z) * (prof[i].t - A.t) / span;
+        const d = Math.abs(prof[i].z - zLine);
+        if(d > wd){ wd = d; worst = i; }
+      }
+      if(worst >= 0 && wd > zTol){ brk[worst] = 1; dz(i0, worst); dz(worst, i1); }
+    };
+    dz(0, prof.length - 1);
+    let last = 0;
+    for(let i = 1; i < prof.length; i++){
+      if(!brk[i]) continue;
+      const A = prof[last], B = prof[i];
+      if(B.t - A.t >= minLen){
+        const zz = endsZ(prof.slice(last, i + 1).map(function(q){ return {t: q.t - A.t, z: q.z}; }), B.t - A.t);
+        segs.push({a: {x: mx + ux * A.t, y: my + uy * A.t, z: zz[0]}, b: {x: mx + ux * B.t, y: my + uy * B.t, z: zz[1]}});
+      }
+      last = i;
+    }
+  }
+  /* ⚠ ONE EDGE, ONE LINE. A blurred eave can leave a short second line a few
+     inches beside a long one; counted, it doubles that stretch of gutter. A
+     line that runs within RM_SCAN_TWIN_M of a longer, near-parallel one for
+     most of its length is the same edge and is dropped. Longest first, so the
+     line kept is always the one that saw more of the edge. */
+  segs.sort(function(p, q){ return (q.outer ? 1 : 0) - (p.outer ? 1 : 0) || Math.hypot(q.b.x - q.a.x, q.b.y - q.a.y) - Math.hypot(p.b.x - p.a.x, p.b.y - p.a.y); });
+  const twin = RM_SCAN_TWIN_M / px, kept = [];
+  segs.forEach(function(sg){
+    const sx = sg.b.x - sg.a.x, sy = sg.b.y - sg.a.y, sl = Math.hypot(sx, sy);
+    const covered = kept.some(function(k){
+      const kx = k.b.x - k.a.x, ky = k.b.y - k.a.y, kl = Math.hypot(kx, ky);
+      if(Math.abs(sx * ky - sy * kx) / (sl * kl) > Math.sin(12 * Math.PI / 180)) return false;
+      let near = 0;
+      for(let t = 0; t <= 10; t++){
+        const qx = sg.a.x + sx * t / 10, qy = sg.a.y + sy * t / 10;
+        const u = ((qx - k.a.x) * kx + (qy - k.a.y) * ky) / (kl * kl);
+        if(u < -0.02 || u > 1.02) continue;
+        if(Math.abs((qx - k.a.x) * ky - (qy - k.a.y) * kx) / kl <= twin) near++;
+      }
+      return near >= 7;
+    });
+    if(!covered) kept.push(sg);
+  });
+  segs.length = 0;
+  kept.forEach(function(k){ segs.push(k); });
+  /* corners: two ends this close are one corner, where their lines cross */
+  const snap = RM_SCAN_SNAP_M / px;
+  const ends = [];
+  segs.forEach(function(s, si){ ends.push({s: si, k: 'a'}, {s: si, k: 'b'}); });
+  ends.forEach(function(e1){
+    ends.forEach(function(e2){
+      if(e2.s <= e1.s) return;
+      const p = segs[e1.s][e1.k], q = segs[e2.s][e2.k];
+      if(Math.hypot(p.x - q.x, p.y - q.y) > snap) return;
+      const A = segs[e1.s], B = segs[e2.s];
+      const d1x = A.b.x - A.a.x, d1y = A.b.y - A.a.y, d2x = B.b.x - B.a.x, d2y = B.b.y - B.a.y;
+      const den = d1x * d2y - d1y * d2x;
+      /* parallel, or a line with no length: nothing to cross */
+      if(!(Math.abs(den) > 1e-3 * Math.hypot(d1x, d1y) * Math.hypot(d2x, d2y))) return;
+      const s = ((B.a.x - A.a.x) * d2y - (B.a.y - A.a.y) * d2x) / den;
+      const X = A.a.x + s * d1x, Y = A.a.y + s * d1y;
+      if(Math.hypot(X - p.x, Y - p.y) > snap || Math.hypot(X - q.x, Y - q.y) > snap) return;
+      const z = (p.z + q.z) / 2;
+      p.x = X; p.y = Y; p.z = z; q.x = X; q.y = Y; q.z = z;
+    });
+  });
+  /* ⚠ A CORNER CAN SWALLOW A SHORT PIECE WHOLE. After the ends are joined, a
+     piece with no length left on the plan is no edge at all - counted, it adds
+     its height difference as feet of a line that goes straight up. */
+  const out = segs.filter(function(sg){ return Math.hypot(sg.b.x - sg.a.x, sg.b.y - sg.a.y) * px >= 0.3; });
+  return {segs: out, ground: ground, edgePx: n, outline: loop.length};
+}
+/* ⭐ WHAT THE DRAFT BUTTON NOW READS FIRST (2026-12-06, MR-46). Owner: "for
+   this roof how can we not just make it an estimate. I need this to be
+   accurate", and, offered Google's detailed roof scan: "Yes, do both".
+   The roof model's faces are compass-aligned BOXES (rmFaceEdgeLine), which is
+   why the old draft was an estimate. The detailed scan is a height map and a
+   rooftop mask at 10 cm a pixel; the outline is traced off the mask and each
+   line's two ends take their heights from the map, so a sloped edge is its
+   true length. It is fetched only on a press (Google bills it, about 7.5
+   cents after the first thousand a month), once per house, and where Google
+   has no scan the press falls back to the boxes and SAYS so. */
+let rmScanCache = null;   /* {key, scan} - the scan of the house on screen, so a second press costs nothing */
+async function rmInflate(u8){
+  const stream = new Blob([u8]).stream().pipeThrough(new DecompressionStream('deflate'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+async function rmFetchRoofScan(lat, lng){
+  const key = 'AIzaSyByI2wHguK1JLNdUFJQKiA_gunoVtTkyqM';
+  const url = 'https://solar.googleapis.com/v1/dataLayers:get?location.latitude=' + lat + '&location.longitude=' + lng +
+    '&radiusMeters=' + RM_SCAN_RADIUS_M + '&view=IMAGERY_LAYERS&requiredQuality=MEDIUM&pixelSizeMeters=0.1&key=' + key;
+  const res = await fetch(url);
+  let j = {};
+  try{ j = await res.json(); } catch(err){ j = {}; /* an empty or broken reply is reported below by its status */ }
+  if(!res.ok || !j.dsmUrl || !j.maskUrl){
+    const err = j.error || {};
+    return {ok: false, why: err.status === 'NOT_FOUND' || res.status === 404
+      ? 'Google has no detailed scan of this house'
+      : 'Google did not send a detailed scan (' + (err.message || ('status ' + res.status)) + ')'};
+  }
+  /* ⚠ THE FILE ADDRESSES NEED THE KEY ADDED, and they last an hour. */
+  const get = async function(u){
+    const r = await fetch(u + '&key=' + key);
+    if(!r.ok) throw new Error('scan file refused, status ' + r.status);
+    return r.arrayBuffer();
+  };
+  const files = await Promise.all([get(j.dsmUrl), get(j.maskUrl)]);
+  const dsm = await rmTiffRead(files[0], rmInflate), mask = await rmTiffRead(files[1], rmInflate);
+  return {ok: true, dsm: dsm, mask: mask, quality: j.imageryQuality || '', date: j.imageryDate || null};
+}
+/* The scan's edges as lines in latitude and longitude, heights in metres above
+   the yard. Pure, so a suite can run it. */
+function rmScanToLines(scan, lat, lng){
+  const dsm = scan.dsm, mask = scan.mask;
+  const z = rmUtmZoneOf(dsm.epsg);
+  if(!z) return {lines: [], why: 'the scan came in a map projection this tool does not read'};
+  if(mask.W !== dsm.W || mask.H !== dsm.H || mask.x0 !== dsm.x0 || mask.y0 !== dsm.y0 || mask.dx !== dsm.dx)
+    return {lines: [], why: 'the scan\u2019s height map and roof mask do not line up'};
+  const u = rmLatLngToUtm(lat, lng, z.zone, z.south);
+  const r = rmScanEdges(dsm.data, mask.data, dsm.W, dsm.H, Math.abs(dsm.dx), (u.e - dsm.x0) / dsm.dx, (u.n - dsm.y0) / dsm.dy);
+  if(!r.segs.length) return {lines: [], why: r.why || 'no roof edge was found in the scan'};
+  let floor = r.ground;
+  if(floor === null || !isFinite(floor)){
+    floor = Infinity;
+    r.segs.forEach(function(s){ floor = Math.min(floor, s.a.z, s.b.z); });
+  }
+  const toWorld = function(p){
+    const ll = rmUtmToLatLng(dsm.x0 + p.x * dsm.dx, dsm.y0 + p.y * dsm.dy, z.zone, z.south);
+    return {lat: ll.lat, lng: ll.lng, h: Math.max(0, p.z - floor)};
+  };
+  return {lines: r.segs.map(function(s){ return {a: toWorld(s.a), b: toWorld(s.b)}; })};
+}
+/* The same clearing and siding as rmBuildSuggestions, from the scan's lines.
+   ⚠ fromScan tells rmRefreshHeights to leave the heights alone: they came out
+   of the scan, and re-reading them from the box model would put the guess
+   back into the very lines this exists to measure. */
+function rmBuildScanRuns(lines){
+  rmRuns = rmRuns.filter(function(r){
+    if(!r.suggested) return true;
+    if(r.line) r.line.setMap(null);
+    (r.dots || []).forEach(function(d){ d.setMap(null); });
+    return false;
+  });
+  let made = 0;
+  (lines || []).forEach(function(line){
+    const run = {
+      type: 'perimeter', suggested: true, fromScan: true, facing: 'scanned',
+      on: rmFaceFacesTheRoad(line), side: rmEaveSide(line),
+      path: [{lat: line.a.lat, lng: line.a.lng, h: line.a.h}, {lat: line.b.lat, lng: line.b.lng, h: line.b.h}],
+      line: null, dots: []
+    };
+    if(rmRunFeet(run) < 1) return;
+    rmRuns.push(run);
+    made++;
+  });
+  rmRuns.forEach(function(r){ if(r.suggested) rmSyncSky(r); });
+  if(window.rmRefreshSideButtons) window.rmRefreshSideButtons();
+  rmRenderResults(); rmPaintStreet();
+  return made;
+}
+/* The Draft button: the scan first, the boxes only where there is no scan. */
+async function rmDraftPress(){
+  const note = document.getElementById('rmDraftNote');
+  const say = function(t){ if(note){ note.textContent = t; note.style.display = t ? '' : 'none'; } };
+  if(!rmOrigin) return rmDraftOutline();
+  const changed = rmRuns.some(function(r){ return r.suggested && r.touched; });
+  if(changed && !window.confirm('Draft it again? The drafted lines you have changed or switched off will be put back the way Google drew them. Corners you clicked yourself stay.')) return 0;
+  /* the middle of Google's footprint where there is one: an address can land
+     on the lawn, and the scan is searched from here for the house's roof */
+  const at = rmBuilding && rmBuilding.sw && rmBuilding.ne
+    ? {lat: (rmBuilding.sw.lat + rmBuilding.ne.lat) / 2, lng: (rmBuilding.sw.lng + rmBuilding.ne.lng) / 2}
+    : {lat: rmOrigin.lat, lng: rmOrigin.lng};
+  const btn = document.getElementById('rmDraftBtn');
+  if(btn) btn.disabled = true;
+  say('Reading Google\u2019s detailed roof scan\u2026');
+  let got = null, why = '', scan = null;
+  try{
+    const key = at.lat.toFixed(6) + ',' + at.lng.toFixed(6);
+    scan = rmScanCache && rmScanCache.key === key ? rmScanCache.scan : null;
+    if(!scan){
+      scan = await rmFetchRoofScan(at.lat, at.lng);
+      if(scan.ok) rmScanCache = {key: key, scan: scan};
+    }
+    if(scan.ok){
+      got = rmScanToLines(scan, at.lat, at.lng);
+      if(!got.lines.length){ why = got.why; got = null; }
+    } else why = scan.why;
+  } catch(err){
+    why = 'the detailed scan could not be read (' + ((err && err.message) || err) + ')';
+    console.warn('Measure Roof: detailed scan failed', err);
+  } finally {
+    if(btn) btn.disabled = false;
+  }
+  /* ⚠ NO SCAN IS SAID, NOT HIDDEN: the boxes are the rougher answer, and the
+     office has to know which one is on screen before it trusts the total. */
+  if(!got) return rmDraftOutline({confirmed: true, why: why});
+  const made = rmBuildScanRuns(got.lines);
+  rmResideSuggestions();
+  if(!made){ say('The scan found no edge worth hanging here. Click the corners by hand.'); return 0; }
+  const d = scan.date;
+  const when = d && d.year ? ' (photographed ' + ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.month || 0] + ' ' + d.year + ')' : '';
+  say(made + ' line' + (made === 1 ? '' : 's') + ' traced from Google\u2019s detailed roof scan' + when +
+    (rmCamOnRoad() ? ' \u2014 the front is on and the other sides are grey.' : ' \u2014 there is no street photo here, so every side is on.') +
+    ' Sloped edges are their true length. Click a line to switch it on or off, drag an end to move it, and click corners for anything it missed.' +
+    ' A drafted line counts as a guess until you touch it.');
+  return made;
+}
 /* ⭐ DRAFT THE OUTLINE FROM GOOGLE'S ROOF MODEL, ON A PRESS (2026-12-06, MR-44).
    Owner: "is there a way it can outline it by itself based on front view then
    quote?" and "Okay lets try it but make it adjustable in case I need to add
@@ -36809,9 +37406,12 @@ function rmResideSuggestions(){
    view only: they were drawn on the street photo too for one evening (MR-44)
    and came off it (MR-45), because without lining the model up to the photo
    they landed in the sky. See rmPaintStreet. */
-function rmDraftOutline(){
+function rmDraftOutline(opts){
+  const o = opts || {};
   const note = document.getElementById('rmDraftNote');
-  const say = function(t){ if(note){ note.textContent = t; note.style.display = t ? '' : 'none'; } };
+  /* reached from rmDraftPress when there is no scan: it says why first */
+  const lead = o.why ? 'No detailed scan here (' + o.why + '), so these lines come from Google\u2019s rougher roof boxes \u2014 check them closely. ' : '';
+  const say = function(t){ if(note){ note.textContent = t ? lead + t : ''; note.style.display = t ? '' : 'none'; } };
   if(!rmOrigin){ say('Load an address first.'); return 0; }
   if(!rmFacesReady){ say('Google\u2019s roof model has not arrived yet \u2014 give it a moment and press again.'); return 0; }
   if(!(rmFaces || []).length){ say('Google has no roof model for this house, so there is nothing to draft. Click the corners by hand.'); return 0; }
@@ -36820,7 +37420,7 @@ function rmDraftOutline(){
      rmBuildSuggestions clears every drafted run before it builds. Hand-traced
      corners are never touched either way. */
   const changed = rmRuns.some(function(r){ return r.suggested && r.touched; });
-  if(changed && !window.confirm('Draft it again? The drafted lines you have changed or switched off will be put back the way Google drew them. Corners you clicked yourself stay.')) return 0;
+  if(changed && !o.confirmed && !window.confirm('Draft it again? The drafted lines you have changed or switched off will be put back the way Google drew them. Corners you clicked yourself stay.')) return 0;
   const made = rmBuildSuggestions(rmFaces);
   /* ⚠ rmSuggestionsBuilt IS NOT SET HERE. It guards rmBuildWhenReady, which
      frames the house in Street View and re-reads the roof height once BOTH the
@@ -36998,7 +37598,7 @@ function rmRefreshHeights(){
      drifting off the gutter looks like from the street. */
   const dots = rmRefreshCorners();
   rmRuns.forEach(function(r){
-    if(r.streetMeasured) return;
+    if(r.streetMeasured || r.fromScan) return;   /* a scanned height is the measurement (MR-46) */
     r.path.forEach(function(p){
       const h = rmRoofHeightAt(p.lat, p.lng);
       if(h !== null) p.h = h;
@@ -39217,6 +39817,8 @@ function rmForgetLastHouse(){
      house it was pressed on; left up, the next house reads as already drafted. */
   const draftNote = document.getElementById('rmDraftNote');
   if(draftNote){ draftNote.textContent = ''; draftNote.style.display = 'none'; }
+  /* and the scan, which belongs to the last house's roof (MR-46) */
+  rmScanCache = null;
 }
 
 async function rmLoadAddress(){
@@ -40701,7 +41303,9 @@ function openRoofMeasure(quoteId){
     };
   };
   document.getElementById('rmDrawBtn').addEventListener('click', function(){ rmSetDrawing(!rmDrawing); });
-  document.getElementById('rmDraftBtn').addEventListener('click', function(){ rmDraftOutline(); });
+  document.getElementById('rmDraftBtn').addEventListener('click', function(){
+    rmDraftPress().catch(function(err){ console.error('Measure Roof: Draft failed', err); });
+  });
   /* ⛔ No click handler on the street layer: drafted lines are not drawn there
      (MR-45), so there is nothing on it to click. */
   /* Clicks are read off the lock layers, which is what lets the views

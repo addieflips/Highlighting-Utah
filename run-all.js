@@ -42651,7 +42651,9 @@ suite('131. Measure Roof — the roof is never on the ground');
     !!refresh && /rmRoofHeightAt/.test(refresh),
     'a measured datum that does not reach the lines it should correct has done nothing');
   check('S131', 'but a point measured in Street View is never re-derived over',
-    !!refresh && /if\(r\.streetMeasured\) return;/.test(refresh),
+    /* MR-46: and neither is a line traced off Google's detailed roof scan -
+       its heights ARE the measurement. */
+    !!refresh && /if\(r\.streetMeasured \|\| r\.fromScan\) return;/.test(refresh),
     'throwing away a real observation to keep the guess tidy is backwards');
   /* ⚠ THIS LINE IS THE WHOLE WORKING HEIGHT PANEL NOW (2026-08-25) — the box
      and the presets moved under More options — so it has to carry the number
@@ -69730,8 +69732,12 @@ suite('437. Measure Roof - Google drafts the outline only when asked (MR-44)');
     /id="rmDraftBtn"/.test(step) && /id="rmDraftNote"/.test(step) &&
     step.indexOf('id="rmDrawBtn"') < step.indexOf('id="rmDraftBtn"'),
     'a button in another step, or above Start Measuring, reads as the main way in');
+  /* MR-46: the press tries Google's detailed scan first (rmDraftPress) and
+     falls back to rmDraftOutline only where there is none. A failure is
+     reported to the console (and so to Admin Errors), never swallowed. */
   check('S437', 'the button is wired to rmDraftOutline',
-    /getElementById\('rmDraftBtn'\)\.addEventListener\('click', function\(\)\{ rmDraftOutline\(\); \}\)/.test(admin),
+    /getElementById\('rmDraftBtn'\)\.addEventListener\('click', function\(\)\{\s*rmDraftPress\(\)\.catch\(function\(err\)\{ console\.error\(/.test(admin) &&
+    /return rmDraftOutline\(\{confirmed: true, why: why\}\);/.test(extractFn(admin, 'rmDraftPress') || ''),
     'a button with no handler looks exactly like one that found nothing');
 
   const draftSrc = extractFn(admin, 'rmDraftOutline') || '';
@@ -69838,5 +69844,296 @@ suite('437. Measure Roof - Google drafts the outline only when asked (MR-44)');
   check('S437', 'and nothing drafts unasked: rmBuildWhenReady still builds nothing',
     /const guessed = 0;/.test(extractFn(admin, 'rmBuildWhenReady') || '') &&
     stripComments(extractFn(admin, 'rmBuildWhenReady') || '').indexOf('rmDraftOutline(') === -1);
+}
+
+suite('438. Measure Roof - the outline traced from Google\u2019s detailed roof scan (MR-46)');
+{
+  /* ⭐ Owner, 2026-12-06: "Okay for this roof how can we not just make it an
+     estimate. I need this to be accurate", then, offered Google's detailed
+     roof scan: "Yes, do both". The Draft button now reads the scan first - a
+     height map and a rooftop mask at 10 cm a pixel - traces the roof's edge
+     off the mask, and gives each line its heights from the map, so a sloped
+     edge is its true length. MR-46.
+     ⚠ RUN AGAINST GEOMETRY WHOSE ANSWER IS KNOWN. The fixture is a synthetic
+     gable house built here, written into real GeoTIFF bytes the way Google
+     sends them (big-endian, tiled, deflate, float32 and uint8, UTM zone 12),
+     so the reader, the projection and the edge finder are all exercised by
+     what the browser will actually receive. Google's own files may not be
+     committed (its terms allow keeping them 30 days), so none is. */
+  const zlib = require('zlib');
+  const liftConsts = (admin.match(/^const RM_SCAN_[A-Z_]+ = [^;]+;/gm) || []).join('\n');
+  check('S438', 'the scan constants were found', liftConsts.split('\n').length >= 8, liftConsts);
+  const pureSrc = liftConsts + '\nasync ' + (extractFn(admin, 'rmTiffRead') || '') + '\n' +
+    ['rmUtmZoneOf', 'rmLatLngToUtm', 'rmUtmToLatLng', 'rmScanEdges'].map(function(n){ return extractFn(admin, n) || ''; }).join('\n');
+  check('S438', 'the reader, the projection and the edge finder were found',
+    ['rmTiffRead', 'rmUtmZoneOf', 'rmLatLngToUtm', 'rmUtmToLatLng', 'rmScanEdges'].every(function(n){ return !!extractFn(admin, n); }));
+  const S = new Function(pureSrc + '\nreturn {rmTiffRead: rmTiffRead, rmUtmZoneOf: rmUtmZoneOf, rmLatLngToUtm: rmLatLngToUtm, rmUtmToLatLng: rmUtmToLatLng, rmScanEdges: rmScanEdges, MIN: RM_SCAN_MIN_SEG_M};')();
+  const inflate = function(u8){ return Promise.resolve(new Uint8Array(zlib.inflateSync(Buffer.from(u8)))); };
+
+  /* ---- a GeoTIFF writer, so the fixture is real bytes ---- */
+  function buildTiff(o){
+    const le = !!o.le, W = o.W, H = o.H, bpp = o.float ? 4 : 1;
+    const tiled = !!o.tile, bw = tiled ? o.tile : W, bh = tiled ? o.tile : (o.rows || H);
+    const across = Math.ceil(W / bw), down = Math.ceil(H / bh), blocks = [];
+    for(let by = 0; by < down; by++) for(let bx = 0; bx < across; bx++){
+      const raw = Buffer.alloc(bw * (tiled ? bh : Math.min(bh, H - by * bh)) * bpp);
+      const rowsHere = raw.length / (bw * bpp);
+      for(let r = 0; r < rowsHere; r++) for(let c = 0; c < bw; c++){
+        const x = bx * bw + c, y = by * bh + r, off = (r * bw + c) * bpp;
+        const v = (x < W && y < H) ? o.get(x, y) : 0;
+        if(o.float){ if(le) raw.writeFloatLE(v, off); else raw.writeFloatBE(v, off); }
+        else raw[off] = v;
+      }
+      blocks.push(o.deflate ? zlib.deflateSync(raw) : raw);
+    }
+    const tags = [];
+    const T = function(tag, type, vals){ tags.push({tag: tag, type: type, vals: vals}); };
+    T(256, 3, [W]); T(257, 3, [H]); T(258, 3, [o.float ? 32 : 8]); T(259, 3, [o.deflate ? 32946 : 1]);
+    T(262, 3, [1]); T(277, 3, [1]);
+    if(o.predictor) T(317, 3, [o.predictor]);
+    if(tiled){ T(322, 3, [bw]); T(323, 3, [bh]); T(324, 4, blocks.map(function(){ return 0; })); T(325, 4, blocks.map(function(b){ return b.length; })); }
+    else { T(273, 4, blocks.map(function(){ return 0; })); T(278, 3, [bh]); T(279, 4, blocks.map(function(b){ return b.length; })); }
+    T(339, 3, [o.float ? 3 : 1]);
+    T(34264, 12, [o.dx, 0, 0, o.x0, 0, -o.dx, 0, o.y0, 0, 0, 0, 0, 0, 0, 0, 1]);
+    T(34735, 3, [1, 1, 2, 3, 1024, 0, 1, 1, 1025, 0, 1, 1, 3072, 0, 1, o.epsg]);
+    tags.sort(function(a, b){ return a.tag - b.tag; });
+    const SZ = {3: 2, 4: 4, 12: 8};
+    const ifdAt = 8, ifdLen = 2 + tags.length * 12 + 4;
+    let extra = ifdAt + ifdLen;
+    tags.forEach(function(t){ const n = SZ[t.type] * t.vals.length; if(n > 4){ t.at = extra; extra += n; } });
+    let dataAt = extra;
+    const offs = blocks.map(function(b){ const a = dataAt; dataAt += b.length; return a; });
+    tags.forEach(function(t){ if(t.tag === 324 || t.tag === 273) t.vals = offs; });
+    const buf = Buffer.alloc(dataAt);
+    const w16 = function(v, at){ if(le) buf.writeUInt16LE(v, at); else buf.writeUInt16BE(v, at); };
+    const w32 = function(v, at){ if(le) buf.writeUInt32LE(v, at); else buf.writeUInt32BE(v, at); };
+    const wv = function(t, v, at){ if(t === 3) w16(v, at); else if(t === 4) w32(v, at); else if(le) buf.writeDoubleLE(v, at); else buf.writeDoubleBE(v, at); };
+    buf.write(le ? 'II' : 'MM', 0, 'ascii'); w16(42, 2); w32(ifdAt, 4); w16(tags.length, ifdAt);
+    tags.forEach(function(t, i){
+      const e = ifdAt + 2 + i * 12;
+      w16(t.tag, e); w16(t.type, e + 2); w32(t.vals.length, e + 4);
+      if(t.at !== undefined) w32(t.at, e + 8);
+      const base = t.at !== undefined ? t.at : e + 8;
+      t.vals.forEach(function(v, k){ wv(t.type, v, base + k * SZ[t.type]); });
+    });
+    blocks.forEach(function(b, i){ b.copy(buf, offs[i]); });
+    return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+  }
+
+  /* ---- the synthetic house, 0.1 m a pixel, in UTM zone 12 near Lehi ----
+     A 10 x 6 m gable with its ridge running east-west (6/12: 0.05 m a pixel),
+     eaves 3 m up; a flat lower roof 2.5 x 3 m against its east gable end; a
+     chimney a metre proud of the roof; heights blurred for two pixels inside
+     every edge, the way Google's are. */
+  const W = 170, H = 140, PX = 0.1, G = 1400, X0 = 426800, Y0 = 4475950;
+  const inMain = function(x, y){ return x >= 30 && x < 130 && y >= 40 && y < 100; };
+  const inLow = function(x, y){ return x >= 130 && x < 155 && y >= 55 && y < 85; };
+  const inChim = function(x, y){ return x >= 60 && x < 66 && y >= 60 && y < 66; };
+  const roofZ = function(x, y){
+    if(inMain(x, y)) return G + 3 + (3 - Math.abs((y + 0.5) * PX - 7)) * 0.5 + (inChim(x, y) ? 1 : 0);
+    if(inLow(x, y)) return G + 1.8;
+    return null;
+  };
+  function makeHouse(opts){
+    const o = opts || {};
+    const mask = new Uint8Array(W * H), dsm = new Float32Array(W * H);
+    for(let y = 0; y < H; y++) for(let x = 0; x < W; x++){
+      const i = y * W + x, z = (o.ledge && x >= 30 && x < 130 && y >= 100 && y < 100 + o.ledge) ? G + 2.2 : roofZ(x, y);
+      mask[i] = z === null ? 0 : 1;
+      dsm[i] = z === null ? G : z;
+      if(o.tree && x >= 20 && x < 30 && y >= 36 && y < 104){ dsm[i] = G + 9; }
+    }
+    /* the blur: the two pixels inside a roof edge that drops to the yard sink toward it */
+    const blurred = Float32Array.from(dsm);
+    for(let y = 1; y < H - 1; y++) for(let x = 1; x < W - 1; x++){
+      const i = y * W + x;
+      if(!mask[i]) continue;
+      let near = 9;
+      for(let dy = -2; dy <= 2; dy++) for(let dx = -2; dx <= 2; dx++){
+        const xx = x + dx, yy = y + dy;
+        if(xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
+        const j = yy * W + xx;
+        if(!mask[j] && dsm[j] < dsm[i]) near = Math.min(near, Math.max(Math.abs(dx), Math.abs(dy)));
+      }
+      if(near === 1) blurred[i] = G + (dsm[i] - G) * 0.45;
+      else if(near === 2) blurred[i] = G + (dsm[i] - G) * 0.8;
+    }
+    return {mask: mask, dsm: blurred};
+  }
+  const segLen = function(s){ return Math.hypot(Math.hypot(s.b.x - s.a.x, s.b.y - s.a.y) * PX, s.b.z - s.a.z); };
+  const near = function(s, fx, fy, d){ return [s.a, s.b].every(function(p){ return fx(p.x, p.y, d); }); };
+
+  pendingAsync.push((async function(){
+    /* 1. the reader: Google's shape (big-endian, tiled, deflate), with tiles that overrun the grid */
+    const h = makeHouse();
+    const dsmBuf = buildTiff({W: W, H: H, tile: 64, float: true, deflate: true, get: function(x, y){ return h.dsm[y * W + x]; }, x0: X0, y0: Y0, dx: PX, epsg: 32612});
+    const maskBuf = buildTiff({W: W, H: H, tile: 64, float: false, deflate: true, get: function(x, y){ return h.mask[y * W + x]; }, x0: X0, y0: Y0, dx: PX, epsg: 32612});
+    const D = await S.rmTiffRead(dsmBuf, inflate), M = await S.rmTiffRead(maskBuf, inflate);
+    let same = D.W === W && D.H === H && M.W === W;
+    for(let i = 0; same && i < W * H; i++) same = Math.abs(D.data[i] - h.dsm[i]) < 1e-3 && M.data[i] === h.mask[i];
+    check('S438', 'RUN: a big-endian, tiled, deflated GeoTIFF reads back pixel for pixel, partial tiles included', same);
+    check('S438', 'RUN: and says where it sits and in which projection',
+      D.x0 === X0 && D.y0 === Y0 && D.dx === PX && D.dy === -PX && D.epsg === 32612, JSON.stringify({x0: D.x0, y0: D.y0, dx: D.dx, dy: D.dy, epsg: D.epsg}));
+    const le = await S.rmTiffRead(buildTiff({W: 30, H: 20, rows: 7, le: true, float: true, get: function(x, y){ return x * 100 + y; }, x0: 1, y0: 2, dx: 0.25, epsg: 32612}), inflate);
+    check('S438', 'RUN: a little-endian, striped, uncompressed one reads too',
+      le.W === 30 && le.data[5 * 30 + 7] === 705 && le.data[19 * 30 + 29] === 2919);
+    let refused = '';
+    try{ await S.rmTiffRead(buildTiff({W: 8, H: 8, float: true, predictor: 2, get: function(){ return 1; }, x0: 0, y0: 0, dx: 1, epsg: 32612}), inflate); }
+    catch(err){ refused = String(err && err.message); }
+    check('S438', 'RUN: a file it cannot read correctly is refused by name, never read wrong', /predictor/.test(refused), refused);
+
+    /* 2. the projection */
+    const cm = S.rmLatLngToUtm(40.43, -111, 12, false), eq = S.rmLatLngToUtm(0, -111, 12, false);
+    check('S438', 'RUN: on the zone\u2019s central meridian the easting is exactly 500 km, and the equator is northing 0',
+      Math.abs(cm.e - 500000) < 0.001 && Math.abs(eq.n) < 0.001, JSON.stringify([cm, eq]));
+    let worst = 0;
+    [[40.4307, -111.8626, 12, false], [37.1, -113.6, 12, false], [41.9, -109.1, 12, false], [-33.9, 151.2, 56, true]].forEach(function(t){
+      const u = S.rmLatLngToUtm(t[0], t[1], t[2], t[3]), b = S.rmUtmToLatLng(u.e, u.n, t[2], t[3]);
+      worst = Math.max(worst, Math.hypot((b.lat - t[0]) * 111000, (b.lng - t[1]) * 111000 * Math.cos(t[0] * Math.PI / 180)));
+    });
+    check('S438', 'RUN: there and back again is within a millimetre, north and south', worst < 0.001, worst + ' m');
+    check('S438', 'RUN: zone 12 north is read off EPSG 32612, and a projection it does not know is refused',
+      JSON.stringify(S.rmUtmZoneOf(32612)) === '{"zone":12,"south":false}' && S.rmUtmZoneOf(3857) === null);
+
+    /* 3. the edge finder, on the house above */
+    const run = function(house, cx, cy){ return S.rmScanEdges(house.dsm, house.mask, W, H, PX, cx, cy); };
+    const r = run(h, 80, 70);
+    const total = r.segs.reduce(function(t, s){ return t + segLen(s); }, 0);
+    /* the true roofline: two 10 m eaves, the west gable's two rakes
+       (3 m across and 1.5 m up each), the east gable's two short rakes
+       outside the lower roof (1.5 m across, 0.75 up), the lower roof's three
+       open sides, and the east gable where it stands over the lower roof */
+    const rake = function(run2, rise){ return Math.hypot(run2, rise); };
+    const truth = 10 + 10 + 2 * rake(3, 1.5) + 2 * rake(1.5, 0.75) + (2.5 + 3 + 2.5) + 2 * rake(1.5, 0.75);
+    check('S438', 'RUN: the roofline comes out within 3% of the true length (' + truth.toFixed(2) + ' m)',
+      Math.abs(total - truth) / truth < 0.03, total.toFixed(2) + ' m from ' + r.segs.length + ' lines');
+    const west = r.segs.filter(function(s){ return near(s, function(x){ return Math.abs(x - 30) < 2; }); });
+    const westLen = west.reduce(function(t, s){ return t + segLen(s); }, 0);
+    check('S438', 'RUN: a gable end is its two rakes, at their true sloped length, not its span',
+      west.length >= 2 && Math.abs(westLen - 2 * rake(3, 1.5)) < 0.3 && westLen > 6.4, westLen.toFixed(2) + ' m in ' + west.length);
+    const over = r.segs.filter(function(s){ return !s.outer && near(s, function(x, y){ return Math.abs(x - 130) < 2 && y > 52 && y < 88; }); });
+    check('S438', 'RUN: where the upper roof stands over the lower one, its edge is found', over.length >= 1,
+      JSON.stringify(r.segs.map(function(s){ return [Math.round(s.a.x), Math.round(s.a.y), Math.round(s.b.x), Math.round(s.b.y), !!s.outer]; })));
+    check('S438', 'RUN: no line is shorter than a vent, and nothing is drawn round the chimney',
+      r.segs.every(function(s){ return Math.hypot(s.b.x - s.a.x, s.b.y - s.a.y) * PX >= 0.29; }) &&
+      !r.segs.some(function(s){ return near(s, function(x, y){ return x > 57 && x < 69 && y > 57 && y < 69; }); }));
+    check('S438', 'RUN: the eaves stay level and the ground is the yard',
+      r.segs.filter(function(s){ return Math.abs(s.a.y - s.b.y) < 1 && (Math.abs(s.a.y - 40) < 2 || Math.abs(s.a.y - 100) < 2); })
+        .every(function(s){ return Math.abs(s.b.z - s.a.z) < 0.15; }) && Math.abs(r.ground - G) < 0.01, String(r.ground));
+    const again = run(h, 80, 70);
+    check('S438', 'RUN: the same scan gives the same lines every time', JSON.stringify(again.segs) === JSON.stringify(r.segs));
+    const treed = run(makeHouse({tree: true}), 80, 70);
+    check('S438', 'RUN: an edge with a tree standing over it is not offered as a gutter',
+      !treed.segs.some(function(s){ return near(s, function(x){ return Math.abs(x - 30) < 2; }); }),
+      JSON.stringify(treed.segs.map(function(s){ return [Math.round(s.a.x), Math.round(s.a.y), Math.round(s.b.x), Math.round(s.b.y)]; })));
+    /* a strip of lower roof narrower than RM_SCAN_TWIN_M along the gutter: the step and the outer edge are one gutter, counted once */
+    const ledged = run(makeHouse({ledge: 6}), 80, 70);
+    const south = ledged.segs.filter(function(s){ return s.a.y > 95 && s.b.y > 95 && Math.abs(s.a.y - s.b.y) < 2; });
+    check('S438', 'RUN: two parallel edges a hand’s width apart are one gutter, counted once',
+      south.length === 1 && Math.abs(segLen(south[0]) - 10) < 0.2, JSON.stringify(south.map(function(s){ return [Math.round(s.a.x), Math.round(s.a.y), Math.round(s.b.x), Math.round(s.b.y), segLen(s).toFixed(2)]; })));
+    const lost = S.rmScanEdges(h.dsm, new Uint8Array(W * H), W, H, PX, 80, 70);
+    check('S438', 'RUN: an address with no roof near it is said, not guessed at',
+      lost.segs.length === 0 && /eight metres/.test(lost.why || ''), lost.why);
+
+    /* 4. into latitude and longitude, heights above the yard */
+    const toLinesSrc = extractFn(admin, 'rmScanToLines') || '';
+    check('S438', 'rmScanToLines was found', toLinesSrc.length > 200);
+    const toLines = new Function('rmUtmZoneOf, rmLatLngToUtm, rmUtmToLatLng, rmScanEdges', toLinesSrc + '\nreturn rmScanToLines;')(S.rmUtmZoneOf, S.rmLatLngToUtm, S.rmUtmToLatLng, S.rmScanEdges);
+    const at = S.rmUtmToLatLng(X0 + 8.05, Y0 - 7.05, 12, false);
+    const got = toLines({dsm: D, mask: M}, at.lat, at.lng);
+    const flat = function(a, b){ const ua = S.rmLatLngToUtm(a.lat, a.lng, 12, false), ub = S.rmLatLngToUtm(b.lat, b.lng, 12, false); return Math.hypot(ua.e - ub.e, ua.n - ub.n); };
+    const sum = got.lines.reduce(function(t, l){ return t + Math.hypot(flat(l.a, l.b), l.b.h - l.a.h); }, 0);
+    check('S438', 'RUN: in latitude and longitude the lines keep their length',
+      got.lines.length === r.segs.length && Math.abs(sum - total) < 0.02, sum.toFixed(3) + ' vs ' + total.toFixed(3));
+    check('S438', 'RUN: and their heights are above the yard, the eaves about 3 m up',
+      got.lines.every(function(l){ return l.a.h >= 0 && l.b.h >= 0 && l.a.h < 6; }) &&
+      got.lines.some(function(l){ return Math.abs(l.a.h - 3) < 0.5; }));
+    const skew = toLines({dsm: D, mask: Object.assign({}, M, {x0: M.x0 + 1})}, at.lat, at.lng);
+    check('S438', 'RUN: a mask that does not line up with the height map is refused',
+      skew.lines.length === 0 && /line up/.test(skew.why), skew.why);
+  })());
+
+  /* ---- the press ---- */
+  const pressSrc = extractFn(admin, 'rmDraftPress') || '';
+  const fetchSrc = extractFn(admin, 'rmFetchRoofScan') || '';
+  check('S438', 'rmDraftPress and rmFetchRoofScan were found', pressSrc.length > 500 && fetchSrc.length > 300);
+  pendingAsync.push((async function(){
+    function harness(o){
+      const calls = [];
+      const note = {textContent: '', style: {display: 'none'}};
+      const btn = {disabled: false};
+      const env = {
+        document: {getElementById: function(id){ return id === 'rmDraftNote' ? note : id === 'rmDraftBtn' ? btn : null; }},
+        window: {confirm: function(){ calls.push('confirm'); return !!o.yes; }},
+        console: {warn: function(){ calls.push('warn'); }, error: function(){}},
+        rmOrigin: {lat: 40.43, lng: -111.86}, rmBuilding: null,
+        rmRuns: o.runs || [], rmScanCache: o.cache || null,
+        rmFetchRoofScan: async function(){ calls.push('fetch'); if(o.throws) throw new Error('boom'); return o.scan; },
+        rmScanToLines: function(){ calls.push('lines'); return o.lines || {lines: [{a: {}, b: {}}]}; },
+        rmBuildScanRuns: function(l){ calls.push('build:' + l.length); return o.made === undefined ? 7 : o.made; },
+        rmResideSuggestions: function(){ calls.push('reside'); },
+        rmCamOnRoad: function(){ return o.road ? {} : null; },
+        rmDraftOutline: function(opts){ calls.push('boxes:' + JSON.stringify(opts)); return 3; }
+      };
+      const names = Object.keys(env);
+      const fn = new Function(names.join(','), 'async ' + pressSrc + '\nreturn rmDraftPress().then(function(m){ return {made: m, cache: rmScanCache}; });');
+      return fn.apply(null, names.map(function(k){ return env[k]; })).then(function(out){
+        return {made: out.made, cache: out.cache, calls: calls, note: note.textContent, btn: btn};
+      });
+    }
+    const ok = {ok: true, date: {year: 2022, month: 7}, quality: 'HIGH'};
+    const a = await harness({scan: ok, road: true});
+    check('S438', 'RUN: with a scan it builds from the scan, sides it, and never touches the boxes',
+      a.made === 7 && a.calls.join() === 'fetch,lines,build:1,reside', a.calls.join());
+    check('S438', 'RUN: the note names the scan, its date, the front-on rule and that it is still a guess until touched',
+      /traced from Google\u2019s detailed roof scan \(photographed Jul 2022\)/.test(a.note) && /front is on/.test(a.note) &&
+      /true length/.test(a.note) && /guess until you touch it/.test(a.note), a.note);
+    check('S438', 'RUN: and the button is given back afterwards', a.btn.disabled === false);
+    const b = await harness({scan: {ok: false, why: 'Google has no detailed scan of this house'}});
+    check('S438', 'RUN: with no scan it falls back to the boxes and passes on why',
+      b.calls.join() === 'fetch,boxes:{"confirmed":true,"why":"Google has no detailed scan of this house"}', b.calls.join());
+    const c = await harness({throws: true});
+    check('S438', 'RUN: a scan that fails to read falls back too, and the failure is logged, not swallowed',
+      c.calls[0] === 'fetch' && c.calls.indexOf('warn') !== -1 && /^boxes:.*could not be read \(boom\)/.test(c.calls[c.calls.length - 1]) && c.btn.disabled === false, c.calls.join());
+    const d = await harness({scan: ok, cache: {key: '40.430000,-111.860000', scan: ok}});
+    check('S438', 'RUN: a second press on the same house is not billed again', d.calls.indexOf('fetch') === -1 && d.made === 7, d.calls.join());
+    const e = await harness({scan: ok, runs: [{suggested: true, touched: true}], yes: false});
+    check('S438', 'RUN: over changed drafted lines it asks first, and No fetches nothing', e.calls.join() === 'confirm' && e.made === 0, e.calls.join());
+    const f = await harness({scan: ok});
+    check('S438', 'RUN: a fresh scan is kept for this house', !!(f.cache && f.cache.scan === ok));
+
+    /* the fetch itself, against a fake network */
+    const urls = [];
+    const fakeFetch = function(scenario){
+      return async function(u){
+        urls.push(u);
+        if(/dataLayers:get/.test(u)){
+          if(scenario === 'none') return {ok: false, status: 404, json: async function(){ return {error: {status: 'NOT_FOUND', message: 'not found'}}; }};
+          return {ok: true, status: 200, json: async function(){ return {dsmUrl: 'https://solar.googleapis.com/v1/geoTiff:get?id=d', maskUrl: 'https://solar.googleapis.com/v1/geoTiff:get?id=m', imageryQuality: 'HIGH'}; }};
+        }
+        return {ok: true, status: 200, arrayBuffer: async function(){ return /id=d/.test(u) ? 'D' : 'M'; }};
+      };
+    };
+    const getScan = function(scenario){
+      return new Function('fetch, rmTiffRead, rmInflate, RM_SCAN_RADIUS_M', 'async ' + fetchSrc + '\nreturn rmFetchRoofScan(40.43, -111.86);')(
+        fakeFetch(scenario), async function(buf){ return {read: buf}; }, function(){}, 35);
+    };
+    const g = await getScan('ok');
+    check('S438', 'RUN: it asks for the height map and mask only, at 10 cm, medium quality or better',
+      /view=IMAGERY_LAYERS/.test(urls[0]) && /pixelSizeMeters=0\.1/.test(urls[0]) && /requiredQuality=MEDIUM/.test(urls[0]) && /radiusMeters=35/.test(urls[0]), urls[0]);
+    check('S438', 'RUN: and fetches each file with the key added', /id=d&key=/.test(urls[1]) && /id=m&key=/.test(urls[2]) && g.ok && g.dsm.read === 'D' && g.mask.read === 'M');
+    const h2 = await getScan('none');
+    check('S438', 'RUN: a house Google has not scanned is said in a plain sentence, not thrown', h2.ok === false && h2.why === 'Google has no detailed scan of this house', JSON.stringify(h2));
+  })());
+
+  /* ---- the rest of the wiring ---- */
+  const buildSrc = extractFn(admin, 'rmBuildScanRuns') || '';
+  check('S438', 'a scanned line is a drafted perimeter line that keeps its own heights',
+    /type: 'perimeter', suggested: true, fromScan: true/.test(buildSrc) && /on: rmFaceFacesTheRoad\(line\), side: rmEaveSide\(line\)/.test(buildSrc));
+  check('S438', 'and a new house forgets the last one\u2019s scan', /rmScanCache = null;/.test(extractFn(admin, 'rmForgetLastHouse') || ''));
+  const outline = extractFn(admin, 'rmDraftOutline') || '';
+  check('S438', 'the boxes, when they are the fallback, say so first and skip the second question',
+    /No detailed scan here \(' \+ o\.why \+ '\), so these lines come from Google\\u2019s rougher roof boxes/.test(outline) &&
+    /if\(changed && !o\.confirmed && !window\.confirm\(/.test(outline));
 }
 
