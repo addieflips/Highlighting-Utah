@@ -699,6 +699,17 @@ charges for this scan past 1,000 houses a month (about 7½ cents a house after t
 a second press on the same house reuses the first read. The scan files are never
 saved. **The pricing is unchanged.** Questions map [[MR-46]].
 
+⭐ **AND THE WINDOW FITS THE SCREEN IT IS ON** (2026-12-06). Asked *"It wont let me clear
+it completley cause I cant slide up and down on the page"*. Two things were hiding controls.
+The **Front / Left / Right / Back / All** switches for drafted lines sat at the bottom of
+step 1, below the edge of its fixed-height box once a draft note appeared; they sit right
+under Undo, Clear and the Draft button now. And the pictures were sized as the window minus a
+fixed allowance, which was wrong whenever the heading wrapped to two lines, so the whole card
+overflowed and could only be scrolled over two maps that zoom instead. The pictures are now
+sized from the space actually left (`rmFitPanes`), and refit when the window, the heading or
+**More tools** changes size, never on a click, so the map does not move while dots go down.
+**Clear** still removes every line, drafted ones included.
+
 ⭐ **AND YOU CAN FILTER BY IT** (2026-09-01). All Customers → Filters has a
 **Season Badge** row — Any / Confirmed / Pending / Back Next Year / **No** — next to
 Route Status, because Confirmed *is* the route answer now. The badge is worked
