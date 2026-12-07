@@ -6407,6 +6407,9 @@
             @media (prefers-reduced-motion: reduce){ #roofMeasureOverlay .rm-spin{animation:none;} }
             #roofMeasureOverlay .rm-lock{position:absolute; inset:0; z-index:6; cursor:crosshair;}
             #roofMeasureOverlay .rm-svlayer{position:absolute; inset:0; z-index:7; pointer-events:none;}
+            #roofMeasureOverlay .rm-draftrow{display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:7px;}
+            #roofMeasureOverlay .rm-draftrow .btn{justify-content:center;}
+            #roofMeasureOverlay .rm-draftsub{font-size:11px; color:var(--slate); flex:1 1 220px; line-height:1.45;}
             #roofMeasureOverlay .rm-frozen{position:absolute; left:10px; bottom:10px; z-index:8; background:rgba(20,28,38,.85); color:#fff; font-size:11px; font-weight:700; padding:4px 9px; border-radius:999px; pointer-events:none;}
             #roofMeasureOverlay .rm-shot{position:relative; border:1px solid var(--line); border-radius:10px; overflow:hidden; width:132px; flex:0 0 auto; background:#000;}
             #roofMeasureOverlay .rm-shot img{width:100%; display:block;}
@@ -6560,6 +6563,21 @@
                   <button type="button" class="btn btn-outline btn-sm" id="rmUndoBtn" style="flex:1 1 52px; justify-content:center; padding-left:8px; padding-right:8px;">Undo</button>
                   <button type="button" class="btn btn-outline btn-sm" id="rmClearBtn" style="flex:1 1 52px; justify-content:center; padding-left:8px; padding-right:8px;">Clear</button>
                 </div>
+                <!-- ⭐ GOOGLE DRAFTS THE OUTLINE WHEN ASKED (2026-12-06, MR-44). Owner:
+                     "is there a way it can outline it by itself based on front view then
+                     quote?" then "Okay lets try it but make it adjustable in case I need to
+                     add anything on or expand a line." A BUTTON, never automatic: MR-44
+                     narrows the 2026-08-25 "we dont want it to assume just manually click
+                     corners" ruling to the UNASKED case - a line nobody placed is still a
+                     line nobody checked, so a drafted line counts as a guess until it is
+                     touched (rmGuessedFeet), and rmBuildWhenReady still draws nothing on
+                     its own. With a street photo the front is on and the other sides are
+                     grey; with none, every side is on and the note says so. -->
+                <div class="rm-draftrow">
+                  <button type="button" class="btn btn-outline btn-sm" id="rmDraftBtn">Draft it from Google&rsquo;s roof model</button>
+                  <span class="rm-draftsub">Then click a line to switch it on or off, drag an end to move it, and click corners for anything it missed.</span>
+                </div>
+                <p id="rmDraftNote" style="font-size:11.5px; color:var(--dusk); margin:6px 0 0; display:none;"></p>
                 <p id="rmDrawHint" style="font-size:11.5px; color:var(--slate); margin:8px 0 0;">Load an address first.</p>
                 <!-- Front is on by default; the rest are one click each. The
                      count on each button is what makes an empty side obvious
@@ -32652,7 +32670,10 @@ function rmBuildWhenReady(){
      are still here and still tested - they are simply not run.
      ⚠ AND rmGuessedFeet STILL COUNTS SUGGESTED RUNS, deliberately. Nothing
      makes one now, but a saved quote from the hour this was switched on can
-     still carry them, and they must not read as measured on the way back in. */
+     still carry them, and they must not read as measured on the way back in.
+     ⭐ AND THE THIRD TIME IT IS A BUTTON (2026-12-06, MR-44). rmDraftOutline
+     runs the builder when the office presses Draft; this gate still draws
+     nothing on its own, so the two refusals above are honoured, not reversed. */
   const guessed = 0;
   rmRefreshHeights();
   /* The camera exists by now, so this is where front/left/right/back stop
@@ -36763,6 +36784,58 @@ function rmResideSuggestions(){
   }
   return changed;
 }
+/* ⭐ DRAFT THE OUTLINE FROM GOOGLE'S ROOF MODEL, ON A PRESS (2026-12-06, MR-44).
+   Owner: "is there a way it can outline it by itself based on front view then
+   quote?" and "Okay lets try it but make it adjustable in case I need to add
+   anything on or expand a line."
+
+   ⚠ THIS NARROWS THE 2026-08-25 RULING RATHER THAN REVERSING IT (R-024). "We
+   dont want it to assume just manually click corners" was about lines appearing
+   UNASKED, and it still holds: rmBuildWhenReady draws nothing on its own. What
+   is new is a button. The old objection - a line nobody placed is a line nobody
+   checked - is answered the same way it always was: rmGuessedFeet counts every
+   drafted line nobody has touched, the panel says how much of the total is
+   Google's opinion, and saving asks first.
+
+   ⚠ WITH NO STREET PHOTO IT DRAFTS FROM THE TOP VIEW ALONE. Owner: "if there is
+   no front picture then do it based on top view if possible." Without a camera
+   on the road there is no front to pick, so rmEaveSide answers front for every
+   edge and every side comes on - and the note says so, because a house with all
+   four sides lit by default is the case somebody has to look at.
+
+   ⚠ A LINE IS AN EDGE OF THE MODEL, NOT A GUESS AT THE PICTURE. Nothing here
+   reads pixels; the satellite-edge snapping that once chased the picture is
+   still in the file and still not run. The model is in true positions and the
+   drafted lines are drawn on BOTH pictures (rmPaintStreet), so a line that
+   lands off the roof is visible there and can be dragged on either. */
+function rmDraftOutline(){
+  const note = document.getElementById('rmDraftNote');
+  const say = function(t){ if(note){ note.textContent = t; note.style.display = t ? '' : 'none'; } };
+  if(!rmOrigin){ say('Load an address first.'); return 0; }
+  if(!rmFacesReady){ say('Google\u2019s roof model has not arrived yet \u2014 give it a moment and press again.'); return 0; }
+  if(!(rmFaces || []).length){ say('Google has no roof model for this house, so there is nothing to draft. Click the corners by hand.'); return 0; }
+  /* ⚠ A SECOND PRESS REDRAWS EVERY DRAFTED LINE, so it asks first when any of
+     them has been changed - a dragged end or a side switched off is work, and
+     rmBuildSuggestions clears every drafted run before it builds. Hand-traced
+     corners are never touched either way. */
+  const changed = rmRuns.some(function(r){ return r.suggested && r.touched; });
+  if(changed && !window.confirm('Draft it again? The drafted lines you have changed or switched off will be put back the way Google drew them. Corners you clicked yourself stay.')) return 0;
+  const made = rmBuildSuggestions(rmFaces);
+  /* ⚠ rmSuggestionsBuilt IS NOT SET HERE. It guards rmBuildWhenReady, which
+     frames the house in Street View and re-reads the roof height once BOTH the
+     model and the street photo have arrived. Setting it from a press made
+     before the photo settled would skip that pass for the rest of the visit.
+     The camera, where there is one, decides which side is the front - and when
+     it arrives later, the street-photo listeners re-side the lines then. */
+  rmResideSuggestions();
+  if(!made){ say('Google\u2019s model had no outside edge worth hanging here. Click the corners by hand.'); return 0; }
+  const onRoad = !!rmCamOnRoad();
+  say(made + ' line' + (made === 1 ? '' : 's') + ' drafted from Google\u2019s roof model' +
+    (onRoad ? ' \u2014 the front is on and the other sides are grey.' : ' \u2014 there is no street photo here, so every side is on.') +
+    ' Click a line to switch it on or off, drag an end to move it, and click corners for anything it missed.' +
+    ' A drafted line counts as a guess until you touch it.');
+  return made;
+}
 function rmBuildSuggestions(faces){
   /* Clear only the previous SUGGESTIONS - anything traced by hand stays. */
   rmRuns = rmRuns.filter(function(r){
@@ -37927,8 +38000,14 @@ function rmDot(run, idx){
        click that lands near it, so two lines could not be drawn close together
        and nothing on screen said why. Nothing to grab means nothing to swallow,
        so two lines can sit almost on top of each other - and a mistake costs one
-       backspace instead of a drag to put it back. */
-    position: {lat: w.lat, lng: w.lng}, map: rmMap, draggable: false, clickable: false,
+       backspace instead of a drag to put it back.
+       ⭐ EXCEPT THE END OF A DRAFTED LINE (2026-12-06, MR-44). Owner: "make it
+       adjustable in case I need to add anything on or expand a line." A drafted
+       line was placed by Google, not by her, so dragging its end IS the check
+       the rule above wants; a hand-placed dot is still backspace only. The
+       handles exist only on a drafted line that is switched on (rmSyncSky), so
+       the thicket the old rule feared never forms. */
+    position: {lat: w.lat, lng: w.lng}, map: rmMap, draggable: !!run.suggested, clickable: !!run.suggested,
     zIndex: 6, crossOnDrag: false,
     icon: {path: google.maps.SymbolPath.CIRCLE, scale: RM_SKY_HANDLE, fillColor: '#fff',
            fillOpacity: 1, strokeColor: RM_TYPES[run.type].color, strokeWeight: 1.6}
@@ -38838,6 +38917,33 @@ function rmPaintStreet(){
   const parts = [];
   const pts = [];
   const here = rmStreetDotsHere();
+  /* ⭐ THE DRAFTED LINES ARE DRAWN HERE TOO (2026-12-06, MR-44). Owner: "can we
+     make it that you snap a pic of the house then outline so you don't have to
+     guess were the house is on satelite based on trajectory." The street photo
+     IS the picture Google took, and a drafted line projected onto it says which
+     roof the line is on. MR-06 stands for everything placed by hand: only runs
+     the model drafted (r.suggested) are drawn, never rmCorners, never the
+     wireframe, never a traced run. Clicking one toggles it (data-rmtoggle, read
+     by the layer's click handler), dragging an end moves it (the pano mousedown
+     handler already walks rmRuns). The projection is rmSvProject's own. */
+  const cam = rmCamLocal();
+  if(cam && rmOrigin){
+    rmRuns.forEach(function(r, idx){
+      if(!r.suggested) return;
+      if(!rmRunFacesCamera(r)) return;
+      const rp = r.path.map(function(p){ return rmSvProject(p, W, H, pov, cam); });
+      if(rp.length < 2 || rp.some(function(q){ return !q; })) return;
+      const on = rmRunIsOn(r);
+      const colour = on ? RM_TYPES[r.type].color : '#9aa4b0';
+      const d = rp.map(function(q, i){ return (i ? 'L' : 'M') + q.x + ' ' + q.y; }).join(' ');
+      parts.push('<path d="'+d+'" fill="none" stroke="rgba(0,0,0,.45)" stroke-width="'+(on ? 4 : 3)+'" stroke-linecap="round"/>');
+      parts.push('<path d="'+d+'" fill="none" stroke="'+colour+'" stroke-width="'+(on ? 2 : 1.4)+'"'+(on ? '' : ' stroke-dasharray="6 5" opacity=".65"')+' stroke-linecap="round"/>');
+      if(!rmDrawing && !rmWallPicking){
+        parts.push('<path d="'+d+'" fill="none" stroke="rgba(0,0,0,0)" stroke-width="20" style="pointer-events:stroke; cursor:pointer;" data-rmtoggle="'+idx+'"></path>');
+      }
+      if(on) rp.forEach(function(q){ parts.push('<circle cx="'+q.x+'" cy="'+q.y+'" r="'+RM_DOT_R+'" fill="#fff" stroke="'+colour+'" stroke-width="1.6"/>'); });
+    });
+  }
   here.forEach(function(d){
     const q = rmStreetDotPixel(d, W, H, pov);
     pts.push(q);          /* null keeps the numbering honest when one is off screen */
@@ -39117,6 +39223,10 @@ function rmForgetLastHouse(){
   rmPhotoExtraFeet = 0; rmPhotoRuns = []; rmPhotoRef = null;
   rmPhotoRefPx = 0; rmPhotoRefFt = 0; rmPhotoBlob = null;
   rmPhotoMode = ''; rmPhotoDrag = null;
+  /* ⭐ AND WHAT THE DRAFT BUTTON SAID (MR-44). "5 lines drafted" belongs to the
+     house it was pressed on; left up, the next house reads as already drafted. */
+  const draftNote = document.getElementById('rmDraftNote');
+  if(draftNote){ draftNote.textContent = ''; draftNote.style.display = 'none'; }
 }
 
 async function rmLoadAddress(){
@@ -40601,6 +40711,16 @@ function openRoofMeasure(quoteId){
     };
   };
   document.getElementById('rmDrawBtn').addEventListener('click', function(){ rmSetDrawing(!rmDrawing); });
+  document.getElementById('rmDraftBtn').addEventListener('click', function(){ rmDraftOutline(); });
+  /* A drafted line on the street photo toggles on a click, the same as its
+     twin on the map (MR-44). The layer itself takes no pointer events; only the
+     wide invisible stroke rmPaintStreet draws over each drafted line does. */
+  document.getElementById('rmSvLayer').addEventListener('click', function(e){
+    const t = e.target && e.target.closest ? e.target.closest('[data-rmtoggle]') : null;
+    if(!t) return;
+    e.stopPropagation();
+    rmToggleRun(Number(t.dataset.rmtoggle));
+  });
   /* Clicks are read off the lock layers, which is what lets the views
      underneath be completely inert while a line is being drawn. */
   document.getElementById('rmMapLock').addEventListener('click', function(e){

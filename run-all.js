@@ -40206,9 +40206,20 @@ suite('126. Measure Roof — sky view and Street View are one set of points');
      could not be drawn close together and nothing said why. Nothing to grab
      means nothing to swallow. */
   const dot = extractFn(admin, 'rmDot');
+  /* ⭐ NARROWED 2026-12-06 BY MR-44 (R-024), NOT REVERSED. Owner: "make it
+     adjustable in case I need to add anything on or expand a line." The end of
+     a line GOOGLE DRAFTED may be dragged - dragging it is the check the rule
+     above wants, since nobody placed it. A point the office placed is still
+     backspace only, which is the whole of what this check now asserts. */
   check('S126', 'a placed point cannot be dragged or clicked',
-    !!dot && /draggable: false, clickable: false/.test(dot),
-    'owner: editing old dots in any way is no longer an option other than backspace');
+    !!dot && /draggable: !!run\.suggested, clickable: !!run\.suggested/.test(dot),
+    'owner: editing old dots in any way is no longer an option other than backspace; only a drafted line\u2019s end moves (MR-44)');
+  check('S126', 'and handles are only ever made for a drafted line that is switched on, or a traced one',
+    (function(){
+      const sync = extractFn(admin, 'rmSyncSky') || '';
+      return /run\.dots = \(run\.fromCorners \|\| \(run\.suggested && !on\)\) \? \[\]/.test(sync);
+    })(),
+    'a draggable handle on every grey offered edge is the thicket MR-05 was written against');
   check('S126', 'so two lines can be drawn almost on the same spot',
     !!dot && !/draggable:\s*true/.test(dot),
     'a grabbable dot is a click target, and that is what stopped close lines');
@@ -42946,13 +42957,24 @@ suite('141. Measure Roof - the street decides, and it is allowed to be late');
      ⚠ THE BUILDER IS KEPT, NOT DELETED, so a third change of mind is one
      line rather than a rewrite. */
   const whenReady = pick('rmBuildWhenReady') || '';
+  /* ⭐ AND THE THIRD TIME IT IS A BUTTON (2026-12-06, MR-44, R-024). Owner:
+     "is there a way it can outline it by itself based on front view then
+     quote?" The two refusals above were about lines appearing UNASKED, and
+     that half still holds - so this check now says the builder runs from the
+     Draft press and from nowhere else. */
   check('S141', 'the roofline builder is kept but never run',
     !!pick('rmBuildSuggestions') &&
     /const guessed = 0;/.test(whenReady) &&
-    whenReady.indexOf('rmBuildSuggestions(') === -1,
-    'nothing is drawn automatically; the builder stays so turning it back on is one line');
+    stripComments(whenReady).indexOf('rmBuildSuggestions(') === -1 &&
+    /* TWO calls, and the second is dead: it sits inside the if(false) block of
+       the retired Elevation lookup (S131 asserts that block is off). A third
+       call anywhere is a new door, and this goes red. */
+    (stripComments(admin).match(/rmBuildSuggestions\(rmFaces\)/g) || []).length === 2 &&
+    /if\(false\)\{[\s\S]{0,4000}?rmBuildSuggestions\(rmFaces\);\s*\}/.test(stripComments(admin)) &&
+    /rmBuildSuggestions\(rmFaces\)/.test(stripComments(pick('rmDraftOutline') || '')),
+    'nothing is drawn unasked; the only call is the Draft press (MR-44)');
   check('S141', 'and the file records that it was asked for twice and refused twice',
-    /manually click corners/.test(whenReady),
+    /manually click corners/.test(whenReady) && /THE THIRD TIME IT IS A BUTTON/.test(whenReady),
     'a decision reversed twice needs its reasoning kept, or it gets reversed a third time');
 
   /* ---- 3. a picked line is never re-picked ----------------------------- */
@@ -44964,9 +44986,15 @@ suite('168. Measure Roof - a reset you can find');
       return r !== -1 && bar !== -1 && r > bar && !/id="rmAutoBar"/.test(admin);
     })(),
     'it shipped unreachable once already, inside a bar that was display:none');
+  /* ⭐ NARROWED 2026-12-06 BY MR-44. One button drafts from Google's roof
+     model now, because the owner asked for one. The three that GUESSED at the
+     picture - snapping to satellite edges, the assumed-house model, the corner
+     detector - stay gone, and the one that exists is the only one. */
   check('S168', 'and nothing guesses from a button any more',
     !/id="rmSuggestBtn"/.test(admin) && !/id="rmModelBtn"/.test(admin) &&
-    !/id="rmAutoBtn"/.test(admin),
+    !/id="rmAutoBtn"/.test(admin) &&
+    (admin.match(/id="rmDraftBtn"/g) || []).length === 1 &&
+    !/rmSnapLinesToSky\(|rmSuggestCorners\(/.test(stripComments(extractFn(admin, 'rmDraftOutline') || '')),
     'every automatic attempt at this roofline put plausible-looking wrong lines on ' +
     'the house, and the 19.2 ft fit reverted this morning was the same failure again');
 }
@@ -45371,12 +45399,18 @@ suite('170. Measure Roof - a peak is two dots and a grade');
      Owner: "it should not show the dots from sky view and should also let you
      draw your own dots seperate from sky view so you can only see it on street
      view." */
+  /* ⭐ NARROWED 2026-12-06 BY MR-44 (R-024). Owner: "can we make it that you
+     snap a pic of the house then outline so you don't have to guess were the
+     house is on satelite". A line GOOGLE DRAFTED is drawn on the photo too, so
+     the photo says which roof it is on. Everything placed by hand still stays
+     off it - the corners, the candidates, the wireframe, and any traced run. */
   check('S170', 'the picture no longer draws the sky view’s dots',
     (function(){
-      const fn = extractFn(admin, 'rmPaintStreet') || '';
-      return fn.length > 0 && !/rmRuns|rmCorners|rmCandidates|rmHouseWireframe/.test(fn);
+      const fn = stripComments(extractFn(admin, 'rmPaintStreet') || '');
+      return fn.length > 0 && !/rmCorners|rmCandidates|rmHouseWireframe/.test(fn) &&
+        /rmRuns\.forEach\(function\(r, idx\)\{\s*if\(!r\.suggested\) return;/.test(fn);
     })(),
-    'they were unreachable there, uneditable there, and drawn from a model this pane no longer measures against');
+    'they were unreachable there, uneditable there, and drawn from a model this pane no longer measures against; only drafted lines join them (MR-44)');
   check('S170', 'and it draws its own marks instead',
     (function(){
       const fn = extractFn(admin, 'rmPaintStreet') || '';
@@ -45996,7 +46030,8 @@ suite('170. Measure Roof - a peak is two dots and a grade');
       const i = admin.indexOf('position: {lat: w.lat, lng: w.lng}, map: rmMap');
       if(i === -1) return false;
       const line = admin.slice(i, admin.indexOf(String.fromCharCode(10), i));
-      return /clickable:\s*false/.test(line) && /draggable:\s*false/.test(line);
+      /* MR-44: a drafted line's end is a handle; nothing the office placed is. */
+      return /clickable:\s*!!run\.suggested/.test(line) && /draggable:\s*!!run\.suggested/.test(line);
     })(),
     'a clickable marker on top of the click sheet eats the second dot of a pair');
 
@@ -47498,9 +47533,14 @@ suite('258. Measure Roof - one less step before you can trace');
      the owner asked for the tool stripped to what is needed. rmSuggestCorners
      and rmSetShowModel are left in place and unreachable so nothing that reads
      them breaks. */
+  /* ⭐ NARROWED 2026-12-06 BY MR-44: one Draft button, asked for by name,
+     sits UNDER Start Measuring rather than beside it, outlined not gold, so it
+     still does not read as the equal of clicking. */
   check('S258', 'nothing on screen offers an automatic guess',
     !/id="rmAutoBar"/.test(admin) && !/id="rmAutoBtn"/.test(admin) &&
-    !/id="rmSuggestBtn"/.test(admin) && !/id="rmModelBtn"/.test(admin),
+    !/id="rmSuggestBtn"/.test(admin) && !/id="rmModelBtn"/.test(admin) &&
+    /class="btn btn-outline btn-sm" id="rmDraftBtn"/.test(admin) &&
+    admin.indexOf('id="rmDrawBtn"') < admin.indexOf('id="rmDraftBtn"'),
     'offering a guess beside plain clicking reads as an equal option, and it never was');
   check('S258', 'and nothing is left wired to them',
     !/getElementById\('rmAutoBtn'\)\.addEventListener/.test(admin) &&
@@ -69668,3 +69708,134 @@ suite('436. A quote from outside where we work is said on the card');
   check('S436', 'nothing writes a service-area answer to a quote or a customer — it is derived on every draw',
     !/(updateDoc|setDoc|addDoc)\([^;]*(serviceArea|quoteArea|outOfArea)/.test(stripComments(admin)));
 }
+
+
+suite('437. Measure Roof - Google drafts the outline only when asked (MR-44)');
+{
+  /* ⭐ Owner, 2026-12-06: "is there a way it can outline it by itself based on
+     front view then quote?", "make it adjustable in case I need to add anything
+     on or expand a line", "snap a pic of the house then outline so you don't
+     have to guess were the house is on satelite", and "if there is no front
+     picture then do it based on top view if possible". MR-44.
+     ⚠ RUN, NOT MATCHED, where the claim is about what happens: rmDraftOutline
+     and rmPaintStreet are lifted and run with their collaborators stubbed,
+     because the claims are about how THEY compose the builder, the siding and
+     the photo - a stub here decides nothing that is under test. */
+  const step = (function(){
+    const a = admin.indexOf('id="rmStepTrace"'), b = admin.indexOf('id="rmStepPeaks"');
+    return a !== -1 && b > a ? admin.slice(a, b) : '';
+  })();
+  check('S437', 'the Draft button and its note sit in step 1',
+    /id="rmDraftBtn"/.test(step) && /id="rmDraftNote"/.test(step) &&
+    step.indexOf('id="rmDrawBtn"') < step.indexOf('id="rmDraftBtn"'),
+    'a button in another step, or above Start Measuring, reads as the main way in');
+  check('S437', 'the button is wired to rmDraftOutline',
+    /getElementById\('rmDraftBtn'\)\.addEventListener\('click', function\(\)\{ rmDraftOutline\(\); \}\)/.test(admin),
+    'a button with no handler looks exactly like one that found nothing');
+
+  const draftSrc = extractFn(admin, 'rmDraftOutline') || '';
+  check('S437', 'rmDraftOutline was found', draftSrc.length > 200);
+  function runDraft(o){
+    const calls = [];
+    const note = {textContent: '', style: {display: 'none'}};
+    const env = {
+      document: {getElementById: function(id){ return id === 'rmDraftNote' ? note : null; }},
+      window: {confirm: function(){ calls.push('confirm'); return !!o.confirmAnswer; }},
+      rmOrigin: o.origin === undefined ? {lat: 1, lng: 1} : o.origin,
+      rmFacesReady: o.ready !== false,
+      rmFaces: o.faces === undefined ? [{}, {}] : o.faces,
+      rmRuns: o.runs || [],
+      rmSuggestionsBuilt: false,
+      rmBuildSuggestions: function(f){ calls.push('build:' + (f === env.rmFaces)); return o.made === undefined ? 4 : o.made; },
+      rmResideSuggestions: function(){ calls.push('reside'); return false; },
+      rmCamOnRoad: function(){ return o.road ? {e: 30, n: 0} : null; }
+    };
+    const names = Object.keys(env);
+    const fn = new Function(names.join(','),
+      draftSrc + '\nconst made = rmDraftOutline(); return {made: made, built: rmSuggestionsBuilt};');
+    const out = fn.apply(null, names.map(function(k){ return env[k]; }));
+    return {made: out.made, built: out.built, calls: calls, note: note.textContent, shown: note.style.display !== 'none'};
+  }
+  if(draftSrc){
+    const early = runDraft({ready: false});
+    check('S437', 'RUN: before the roof model arrives it says so and builds nothing',
+      early.made === 0 && early.calls.length === 0 && early.shown && /not arrived yet/.test(early.note), early.note);
+    const none = runDraft({faces: []});
+    check('S437', 'RUN: no roof model for the house says to click by hand',
+      none.made === 0 && none.calls.length === 0 && /no roof model/.test(none.note) && /by hand/.test(none.note), none.note);
+    const front = runDraft({road: true, made: 5});
+    check('S437', 'RUN: with a street photo it builds from the model, then sides it, front on',
+      front.made === 5 && front.calls.join() === 'build:true,reside' &&
+      /^5 lines drafted/.test(front.note) && /the front is on and the other sides are grey/.test(front.note), front.calls.join() + ' | ' + front.note);
+    const top = runDraft({road: false, made: 1});
+    check('S437', 'RUN: with no street photo it drafts from the top view and says every side is on',
+      top.made === 1 && /^1 line drafted/.test(top.note) && /no street photo here, so every side is on/.test(top.note), top.note);
+    check('S437', 'RUN: the note says a drafted line is a guess until it is touched',
+      /counts as a guess until you touch it/.test(front.note));
+    check('S437', 'RUN: a press never sets rmSuggestionsBuilt, so the framing pass still runs when the photo arrives',
+      front.built === false && top.built === false,
+      'setting it from an early press skips rmBuildWhenReady\u2019s framing and height pass for the whole visit');
+    const fresh = runDraft({runs: [{suggested: true, touched: false}, {suggested: false, touched: true}]});
+    check('S437', 'RUN: a second press over untouched drafts asks nothing',
+      fresh.calls.indexOf('confirm') === -1 && fresh.calls[0] === 'build:true');
+    const kept = runDraft({runs: [{suggested: true, touched: true}], confirmAnswer: false});
+    check('S437', 'RUN: a second press over a changed draft asks first, and No changes nothing',
+      kept.calls.join() === 'confirm' && kept.made === 0);
+    const again = runDraft({runs: [{suggested: true, touched: true}], confirmAnswer: true});
+    check('S437', 'RUN: and Yes redraws',
+      again.calls.join() === 'confirm,build:true,reside');
+  }
+
+  const paintSrc = extractFn(admin, 'rmPaintStreet') || '';
+  check('S437', 'rmPaintStreet was found', paintSrc.length > 500);
+  if(paintSrc){
+    const svg = {innerHTML: '', setAttribute: function(){}};
+    const box = {getBoundingClientRect: function(){ return {width: 800, height: 500}; }};
+    const runs = [
+      {suggested: true, on: true, type: 'eave', path: [{e: 0}, {e: 1}]},
+      {suggested: true, on: false, type: 'eave', path: [{e: 2}, {e: 3}]},
+      {suggested: false, type: 'eave', path: [{e: 4}, {e: 5}]}
+    ];
+    const env = {
+      document: {getElementById: function(id){ return id === 'rmSvLayer' ? svg : id === 'rmPano' ? box : null; }},
+      rmPano: {}, rmOrigin: {}, rmRuns: runs, rmDrawing: false, rmWallPicking: false,
+      rmPanoPov: function(){ return {}; },
+      rmStreetDotsHere: function(){ return []; },
+      rmStreetDotPixel: function(){ return null; },
+      rmThinLabels: function(){ return []; },
+      rmCamLocal: function(){ return {e: 0, n: -30, u: 2}; },
+      rmRunFacesCamera: function(){ return true; },
+      rmSvProject: function(p){ return {x: 100 + p.e * 10, y: 50}; },
+      rmRunIsOn: function(r){ return r.on !== false; },
+      RM_TYPES: {eave: {color: '#E0574B'}},
+      RM_DOT_R: 3.4, RM_DOT_RING: 1.2, RM_LABEL_PX: 9.5, RM_LINE_W: 1.8, RM_LINE_HALO: 3.4
+    };
+    const names = Object.keys(env);
+    new Function(names.join(','), paintSrc + '\nrmPaintStreet();').apply(null, names.map(function(k){ return env[k]; }));
+    const html = svg.innerHTML;
+    check('S437', 'RUN: both drafted lines are drawn on the photo, each with a click target',
+      /data-rmtoggle="0"/.test(html) && /data-rmtoggle="1"/.test(html), html.slice(0, 200));
+    check('S437', 'RUN: a line traced by hand is not drawn on the photo (MR-06 stands for it)',
+      !/data-rmtoggle="2"/.test(html) && html.indexOf('M140 50') === -1, html.slice(0, 200));
+    check('S437', 'RUN: a drafted line switched off is drawn grey and dashed',
+      /stroke="#9aa4b0" stroke-width="1.4" stroke-dasharray="6 5"/.test(html));
+    env.rmDrawing = true; svg.innerHTML = '';
+    new Function(names.join(','), paintSrc + '\nrmPaintStreet();').apply(null, names.map(function(k){ return env[k]; }));
+    check('S437', 'RUN: while drawing, the lines are shown but take no clicks',
+      svg.innerHTML.indexOf('M100 50') !== -1 && !/data-rmtoggle/.test(svg.innerHTML),
+      'a click target over the photo would eat the corner somebody is placing');
+  }
+  check('S437', 'a click on a drafted line in the photo switches it, through rmToggleRun',
+    /getElementById\('rmSvLayer'\)\.addEventListener\('click', function\(e\)\{[\s\S]{0,200}closest\('\[data-rmtoggle\]'\)[\s\S]{0,120}rmToggleRun\(Number\(t\.dataset\.rmtoggle\)\)/.test(admin));
+  /* rmForgetLastHouse is what BOTH a new quote (rmReset) and a new address
+     (rmLoadAddress) call, so the note is cleared there and nowhere else. */
+  const forget = extractFn(admin, 'rmForgetLastHouse') || '';
+  check('S437', 'a new house clears the draft note',
+    /getElementById\('rmDraftNote'\)/.test(forget) && /draftNote\.style\.display = 'none'/.test(forget) &&
+    /rmForgetLastHouse\(\);/.test(extractFn(admin, 'rmReset') || '') &&
+    /rmForgetLastHouse\(\);/.test(extractFn(admin, 'rmLoadAddress') || ''));
+  check('S437', 'and nothing drafts unasked: rmBuildWhenReady still builds nothing',
+    /const guessed = 0;/.test(extractFn(admin, 'rmBuildWhenReady') || '') &&
+    stripComments(extractFn(admin, 'rmBuildWhenReady') || '').indexOf('rmDraftOutline(') === -1);
+}
+
