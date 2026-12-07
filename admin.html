@@ -15111,7 +15111,10 @@ function quoteNotUrgent(d){
   const cd = c && c.data;
   if(!cd) return false;
   if(cd.completed === true) return true;
-  return String(cd.rsvpStatus || '').trim().toLowerCase() === 'backnextyear' || cd.maybeNextYear === true;
+  /* effectiveRsvpStatus answers Back Next Year from the status OR the office's badge; it
+     is a declared reader of that flag (connections/manifest.js), so this is not a second
+     opinion about who is sitting the season out. */
+  return effectiveRsvpStatus(cd) === 'backnextyear';
 }
 /* ⭐ WHAT A RE-QUOTED HOUSE ALREADY HAS, READ OFF THE CUSTOMER (2026-08-30).
    Addie, 2026-08-18: "we should be able to find what their old # was no matter what",

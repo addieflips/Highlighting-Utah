@@ -70805,11 +70805,14 @@ suite('450. Quotes - re-quotes for customers already installed or Back Next Year
      wants to be requoted can you put them in there own subtab for now. Those are not urgent." */
   const LF_ = String.fromCharCode(10);
   const pick = n => extractFn(admin, n);
-  const NAMES = ['quoteWasSentOut', 'quoteStage', 'isRequote', 'quoteRequoteCustomer', 'quoteNotUrgent', 'quoteWaitingForPictures'];
+  const NAMES = ['quoteWasSentOut', 'quoteStage', 'isRequote', 'quoteRequoteCustomer', 'quoteNotUrgent', 'effectiveRsvpStatus', 'audienceNeverAsked', 'audienceQuoteJoinYear', 'quoteMatchAddress', 'quoteWaitingForPictures'];
   const missing = NAMES.filter(function(n){ return !pick(n); });
   check('S450', 'the rule is findable', missing.length === 0, missing.join(', '));
   if(!missing.length){
-    const BODY = 'let custById = new Map();' + LF_ +
+    /* effectiveRsvpStatus is LIFTED with what it calls (audienceNeverAsked and its quote
+       half); quotesCache is empty, the honest default with no quotes loaded. */
+    const BODY = 'let custById = new Map(); let quotesCache = [];' + LF_ +
+      extractFn(read('js/money.js'), 'enrollmentYearOf') + LF_ +
       /* the fall-back address match has its own suites; here a fixture names who it matches */
       'function quoteExistingCustomer(d){ return d && d._match ? custById.get(d._match) : null; }' + LF_ +
       NAMES.map(pick).join(LF_) + LF_ +
