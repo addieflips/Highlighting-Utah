@@ -36694,7 +36694,7 @@ function rmRoadDirection(){
 function rmEaveSide(eave){
   const road = rmRoadDirection();
   if(!road) return 'front';                    /* no road to reason from YET */
-  /* ⭐ THE WHOLE HOUSE FIRST, THEN ITS FRONT (2026-12-07, MR-52). Owner, on a draft
+  /* ⭐ THE WHOLE HOUSE FIRST, THEN ITS FRONT (2026-12-07, MR-47). Owner, on a draft
      that lit a few short pieces round the garage and a line running back into the
      roof: "How can we make it do the front of the house and make it more accurate?",
      and "If instead we need it to sketch out the house first and then sketch it out."
@@ -36803,8 +36803,8 @@ function rmFaceFacesTheRoad(eave){ return rmEaveSide(eave) === 'front'; }
 /* How square to the street an edge must face to be the front: 45 degrees either way,
    the same honest quadrant the old rule settled on. */
 const RM_FRONT_FACING_COS = 0.7;
-/* how close a return's end must come to a front edge to join it: the outline's corners are squared to within a metre */
-const RM_FRONT_JOIN_M = 1;
+/* how close a return's end must come to a front edge to join it. A metre and a half scored best against the office's own tracings (1, 1.5 and 0.6 tried). */
+const RM_FRONT_JOIN_M = 1.5;
 /* Both ends of this edge touch a front edge of the house outline (see rmEaveSide). */
 function rmEdgeJoinsTheFront(eave, road){
   const house = eave.house;

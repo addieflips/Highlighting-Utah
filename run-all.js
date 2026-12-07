@@ -70447,3 +70447,76 @@ suite('443. A customer made from a measured quote is pinned on the house that wa
   })());
 }
 
+suite('445. Measure Roof - the drafted front is the edges that face the street and can be seen from it (MR-47)');
+{
+  /* Owner, on a draft that lit short pieces round the garage and a line running back
+     into the roof: "How can we make it do the front of the house and make it more
+     accurate?", and "If instead we need it to sketch out the house first and then sketch
+     it out." The scan's lines carry which way they face; the front is what faces the
+     street and is not hidden behind a taller part of the house. */
+  const LF_ = String.fromCharCode(10);
+  const pick = function(n){ return extractFn(admin, n) || ''; };
+  const consts = (admin.match(/^const RM_(SCAN|FRONT)_[A-Z_]+ = [^;]+;/gm) || []).join(LF_);
+  check('S445', 'the facing and join constants are found', /RM_FRONT_FACING_COS/.test(consts) && /RM_FRONT_JOIN_M/.test(consts));
+  const api = new Function(consts + LF_ +
+    'let rmOrigin={lat:40.2969,lng:-111.6946};' + LF_ +
+    'let __cam={e:0,n:-30,u:2.5}; function rmCamLocal(){ return __cam; }' + LF_ +
+    'const RM_ROAD_MIN_M = 4; let rmRoadDir = null; let rmBuilding = null;' + LF_ +
+    ['rmMetresPerDeg', 'rmToLocal', 'rmToWorld', 'rmCamOnRoad', 'rmRoadDirection', 'rmHouseHalfWidth',
+     'rmEaveSide', 'rmEdgeSeenFromRoad', 'rmEdgeJoinsTheFront'].map(pick).join(LF_) + LF_ +
+    'return {side: rmEaveSide, toWorld: rmToWorld};')();
+  /* the road is due south. A house whose garage stands 4 m forward of the porch:
+     porch front n=-5 from e=-10 to 2, garage front n=-9 from e=2 to 10, the return
+     between them at e=2. Eaves 3 m up, the garage 2.5 m. */
+  const P = function(e, n, h){ const w = api.toWorld({e: e, n: n, u: 0}); return {lat: w.lat, lng: w.lng, h: h}; };
+  const E = function(a, b, oe, on){ return {a: a, b: b, out: {e: oe, n: on}}; };
+  const house = [
+    E(P(-10, -5, 3), P(2, -5, 3), 0, -1),      /* porch front */
+    E(P(2, -5, 2.5), P(2, -9, 2.5), -1, 0),    /* the return */
+    E(P(2, -9, 2.5), P(10, -9, 2.5), 0, -1),   /* garage front */
+    E(P(10, -9, 2.5), P(10, 5, 3), 1, 0),      /* right side */
+    E(P(10, 5, 3), P(-10, 5, 3), 0, 1),        /* back */
+    E(P(-10, 5, 3), P(-10, -5, 3), -1, 0)      /* left side */
+  ];
+  const side = function(e){ return api.side(Object.assign({house: house}, e)); };
+  check('S445', 'RUN: the porch front is front', side(house[0]) === 'front', side(house[0]));
+  check('S445', 'RUN: the garage front, standing forward of it, is front', side(house[2]) === 'front', side(house[2]));
+  check('S445', 'RUN: the short return between the two fronts is front', side(house[1]) === 'front', side(house[1]));
+  check('S445', 'RUN: the two sides are sides', ['left', 'right'].includes(side(house[3])) && ['left', 'right'].includes(side(house[5])),
+    side(house[3]) + ' / ' + side(house[5]));
+  check('S445', 'RUN: the back is the back', side(house[4]) === 'back', side(house[4]));
+  check('S445', 'RUN: the two sides are told apart', side(house[3]) !== side(house[5]));
+  const spur = E(P(-3, -4, 4), P(-3, 2, 4), 1, 0);
+  check('S445', 'RUN: a line running back into the middle of the roof is not front (the spur on Tanner Squires’ draft)',
+    side(spur) !== 'front', side(spur));
+  const behindLow = E(P(-6, 0, 1.5), P(-1, 0, 1.5), 0, -1), behindHigh = E(P(-6, 0, 5.5), P(-1, 0, 5.5), 0, -1);
+  check('S445', 'RUN: a front-facing edge hidden behind a taller part of the house is not front', side(behindLow) !== 'front', side(behindLow));
+  check('S445', 'RUN: an upper roof’s front edge seen over a lower roof is front', side(behindHigh) === 'front', side(behindHigh));
+  const loose = E(P(14, -2, 3), P(14, 2, 3), -1, 0);
+  check('S445', 'RUN: a sideways edge with no front at either end stays a side', side(loose) !== 'front', side(loose));
+  const old = api.side({a: P(-10, -5, 3), b: P(2, -5, 3)});
+  check('S445', 'RUN: a line with no facing (Google’s box model) still goes by the old rules', old === 'front', old);
+
+  /* and the scan really says which way each edge faces */
+  const scan = new Function((admin.match(/^const RM_SCAN_[A-Z_]+ = [^;]+;/gm) || []).join(LF_) + LF_ + pick('rmScanEdges') + LF_ + 'return rmScanEdges;')();
+  const W = 160, H = 120, PX = 0.1, G = 1400;
+  const mask = new Uint8Array(W * H), dsm = new Float32Array(W * H);
+  for(let y = 0; y < H; y++) for(let x = 0; x < W; x++){
+    const i = y * W + x, inMain = x >= 30 && x < 130 && y >= 30 && y < 90, inGar = x >= 80 && x < 130 && y >= 90 && y < 105;
+    mask[i] = inMain || inGar ? 1 : 0; dsm[i] = inMain ? G + 4 : inGar ? G + 3 : G;
+  }
+  const segs = scan(dsm, mask, W, H, PX, 80, 60).segs;
+  const outer = segs.filter(function(s){ return s.outer; });
+  const facesOut = outer.every(function(s){
+    if(!s.out) return false;
+    const mx = (s.a.x + s.b.x) / 2, my = (s.a.y + s.b.y) / 2, sx = Math.round(mx + s.out.x * 2), sy = Math.round(my + s.out.y * 2);
+    return !(sx >= 0 && sy >= 0 && sx < W && sy < H && mask[sy * W + sx]);
+  });
+  check('S445', 'RUN: every outline edge from the scan faces away from the roof', outer.length >= 6 && facesOut, outer.length + ' outline edges');
+  const step = segs.filter(function(s){ return !s.outer; });
+  check('S445', 'RUN: the drop from the upper roof onto the garage faces down onto the garage',
+    step.length >= 1 && step.every(function(s){ return s.out && s.out.y > 0.9; }), JSON.stringify(step.map(function(s){ return s.out; })));
+  const tl = extractFn(admin, 'rmScanToLines') || '';
+  check('S445', 'the scan’s lines carry their facing and the house outline into the draft', /out: facesOf\(s\), house: house/.test(tl));
+  check('S445', 're-siding a drafted line passes its facing back in', /rmEaveSide\(\{a: r\.path\[0\], b: r\.path\[r\.path\.length - 1\], out: r\.out, house: r\.house\}\)/.test(admin));
+}

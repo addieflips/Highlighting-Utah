@@ -701,8 +701,16 @@ shorter than 1.5 m (a vent, a pergola slat) is not drafted at all. Each side is 
 square through the middle of its own edge, and corners go where two sides meet, never more than a metre from where
 they were; a wall genuinely on the slant keeps its slant. A house turned on its plot used to come back with no outline
 at all (the walk round the roof set off the wrong way); it does not now. And a line running front-to-back in the middle
-of the house at the BACK (a back wing, a covered patio) is called back, not front. Checked against the lines the office
-itself traced on 19 members: of the drafted front, 67% is something the office drew, up from 56%; the draft still finds
+of the house at the BACK (a back wing, a covered patio) is called back, not front. ⭐ **THE WHOLE HOUSE FIRST, THEN ITS FRONT**
+(2026-12-07, [[MR-47]], after Addie: "How can we make it do the front of the house and make it more accurate?" and "sketch
+out the house first and then sketch it out"): every scanned line now knows which way it FACES (away from the roof, or down
+off an upper roof onto a lower one), and the front is every edge that faces the street and is not hidden behind a taller
+part of the house — the garage gable, the porch, the main roof's eave seen over the garage — plus a short return that joins
+two pieces of the front. A line running back into the house is a side whoever's middle it sits in, so the inward spurs on
+Tanner Squires' draft come off by default. `rmEdgeSeenFromRoad`, `rmEdgeJoinsTheFront`; run-all Suite 445. Lines from
+Google's rougher box model have no facing and go by the old rules. Checked against the lines the office
+itself traced on 19 members: of the drafted front, 69% is something the office drew, up from 56% (67% before MR-47), and it
+finds 70% of the office's front lines on the right side (68% before); the draft still finds
 only about two thirds of what the office draws, so **it is still a draft:** an untouched
 drafted line counts as Google's guess until you touch it, exactly as before, and it
 has not yet been checked against houses whose hung feet are known. Cost: Google
