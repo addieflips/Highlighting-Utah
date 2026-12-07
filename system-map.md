@@ -1024,7 +1024,18 @@ along the sloping edge, and it **asks** whether that reading was right before
 adding anything. Saying yes adds the extra feet — Pythagoras on that grade, both
 sides of the gable assumed the same. Saying try again changes nothing.
 
-⚠ **The price is not worked out from the measured feet directly.** It uses
+⭐ **ONE FOOTAGE, PRICED AT FEET x $2 (2026-12-07, [[MR-50]], [[QT-64]], [[MR-51]]).** Addie sent a spec
+asking for exactly this - *"Total linear footage x $2 = quoted price"* - and, asked, chose *"Drop the
+x 1.15"*, *"Remove it from price"* (Easy / Medium / Hard), *"Keep $170 minimum"* and *"Drafted lines start
+off"*. So: `RM_FEET_MULTIPLIER` is **1** and every grade in `RM_DIFFICULTY_RATE` is **1**; the feet on the
+panel are the feet traced, the feet saved, and the feet x Per Foot Pricing is the price (100 ft $200, 150 ft
+$300), never under the $170 minimum. Lines drafted from Google's roof model start **off** and count only once
+somebody switches them on (Front does the whole front in one press); two switched-on lines lying on top of each
+other are counted once, and the panel says how much it took off; Google's "nothing traced near it" figure says
+it is not in the total. Quotes and customers saved before keep the feet and prices they have. The four
+paragraphs below are the state before that day, kept for their reasoning. run-all Suite 448.
+
+⚠ **(Before 2026-12-07) The price was not worked out from the measured feet directly.** It uses
 `feet × RM_FEET_MULTIPLIER`, which is **1.15** as of
 2026-08-28 — read it off that constant, never off prose about it. It began life
 compensating for the tool measuring short; it is now where the MINIMUM JOB COST
@@ -1149,7 +1160,9 @@ beside the rate as `minimumPrice` in `pricing/config`; never saved reads as 170,
 hand, and every price already saved on a quote or customer, are left alone (*"but keep everyone that already
 has a price"*). `housePriceFromFeet`; run-all Suite 446.
 
-**What Easy, Medium and Hard cost.** $1.85, $2.00 and $2.20 a foot — set as
+**What Easy, Medium and Hard cost.** ⛔ **Nothing different, since 2026-12-07 ([[QT-64]]): "Remove it from
+price".** Every grade is $2.00 a foot; the grade is still scored, shown and saved for the crew. Until then it was
+$1.85, $2.00 and $2.20 a foot — set as
 multipliers of whatever Per Foot Pricing says, so that box stays the one number
 to change. **The grade is scored on three things and size is not one of them:**
 steepness (the pitch, and whether a real share of the roof is steeper still),
