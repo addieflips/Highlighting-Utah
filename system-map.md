@@ -718,6 +718,11 @@ has not yet been checked against houses whose hung feet are known. Cost: Google
 charges for this scan past 1,000 houses a month (about 7½ cents a house after that);
 a second press on the same house reuses the first read. The scan files are never
 saved. **The pricing is unchanged.** Questions map [[MR-46]].
+⭐ **PEAKS STAY IN VIEW, AND THE WHEEL SCROLLS THE PAGE** (2026-12-07, [[MR-48]], [[MR-49]], after Addie: "why can I only add
+one peak?" and "when I scroll up and down it makes the houses smaller or bigger"). Every peak was always being added;
+step 2 is a short box that scrolls inside itself and the new ones landed out of sight. The Add a peak row now leads step 2,
+the list sits under it, and the newest peak is scrolled into view. A plain mouse wheel over either picture now scrolls the
+page; to zoom, hold Ctrl (⌘ on a Mac) while scrolling, pinch on a trackpad, or press + / −. run-all Suite 447.
 
 ⭐ **AND THE WINDOW FITS THE SCREEN IT IS ON** (2026-12-06). Asked *"It wont let me clear
 it completley cause I cant slide up and down on the page"*. Two things were hiding controls.

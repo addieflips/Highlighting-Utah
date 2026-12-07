@@ -203,6 +203,7 @@ function showToast(){}
 function logAudit(){}
 const db = null;
 let perFootRate = 2;   /* the office setting, which lives in Firestore on the real page */
+let houseMinimumPrice = 170;   /* the minimum house price (QT-63), also a Firestore setting on the real page */
 /* ⚠ getGeocoder() CACHES INTO THIS, and without the declaration it throws a
    ReferenceError inside geocodeAddress's promise - which rmLoadAddress catches
    and reports as "could not find that address". A harness missing one
