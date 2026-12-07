@@ -40134,9 +40134,9 @@ suite('126. Measure Roof — sky view and Street View are one set of points');
      real foot on medium", with the label held at $2 a foot. So 1.15 is not a
      chosen number, it is 2.30 / 2.00 — S255 pins that arithmetic; this one only
      keeps the constant from moving by accident. */
-  /* ⛔ 1 FOR AN HOUR ON 2026-12-07 (MR-50), then BACK TO 1.15 (MR-52): prices came out low and
+  /* ⛔ 1 FOR AN HOUR ON 2026-12-07 (MR-50), then BACK TO 1.15 (MR-53): prices came out low and
      the owner chose 'Put back $2.30 and grades'. */
-  check('S126', 'the feet multiplier is the owner-set 1.15 (MR-52)', mult && mult[1] === '1.15',
+  check('S126', 'the feet multiplier is the owner-set 1.15 (MR-53)', mult && mult[1] === '1.15',
     'this multiplies the price, the bin count and the bulb order together; ' +
     'it is not a display setting');
   /* ⚠ sectionFrom takes an INDEX, not a string. Handed a string it coerces to
@@ -45987,8 +45987,8 @@ suite('170. Measure Roof - a peak is two dots and a grade');
   /* ⭐ AND THE RATES ARE HERS. */
   /* ⛔ SUPERSEDED 2026-12-07 (QT-64): "Remove it from price". Easy, Medium and Hard are
      all $2.00 a foot now; the grade is still worked out and saved, it just moves no money. */
-  /* ⭐ AND BACK THE SAME DAY (MR-52): 'Put back $2.30 and grades' - her $1.85 / $2.00 / $2.20. */
-  check('S170', 'the three rates are $1.85, $2.00 and $2.20 on a $2 baseline (MR-52)',
+  /* ⭐ AND BACK THE SAME DAY (MR-53): 'Put back $2.30 and grades' - her $1.85 / $2.00 / $2.20. */
+  check('S170', 'the three rates are $1.85, $2.00 and $2.20 on a $2 baseline (MR-53)',
     (function(){
       const r = admin.match(/RM_DIFFICULTY_RATE = \{Easy: ([\d.]+), Medium: ([\d.]+), Hard: ([\d.]+)\}/);
       if(!r) return false;
@@ -46969,8 +46969,8 @@ suite('255. Measure Roof - the footage saved is the footage measured');
      fails if ANY of the three drifts, and the failure names the real-foot price. */
   /* ⛔ SUPERSEDED 2026-12-07 (MR-50, QT-64): "Drop the x 1.15" and "Remove it from price".
      Every house is now $2.00 for every real foot, whatever its grade. */
-  /* ⭐ AND PUT BACK THE SAME DAY (MR-52): 'Put back $2.30 and grades'. */
-  check('S255', 'a medium house is charged $2.30 for every real foot, easy $2.13, hard $2.53 (MR-52)',
+  /* ⭐ AND PUT BACK THE SAME DAY (MR-53): 'Put back $2.30 and grades'. */
+  check('S255', 'a medium house is charged $2.30 for every real foot, easy $2.13, hard $2.53 (MR-53)',
     (function(){
       var m = admin.match(/const RM_FEET_MULTIPLIER = ([0-9.]+);/);
       var d = admin.match(/RM_DIFFICULTY_RATE = \{Easy: ([0-9.]+), Medium: ([0-9.]+), Hard: ([0-9.]+)\}/);
@@ -70680,11 +70680,11 @@ suite('448. Measure Roof - one footage, priced at feet x $2, drafted lines count
   const pick = n => extractFn(admin, n);
   const fm = admin.match(/const RM_FEET_MULTIPLIER = ([0-9.]+);/);
   const dr = admin.match(/const RM_DIFFICULTY_RATE = \{Easy: ([0-9.]+), Medium: ([0-9.]+), Hard: ([0-9.]+)\}/);
-  /* ⭐ MR-52, the same day: prices came out low and she chose 'Put back $2.30 and grades'.
+  /* ⭐ MR-53, the same day: prices came out low and she chose 'Put back $2.30 and grades'.
      The x1.15 and the grade rates are back; the $170 minimum and everything about drafted
      lines below are unchanged. */
-  check('S448', 'the feet are traced x 1.15 again (MR-52)', !!fm && Number(fm[1]) === 1.15, fm && fm[1]);
-  check('S448', 'and the grade moves the price again: 0.925 / 1 / 1.10 (MR-52)', !!dr && Number(dr[1]) === 0.925 && Number(dr[2]) === 1 && Number(dr[3]) === 1.10);
+  check('S448', 'the feet are traced x 1.15 again (MR-53)', !!fm && Number(fm[1]) === 1.15, fm && fm[1]);
+  check('S448', 'and the grade moves the price again: 0.925 / 1 / 1.10 (MR-53)', !!dr && Number(dr[1]) === 0.925 && Number(dr[2]) === 1 && Number(dr[3]) === 1.10);
   /* RUN: her four examples, at every grade, through the one pricing rule. */
   const price = new Function('let perFootRate = 2, houseMinimumPrice = 170;' + LF_ +
     'const RM_DIFFICULTY_RATE = {Easy: ' + (dr ? dr[1] : 'NaN') + ', Medium: ' + (dr ? dr[2] : 'NaN') + ', Hard: ' + (dr ? dr[3] : 'NaN') + '};' + LF_ +
@@ -70693,10 +70693,10 @@ suite('448. Measure Roof - one footage, priced at feet x $2, drafted lines count
     'return function(traced, grade){ return housePriceFromFeet(traced * RM_FEET_MULTIPLIER, RM_DIFFICULTY_RATE[grade] || 1); };')();
   const ex = [[100, 230], [150, 345], [200, 460], [250, 575]];
   const cents = v => Math.round(v * 100) / 100;
-  check('S448', 'RUN: 100 / 150 / 200 / 250 traced feet are $230 / $345 / $460 / $575 on a medium house (MR-52)',
+  check('S448', 'RUN: 100 / 150 / 200 / 250 traced feet are $230 / $345 / $460 / $575 on a medium house (MR-53)',
     ex.every(function(e){ return cents(price(e[0], 'Medium')) === e[1]; }),
     ex.map(function(e){ return e[0] + ':' + price(e[0], 'Medium'); }).join(' '));
-  check('S448', 'RUN: and 200 traced feet are $425.50 easy and $506 hard (MR-52)',
+  check('S448', 'RUN: and 200 traced feet are $425.50 easy and $506 hard (MR-53)',
     cents(price(200, 'Easy')) === 425.5 && cents(price(200, 'Hard')) === 506,
     price(200, 'Easy') + ' / ' + price(200, 'Hard'));
   check('S448', 'RUN: and the $170 minimum is kept - 53 ft is $170, not $106', price(53, 'Medium') === 170, String(price(53, 'Medium')));
@@ -70748,37 +70748,61 @@ suite('448. Measure Roof - one footage, priced at feet x $2, drafted lines count
     /const feet {2}= Math\.round\(rmTotals\(\)\.all \* RM_FEET_MULTIPLIER\);/.test(admin));
 }
 
-suite('449. Measure Roof - Enter adds a peak and a box with a letter in it takes a new one (MR-53)');
+suite('449. Measure Roof - a peak is added by clicking the edge under it, no letters to type (MR-52)');
 {
-  /* Addie, 2026-12-07: "I would push enter but it wouldn't let me put in new numbers because
-     old numbers stayed there". RUN against a real DOM: the claim is about keys and boxes. */
-  const start = admin.indexOf("['rmPeakA', 'rmPeakB'].forEach(function(id){");
-  const end = start > 0 ? admin.indexOf("document.getElementById('rmGradeBtn').addEventListener('click'", start) : -1;
-  check('S449', 'the peak-box wiring is findable', start > 0 && end > start);
-  if(!JSDOM){
-    note('S449: jsdom not installed - the key handling was not run');
-  } else if(start > 0 && end > start){
-    const dom = new JSDOM('<input id="rmPeakA" maxlength="1"><input id="rmPeakB" maxlength="1"><button id="rmPeakAddBtn"></button>');
-    const doc = dom.window.document;
-    let adds = 0;
-    doc.getElementById('rmPeakAddBtn').addEventListener('click', function(){
-      adds++; doc.getElementById('rmPeakA').value = ''; doc.getElementById('rmPeakB').value = '';
-    });
-    new Function('document', admin.slice(start, end))(doc);
-    const A = doc.getElementById('rmPeakA'), B = doc.getElementById('rmPeakB');
-    const key = (el, k) => el.dispatchEvent(new dom.window.KeyboardEvent('keydown', {key: k, bubbles: true, cancelable: true}));
-    A.value = 'A'; A.dispatchEvent(new dom.window.Event('input'));
-    check('S449', 'a letter in the first box moves on to the second', doc.activeElement === B);
-    B.value = 'C';
-    const notCancelled = key(B, 'Enter');
-    check('S449', 'Enter in the second box adds the peak', adds === 1, String(adds));
-    check('S449', 'and Enter does nothing else (it is taken)', notCancelled === false);
-    key(A, 'Enter');
-    check('S449', 'Enter in the first box adds it too', adds === 2, String(adds));
-    key(A, 'x');
-    check('S449', 'any other key adds nothing', adds === 2);
-    A.value = 'D'; A.blur(); A.focus();
-    check('S449', 'clicking into a box holding a letter selects it, so the next letter replaces it',
-      A.selectionStart === 0 && A.selectionEnd === 1, A.selectionStart + '-' + A.selectionEnd);
+  /* Owner: "simplify peaks"; her spec: "Remove unnecessary peak naming and complicated A-B,
+     B-C labeling". A peak is still the two dots at the ends of its span, found from a click. */
+  const LF_ = String.fromCharCode(10);
+  const pick = n => extractFn(admin, n);
+  const stepAt = admin.indexOf('id="rmStepPeaks"');
+  const step = stepAt > 0 ? admin.slice(stepAt, admin.indexOf('id="rmResults"', stepAt)) : '';
+  check('S449', 'step 2 has no letter boxes to fill in', !!step && step.indexOf('id="rmPeakA"') === -1 && step.indexOf('id="rmPeakB"') === -1);
+  check('S449', 'and says to click the edge under the gable', /click the edge under the gable on the sky picture/.test(step));
+  const NAMES = ['rmMetresPerDeg', 'rmToLocal', 'rmDistToSegment', 'rmPeakEdgeAt'];
+  const missing = NAMES.filter(function(n){ return !pick(n); });
+  check('S449', 'the edge finder is findable', missing.length === 0, missing.join(', '));
+  if(!missing.length){
+    const pm = admin.match(/const RM_PEAK_PICK_M = ([0-9.]+);/);
+    const BODY = 'const RM_PEAK_PICK_M = ' + (pm ? pm[1] : 'NaN') + ';' + LF_ +
+      'let rmOrigin = {lat: 40.3854, lng: -111.8627}, rmCorners = [];' + LF_ +
+      NAMES.map(pick).join(LF_) + LF_ +
+      'return function(cs, pt){ rmCorners = cs; return rmPeakEdgeAt(pt); };';
+    assertSandbox('S449', 'edge finder', BODY, admin, []);
+    const at = new Function(BODY)();
+    const per = (function(){ const p = 40.3854 * Math.PI / 180; return {lat: 111132.92 - 559.82*Math.cos(2*p), lng: 111412.84*Math.cos(p)}; })();
+    const pt = function(e, n){ return {lat: 40.3854 + n / per.lat, lng: -111.8627 + e / per.lng}; };
+    const c = function(e, n, band){ const q = pt(e, n); return {lat: q.lat, lng: q.lng, on: true, band: band || 0}; };
+    /* a box A(0,0) B(15,0) C(15,10) D(0,10), and a second strand E(30,0) F(40,0) */
+    const box = [c(0, 0), c(15, 0), c(15, 10), c(0, 10), c(30, 0, 1), c(40, 0, 1)];
+    const r1 = at(box, pt(7, 0.5));
+    check('S449', 'RUN: a click on the middle of an edge picks the two dots at its ends', !!r1 && r1.a === 0 && r1.b === 1, JSON.stringify(r1));
+    const r2 = at(box, pt(15.4, 6));
+    check('S449', 'RUN: and the nearest edge when two are close', !!r2 && r2.a === 1 && r2.b === 2, JSON.stringify(r2));
+    check('S449', 'RUN: a click away from every edge is no edge, never the nearest one anywhere', at(box, pt(7, 5)) === null);
+    check('S449', 'RUN: dots of two different strands are never joined into one edge', at(box, pt(22, 0)) === null, JSON.stringify(at(box, pt(22, 0))));
+    check('S449', 'RUN: a strand of its own is still pickable', (function(){ const r = at(box, pt(35, 0.2)); return !!r && r.a === 4 && r.b === 5; })());
+    const off = box.slice(); off[1] = Object.assign({}, off[1], {on: false});
+    const r3 = at(off, pt(7.5, 5.2));   /* on the line A-C that is drawn once B is off */
+    check('S449', 'RUN: a switched-off dot is skipped, as the drawn line skips it', !!r3 && r3.a === 0 && r3.b === 2, JSON.stringify(r3));
   }
+  /* The sky click picks an edge while waiting and places no dot. */
+  const clickAt = admin.indexOf("getElementById('rmMapLock').addEventListener('click'");
+  const clickSrc = clickAt > 0 ? admin.slice(clickAt, admin.indexOf("getElementById('rmMapLock').addEventListener('dblclick'", clickAt)) : '';
+  const pickAt = clickSrc.indexOf('if(rmPeakPicking){ rmPickPeakAt(w); return; }');
+  check('S449', 'while Add a peak waits, a sky click picks an edge before anything can place a dot',
+    pickAt > 0 && pickAt < clickSrc.indexOf('rmAddCorner(w)'));
+  const pk = pick('rmPickPeakAt') || '';
+  const missBlock = (function(){ const i = pk.indexOf('if(!edge){'); return i < 0 ? '' : pk.slice(i, pk.indexOf('return;', i) + 7); })();
+  check('S449', 'a miss keeps waiting and says so',
+    /not on a traced edge/.test(missBlock) && missBlock.indexOf('rmSetPeakPicking') === -1 && pk.indexOf('rmSetPeakPicking(false)') > pk.indexOf('if(!edge)'));
+  const add = pick('rmAddPeakOn') || '';
+  check('S449', 'the same edge is never given two peaks', /already has a peak/.test(add) && add.indexOf('already has a peak') < add.indexOf('rmPeaks.push('));
+  check('S449', 'the list and the grade view say Peak 1, Peak 2 - no letters',
+    /'Peak ' \+ \(i \+ 1\) \+/.test(pick('rmRenderPeaks') || '') && /head\.textContent = 'peak ' \+ \(i \+ 1\);/.test(pick('rmOpenGradeFor') || ''));
+  check('S449', 'waiting for a click opens the sky picture if the grade view is over it',
+    /if\(rmPeakPicking && rmGradeFor >= 0\) rmCloseGrade\(\);/.test(pick('rmSetPeakPicking') || ''));
+  check('S449', 'Escape, leaving step 2, a new house and a reset all stop the wait',
+    /if\(rmPeakPicking\) rmSetPeakPicking\(false\);/.test(admin) &&
+    /if\(n !== 2 && rmPeakPicking && window\.rmSetPeakPicking\) window\.rmSetPeakPicking\(false\);/.test(pick('rmGoStep') || '') &&
+    (admin.match(/rmPeaks = \[\]; rmPeakPicking = false;/g) || []).length === 2);
 }

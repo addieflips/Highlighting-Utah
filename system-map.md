@@ -1018,13 +1018,14 @@ of its own says **(roof average)** beside its figure rather than showing Google'
 whole-house average as though it were this gable's.
 
 Overhead cannot see HEIGHT, and height only lengthens a line where the roof
-*climbs*. That is what **peaks** answer: you say which two lettered dots a peak
-sits between, the tool takes you to a street view aimed at that gable, you drag
+*climbs*. That is what **peaks** answer: you press **Add a peak** and click the edge under the
+gable on the sky picture (since 2026-12-07, [[MR-52]] - before that you typed the letters of the
+two dots it sits between; the tool now finds those two dots from the click), the tool takes you to a street view aimed at that gable, you drag
 along the sloping edge, and it **asks** whether that reading was right before
 adding anything. Saying yes adds the extra feet — Pythagoras on that grade, both
 sides of the gable assumed the same. Saying try again changes nothing.
 
-⭐ **AND THE PRICE IS BACK TO $2.30 A TRACED FOOT, WITH THE GRADES (2026-12-07, later the same day, [[MR-52]]).** Prices came out low; told the paragraph below had cut a medium house by 13% and a hard one by 21%, Addie chose *"Put back $2.30 and grades"*. `RM_FEET_MULTIPLIER` is **1.15** again and `RM_DIFFICULTY_RATE` is **0.925 / 1 / 1.10**, so a traced foot is $2.13 easy, $2.30 medium, $2.53 hard (200 ft medium is $460), the invoice still says $2/ft, and the saved footage is the traced feet x 1.15 again. The $170 minimum and everything about drafted lines and edges counted once below still stand. ⭐ **And Enter adds a peak** ([[MR-53]]): the peak boxes clear after each one, clicking into a box selects its letter, and a letter in the first moves on to the second. The paragraph below is the state for that one afternoon, kept for its reasoning.
+⭐ **AND THE PRICE IS BACK TO $2.30 A TRACED FOOT, WITH THE GRADES (2026-12-07, later the same day, [[MR-53]]).** Prices came out low; told the paragraph below had cut a medium house by 13% and a hard one by 21%, Addie chose *"Put back $2.30 and grades"*. `RM_FEET_MULTIPLIER` is **1.15** again and `RM_DIFFICULTY_RATE` is **0.925 / 1 / 1.10**, so a traced foot is $2.13 easy, $2.30 medium, $2.53 hard (200 ft medium is $460), the invoice still says $2/ft, and the saved footage is the traced feet x 1.15 again. The $170 minimum and everything about drafted lines and edges counted once below still stand. The paragraph below is the state for that one afternoon, kept for its reasoning.
 
 ⭐ **ONE FOOTAGE, PRICED AT FEET x $2 (2026-12-07, [[MR-50]], [[QT-64]], [[MR-51]]).** Addie sent a spec
 asking for exactly this - *"Total linear footage x $2 = quoted price"* - and, asked, chose *"Drop the
@@ -1162,7 +1163,7 @@ beside the rate as `minimumPrice` in `pricing/config`; never saved reads as 170,
 hand, and every price already saved on a quote or customer, are left alone (*"but keep everyone that already
 has a price"*). `housePriceFromFeet`; run-all Suite 446.
 
-**What Easy, Medium and Hard cost.** ⭐ **$1.85, $2.00 and $2.20 a foot again (x1.15 on the traced feet), since later on 2026-12-07 ([[MR-52]]).** For one afternoon: ⛔ **Nothing different, since 2026-12-07 ([[QT-64]]): "Remove it from
+**What Easy, Medium and Hard cost.** ⭐ **$1.85, $2.00 and $2.20 a foot again (x1.15 on the traced feet), since later on 2026-12-07 ([[MR-53]]).** For one afternoon: ⛔ **Nothing different, since 2026-12-07 ([[QT-64]]): "Remove it from
 price".** Every grade is $2.00 a foot; the grade is still scored, shown and saved for the crew. Until then it was
 $1.85, $2.00 and $2.20 a foot — set as
 multipliers of whatever Per Foot Pricing says, so that box stays the one number
