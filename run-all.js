@@ -70584,3 +70584,67 @@ suite('446. A house is never priced under the minimum, $170 unless the office ch
     /editCustHousePrice'\)\.value = Math\.round\(housePriceFromFeet\(feet\)\)/.test(admin) &&
     /feetPrice = \(newFeet && perFootRate\) \? Math\.round\(housePriceFromFeet\(newFeet\)\)/.test(admin));
 }
+
+suite('447. Measure Roof - every peak added stays in view, and the mouse wheel scrolls the page (MR-48, MR-49)');
+{
+  /* MR-48. Owner: "why can I only add one peak?" Each peak WAS added, but the step is a
+     short box that scrolls inside itself, and the add row and every new peak were pushed
+     below what shows. The add row now leads step 2, the list takes its own line under it,
+     and the newest peak is scrolled into view after the grade map has redrawn the list. */
+  const stepAt = admin.indexOf('id="rmStepPeaks"');
+  const stepEnd = admin.indexOf('id="rmResults"', stepAt);
+  const step = stepAt > 0 && stepEnd > stepAt ? admin.slice(stepAt, stepEnd) : '';
+  const addAt = step.indexOf('id="rmPeakAddBtn"'), listAt = step.indexOf('id="rmPeakList"');
+  check('S447', 'the Add a peak row sits in step 2, ABOVE the list of peaks', addAt > 0 && listAt > addAt, addAt + ' / ' + listAt);
+  check('S447', 'the peak list and its note each take a whole line, never beside the add row',
+    /#roofMeasureOverlay #rmPeakList, #roofMeasureOverlay #rmPeakNote\{flex:1 1 100%;/.test(admin));
+  const hAt = admin.indexOf("getElementById('rmPeakAddBtn').addEventListener('click'");
+  const hEnd = admin.indexOf("getElementById('rmGradeBtn').addEventListener", hAt);
+  const h = hAt > 0 && hEnd > hAt ? admin.slice(hAt, hEnd) : '';
+  const rafAt = h.indexOf('requestAnimationFrame(');
+  check('S447', 'the newest peak is scrolled into view on the next frame', rafAt > 0 && /scrollIntoView\(\{block: 'nearest'\}\)/.test(h.slice(rafAt)));
+  check('S447', 'and the row is looked up INSIDE that frame - the grade map redraws the list, so one found earlier is gone',
+    rafAt > 0 && h.indexOf("querySelectorAll('#rmPeakList .rm-runrow')") > rafAt);
+
+  /* MR-49. Owner: "when I scroll up and down it makes the houses smaller or bigger". */
+  const LF_ = String.fromCharCode(10);
+  const wheelFn = function(id){
+    const at = admin.indexOf("getElementById('" + id + "').addEventListener('wheel', ");
+    if(at < 0) return '';
+    const from = at + ("getElementById('" + id + "').addEventListener('wheel', ").length;
+    const to = admin.indexOf('}, {passive: false});', from);
+    return to > from ? admin.slice(from, to + 1) : '';
+  };
+  const skySrc = wheelFn('rmMapLock'), panoSrc = wheelFn('rmPanoLock');
+  check('S447', 'both wheel handlers were found', !!skySrc && !!panoSrc);
+  const ev = function(ctrl){ return {deltaY: -100, ctrlKey: ctrl, metaKey: false, clientX: 50, clientY: 50, prevented: false, preventDefault: function(){ this.prevented = true; }}; };
+  const el = {getBoundingClientRect: function(){ return {left: 0, top: 0, width: 100, height: 100}; }};
+  const zooms = [];
+  const map = {getZoom: function(){ return 20; }, setZoom: function(z){ zooms.push(z); }, panBy: function(){}};
+  let sky = null;
+  try { sky = new Function('rmMap', 'RM_SKY_WHEEL_MIN', 'RM_SKY_WHEEL_MAX', 'return ' + skySrc + ';')(map, 17, 22); } catch(e) { sky = null; }
+  const plain = ev(false), ctrl = ev(true);
+  if(sky){ sky.call(el, plain); sky.call(el, ctrl); }
+  check('S447', 'RUN: a plain wheel over the sky picture zooms nothing and is left for the page to scroll',
+    !!sky && plain.prevented === false && zooms.length === 1, JSON.stringify(zooms));
+  check('S447', 'RUN: Ctrl + wheel (or a pinch) still zooms the sky picture', !!sky && ctrl.prevented === true && zooms[0] === 21);
+  let panoTouched = false;
+  const touch = function(){ panoTouched = true; return {zoom: 1, heading: 0, pitch: 0}; };
+  let pano = null;
+  try {
+    pano = new Function('rmPano', 'rmPanoPov', 'rmPanoSize', 'rmRay', 'rmDeg', 'rmZoomKeepPoint', 'RM_WHEEL_ZOOM_MIN', 'RM_WHEEL_ZOOM_MAX', 'return ' + panoSrc + ';')(
+      {setZoom: touch, setPov: touch, getZoom: touch}, touch, touch, touch, touch, touch, 0.4, 4);
+  } catch(e) { pano = null; }
+  const plainP = ev(false);
+  let panoThrew = false;
+  if(pano){ try { pano.call(el, plainP); } catch(e) { panoThrew = true; } }
+  check('S447', 'RUN: a plain wheel over the Street View picture leaves it alone too', !!pano && !panoThrew && plainP.prevented === false && !panoTouched);
+  const ctorAt = admin.indexOf("mapTypeId: 'satellite', tilt: 0, gestureHandling: 'cooperative'");
+  check('S447', 'the sky map is built cooperative - a plain wheel scrolls past it', ctorAt > 0);
+  check('S447', 'and nothing turns the wheel back on for it when the lock is lifted',
+    !/rmMap\.setOptions\(\{[^}]*scrollwheel/.test(admin));
+  check('S447', 'the Street View picture has the wheel off, built and when the lock is lifted',
+    /showRoadLabels: false, zoomControl: true, scrollwheel: false/.test(admin) &&
+    /rmPano\.setOptions\(\{clickToGo: !stLock, scrollwheel: false/.test(admin));
+  void LF_;
+}

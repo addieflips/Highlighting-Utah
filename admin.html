@@ -6470,6 +6470,9 @@
             #roofMeasureOverlay .rm-stephead .rm-stepnum, #roofMeasureOverlay .rm-stephead > span:nth-child(2){display:none;}
             #roofMeasureOverlay .rm-stephead{flex:0 0 100%; border-bottom:0; padding-bottom:0;}
             #roofMeasureOverlay #rmStepPeaks > .rm-part{flex:1 1 560px;}
+            /* The peak list and its note each take a whole line under the add row (MR-48). In
+               this wrapping flex row they otherwise sat BESIDE it and pushed it down the box. */
+            #roofMeasureOverlay #rmPeakList, #roofMeasureOverlay #rmPeakNote{flex:1 1 100%; min-width:0;}
             #roofMeasureOverlay .rm-step > *{max-width:100%; margin:0;}
             #roofMeasureOverlay .rm-stephead{display:flex; align-items:center; gap:6px; width:100%; font-size:12px; font-weight:700; color:var(--ink); padding-bottom:3px; border-bottom:1px dotted var(--line);}
             #roofMeasureOverlay .rm-stepnum{display:inline-flex; align-items:center; justify-content:center; width:18px; height:18px; border-radius:50%; background:var(--ink); color:#fff; font-size:11px; font-weight:800; flex:0 0 auto;}
@@ -6655,6 +6658,27 @@
 
                 <div class="rm-step" id="rmStepPeaks">
                 <div class="rm-stephead"><span class="rm-stepnum">2</span><span>Peaks and grade</span><span class="rm-stepsub">If the roof has gables, name each peak by the two lettered dots it sits between and press Add a peak. Then press Measure the grade and drag along a sloping roof edge in the street photo. No peaks? Just press Next.</span></div>
+                <!-- ⭐ PEAKS, NAMED BY THE TWO DOTS THEY SIT BETWEEN. Owner:
+                     ⭐ AT THE TOP OF STEP 2, ADD ROW FIRST (2026-12-07). Owner: "why can I only add one
+                     peak?" The second one WAS added - but this step is a 172px box that scrolls inside
+                     itself, and each new peak pushed its own row and these boxes below what shows, so
+                     pressing Add a peak looked like nothing happened. The boxes now sit at the top and
+                     each new peak lands right under them, in view.
+                     "you should just say between which two dots is it located ...
+                     and then it bases it off of the distance between the two
+                     points and the grade and calculates it." -->
+                <div class="rm-part">
+                  <div class="rm-lbl">Peaks</div>
+                  <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:4px;">
+                    <span style="font-size:11.5px; color:var(--slate);">between</span>
+                    <input id="rmPeakA" maxlength="1" placeholder="A" style="width:34px; text-transform:uppercase; padding:3px 5px; font-size:12px;">
+                    <span style="font-size:11.5px; color:var(--slate);">and</span>
+                    <input id="rmPeakB" maxlength="1" placeholder="B" style="width:34px; text-transform:uppercase; padding:3px 5px; font-size:12px;">
+                    <button type="button" class="btn btn-outline btn-sm" id="rmPeakAddBtn" style="padding:4px 10px; font-size:11px;">Add a peak</button>
+                  </div>
+                  <div id="rmPeakList"></div>
+                  <div id="rmPeakNote" style="font-size:11.5px; color:var(--slate); margin-top:4px;"></div>
+                </div>
 <!-- ⛔ MAKE IT EASIER TO SEE IS GONE (2026-08-26), asked for in the
                    same breath as the auto-detect controls. Brightness and contrast
                    sliders over a satellite tile and a street photograph: they
@@ -6677,22 +6701,6 @@
                 <div style="margin-top:6px; display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
                   <button type="button" class="btn btn-outline btn-sm" id="rmGradeBtn" style="padding:4px 10px; font-size:11px;">Measure the grade</button>
                   <span id="rmGradeNote" style="font-size:11.5px; color:var(--slate);"></span>
-                </div>
-                <!-- ⭐ PEAKS, NAMED BY THE TWO DOTS THEY SIT BETWEEN. Owner:
-                     "you should just say between which two dots is it located ...
-                     and then it bases it off of the distance between the two
-                     points and the grade and calculates it." -->
-                <div class="rm-part">
-                  <div class="rm-lbl">Peaks</div>
-                  <div id="rmPeakList"></div>
-                  <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:4px;">
-                    <span style="font-size:11.5px; color:var(--slate);">between</span>
-                    <input id="rmPeakA" maxlength="1" placeholder="A" style="width:34px; text-transform:uppercase; padding:3px 5px; font-size:12px;">
-                    <span style="font-size:11.5px; color:var(--slate);">and</span>
-                    <input id="rmPeakB" maxlength="1" placeholder="B" style="width:34px; text-transform:uppercase; padding:3px 5px; font-size:12px;">
-                    <button type="button" class="btn btn-outline btn-sm" id="rmPeakAddBtn" style="padding:4px 10px; font-size:11px;">Add a peak</button>
-                  </div>
-                  <div id="rmPeakNote" style="font-size:11.5px; color:var(--slate); margin-top:4px;"></div>
                 </div>
                 <div id="rmGradePane" style="display:none; font-size:11.5px; color:var(--slate); margin-top:4px;">
                   Drag along the sloping edge of a gable in the street picture.
@@ -39100,8 +39108,8 @@ function rmSetDrawing(on){
   document.getElementById('rmMapFrozen').style.display = skyLock ? 'block' : 'none';
   document.getElementById('rmPanoLock').style.display = stLock ? 'block' : 'none';
   document.getElementById('rmPanoFrozen').style.display = stLock ? 'block' : 'none';
-  if(rmMap) rmMap.setOptions({draggable: !skyLock, scrollwheel: !skyLock, disableDoubleClickZoom: skyLock});
-  if(rmPano) rmPano.setOptions({clickToGo: !stLock, scrollwheel: !stLock, linksControl: !stLock, disableDoubleClickZoom: stLock});
+  if(rmMap) rmMap.setOptions({draggable: !skyLock, disableDoubleClickZoom: skyLock});
+  if(rmPano) rmPano.setOptions({clickToGo: !stLock, scrollwheel: false, linksControl: !stLock, disableDoubleClickZoom: stLock});
 }
 /* ---- results and materials --------------------------------------------- */
 function rmRenderResults(){
@@ -39833,7 +39841,12 @@ function rmEnsureMap(center){
     return;
   }
   rmMap = new google.maps.Map(document.getElementById('rmMap'), {
-    center: center, zoom: 20, mapTypeId: 'satellite', tilt: 0, gestureHandling: 'greedy',
+    /* ⭐ THE WHEEL SCROLLS THE PAGE, NOT THE HOUSE (2026-12-07). Owner: "when I scroll up
+       and down it makes the houses smaller or bigger based on if I scroll up and down."
+       'greedy' gave every wheel turn over the picture to the map, and the picture fills most
+       of the card, so scrolling the tool zoomed the house instead. 'cooperative' hands the
+       wheel back to the page; Ctrl + wheel, a pinch, or the + and - buttons still zoom. */
+    center: center, zoom: 20, mapTypeId: 'satellite', tilt: 0, gestureHandling: 'cooperative', zoomControl: true,
     streetViewControl: false, fullscreenControl: false, mapTypeControl: false,
     rotateControl: false, keyboardShortcuts: false
   });
@@ -39966,7 +39979,8 @@ function rmEnsurePano(center){
   rmPano = new google.maps.StreetViewPanorama(document.getElementById('rmPano'), {
     position: center, pov: {heading:0, pitch:0}, zoom: 1, addressControl: false,
     fullscreenControl: false, motionTracking: false, motionTrackingControl: false,
-    showRoadLabels: false, zoomControl: true
+    /* the same for the street picture: the wheel scrolls the page; + and - zoom it */
+    showRoadLabels: false, zoomControl: true, scrollwheel: false
   });
   rmPano.addListener('pov_changed', rmPaintStreet);
   rmPano.addListener('zoom_changed', rmPaintStreet);
@@ -41755,6 +41769,10 @@ function openRoofMeasure(quoteId){
      other than backspace." Nothing to grab on either view now. */
   document.getElementById('rmMapLock').addEventListener('wheel', function(e){
     if(!rmMap) return;
+    /* ⭐ THE WHEEL SCROLLS THE PAGE (MR-49, 2026-12-07). Owner: "when I scroll up
+       and down it makes the houses smaller or bigger". Only a pinch or Ctrl +
+       wheel zooms the picture now; a plain wheel is left alone so the page moves. */
+    if(!(e.ctrlKey || e.metaKey)) return;
     e.preventDefault();
     const z = rmMap.getZoom();
     const nz = Math.max(RM_SKY_WHEEL_MIN, Math.min(RM_SKY_WHEEL_MAX, z + (e.deltaY < 0 ? 1 : -1)));
@@ -41863,7 +41881,7 @@ function openRoofMeasure(quoteId){
         rmGradePano = new google.maps.StreetViewPanorama(document.getElementById('rmGradePano'), {
           position: mid, pov: {heading: 0, pitch: 0}, zoom: 1, addressControl: false,
           fullscreenControl: false, motionTracking: false, motionTrackingControl: false,
-          showRoadLabels: false, zoomControl: true, clickToGo: false
+          showRoadLabels: false, zoomControl: true, clickToGo: false, scrollwheel: false
         });
       }
       const svc = new google.maps.StreetViewService();
@@ -41967,6 +41985,13 @@ function openRoofMeasure(quoteId){
        aimed at THIS peak, armed, with the pointer already meaning "drag along
        the slope". */
     rmOpenGradeFor(rmPeaks.length - 1);
+    /* MR-48: the newest peak is scrolled into view, looked up on the next frame because
+       the grade map just opened redraws the list. */
+    requestAnimationFrame(function(){
+      const rows = document.querySelectorAll('#rmPeakList .rm-runrow');
+      const last = rows[rows.length - 1];
+      if(last && last.scrollIntoView) last.scrollIntoView({block: 'nearest'});
+    });
     note.textContent = 'Peak ' + rmCornerLabel(a) + '–' + rmCornerLabel(b) +
       ' added — now drag along its slope on the grade map.';
   });
@@ -42124,6 +42149,10 @@ function openRoofMeasure(quoteId){
   });
   document.getElementById('rmPanoLock').addEventListener('wheel', function(e){
     if(!rmPano) return;
+    /* ⭐ THE WHEEL SCROLLS THE PAGE (MR-49, 2026-12-07). Owner: "when I scroll up
+       and down it makes the houses smaller or bigger". Only a pinch or Ctrl +
+       wheel zooms the picture now; a plain wheel is left alone so the page moves. */
+    if(!(e.ctrlKey || e.metaKey)) return;
     e.preventDefault();
     const pov = rmPanoPov();
     const nz = Math.max(RM_WHEEL_ZOOM_MIN, Math.min(RM_WHEEL_ZOOM_MAX, pov.zoom + (e.deltaY < 0 ? 0.25 : -0.25)));
