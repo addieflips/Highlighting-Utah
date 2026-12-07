@@ -36732,6 +36732,13 @@ function rmEaveSide(eave){
          weaker answer but it is still an answer. */
       if(half > 0.5){
         if(Math.abs(across) / half > 0.55) return across > 0 ? 'left' : 'right';
+        /* ⭐ A DEEP LINE IN THE MIDDLE AT THE BACK IS THE BACK (2026-12-07). This
+           answered "front" for every deep line near the middle, wherever it sat front
+           to back - so the back wing of Melissa Maag's house, and the rakes of any
+           gable on the back, came on as front. Measured by depth the same way as a
+           gutter below, against the same 0.15 margin. */
+        const hd = rmHouseHalfWidth(toRoad);
+        if(hd > 0.5 && (mid.e * toRoad.e + mid.n * toRoad.n) / hd < -0.15) return 'back';
         return 'front';
       }
     }
@@ -36806,6 +36813,8 @@ const RM_SCAN_MIN_STEP_M = 1.5;   /* a line inside the roof shorter than this is
 const RM_SCAN_SNAP_M = 0.6;       /* two ends this close are one corner */
 const RM_SCAN_TWIN_M = 0.6;       /* a parallel line this close beside a longer one is the same edge */
 const RM_SCAN_Z_TOL_M = 0.5;      /* a line splits where its height is off its straight line by more than this */
+const RM_SCAN_SQUARE_DEG = 15;    /* a side within this of square to the house is laid exactly square */
+const RM_SCAN_SQUARE_MOVE_M = 1;  /* squaring never moves a corner further than this */
 
 /* A GeoTIFF as Google sends it: big- or little-endian, tiled or striped, deflate
    (8 or 32946) or uncompressed, one band of float32 or uint8. Anything else is
@@ -37008,16 +37017,27 @@ function rmScanEdges(dsm, mask, W, H, px, cx, cy){
   for(let i = 0; i < W * H && start < 0; i++) if(house[i]) start = i;
   const loop = [];
   {
-    let cx0 = start % W, cy0 = (start - cx0) / W, dir = 6, x = cx0, y = cy0;
+    /* ⚠ IT STOPS WHEN IT WOULD LEAVE THE START THE WAY IT FIRST LEFT IT (Jacob's
+       rule), not merely on getting back there. Where the start is the tip of a spur
+       one pixel wide, the walk passes through it on the way round, and stopping
+       there kept only the spur - a whole house's outline came back as nothing.
+       ⚠ AND IT SETS OFF EASTWARD. The start is the first roof pixel in reading order,
+       so the pixel to its west is open ground: dir = 0 makes that the pixel it "came
+       from", and the clockwise search then tries north-west round to east before
+       south-west. It was 6, which tried south-west first and, where the roof below
+       reaches further left, set the walk off the wrong way round the house. */
+    let cx0 = start % W, cy0 = (start - cx0) / W, dir = 0, x = cx0, y = cy0, first = -1;
     for(let guard = 0; guard < 4 * W * H; guard++){
-      loop.push(y * W + x);
-      let found = false;
+      let nd = -1, nx2 = 0, ny2 = 0;
       for(let k = 0; k < 8; k++){
         const d = (dir + 5 + k) % 8, xx = x + D8[d][0], yy = y + D8[d][1];
-        if(inGrid(xx, yy) && house[yy * W + xx]){ x = xx; y = yy; dir = d; found = true; break; }
+        if(inGrid(xx, yy) && house[yy * W + xx]){ nd = d; nx2 = xx; ny2 = yy; break; }
       }
-      if(!found) break;
-      if(x === cx0 && y === cy0 && loop.length > 2) break;
+      if(nd < 0){ loop.push(y * W + x); break; }
+      if(first < 0) first = nd;
+      else if(x === cx0 && y === cy0 && nd === first) break;
+      loop.push(y * W + x);
+      x = nx2; y = ny2; dir = nd;
     }
   }
   const pts = loop.map(function(i){
@@ -37092,6 +37112,68 @@ function rmScanEdges(dsm, mask, W, H, px, cx, cy){
     const sides = [];
     for(let i = 0; i < pts.length; i++) if(keep[i]) sides.push(i);
     for(let k = 1; k < sides.length; k++) dp(sides[k - 1], sides[k]);
+    /* ⭐ SQUARED TO THE HOUSE (2026-12-07). Owner, looking at the draft over the
+       aerial photo: "the lines are not on roofline tight." Straightening the ragged
+       mask kept its wander - a side drawn from one bump to the next sat a hand's width
+       off the eave and its corners were cut on the slant. Walls meet at right angles,
+       so the house's own two directions are found from its longest sides, every side
+       within RM_SCAN_SQUARE_DEG of one of them is laid exactly along it through the
+       middle of its own edge pixels (a median, so a bush or a bump does not pull it),
+       and each corner goes where the two sides meet.
+       ⚠ A SIDE THAT IS GENUINELY ON THE SLANT KEEPS ITS SLANT - a bay or a wall turned
+       on purpose is fitted through its own pixels, not forced square.
+       ⚠ AND NO CORNER MOVES MORE THAN RM_SCAN_SQUARE_MOVE_M. Two sides nearly in line
+       meet a long way off; such a corner just sits on the side's line instead. */
+    {
+      let s4 = 0, c4 = 0;
+      const fits = [];
+      for(let k = 1; k < sides.length; k++){
+        const i0 = sides[k - 1], i1 = sides[k];
+        let mx = 0, my = 0, m = 0;
+        for(let i = i0; i <= i1; i++){ mx += pts[i].x; my += pts[i].y; m++; }
+        mx /= m; my /= m;
+        let sxx = 0, syy = 0, sxy = 0;
+        for(let i = i0; i <= i1; i++){ const dx = pts[i].x - mx, dy = pts[i].y - my; sxx += dx * dx; syy += dy * dy; sxy += dx * dy; }
+        const a = 0.5 * Math.atan2(2 * sxy, sxx - syy), len = Math.hypot(pts[i1].x - pts[i0].x, pts[i1].y - pts[i0].y);
+        fits.push({i0: i0, i1: i1, a: a, len: len});
+        s4 += len * Math.sin(4 * a); c4 += len * Math.cos(4 * a);
+      }
+      const axis = Math.atan2(s4, c4) / 4, snapTol = RM_SCAN_SQUARE_DEG * Math.PI / 180;
+      const lines = fits.map(function(f){
+        let off = (f.a - axis) % (Math.PI / 2);
+        if(off > Math.PI / 4) off -= Math.PI / 2;
+        if(off < -Math.PI / 4) off += Math.PI / 2;
+        const a = Math.abs(off) <= snapTol ? f.a - off : f.a;
+        const ux = Math.cos(a), uy = Math.sin(a), nx0 = -uy, ny0 = ux;
+        const cs = [];
+        for(let i = f.i0; i <= f.i1; i++) cs.push(pts[i].x * nx0 + pts[i].y * ny0);
+        cs.sort(function(p, q){ return p - q; });
+        return {ux: ux, uy: uy, nx: nx0, ny: ny0, c: cs[cs.length >> 1]};
+      });
+      const onLine = function(L, P){ const t = P.x * L.ux + P.y * L.uy; return {x: t * L.ux + L.c * L.nx, y: t * L.uy + L.c * L.ny}; };
+      const maxMove = RM_SCAN_SQUARE_MOVE_M / px, moved = {};
+      /* corners between two sides: where the sides meet */
+      for(let k = 0; k < lines.length; k++){
+        const L1 = lines[k], L2 = lines[(k + 1) % lines.length], idx = fits[k].i1 % (pts.length - 1);
+        const P = pts[idx], det = L1.ux * L2.uy - L1.uy * L2.ux;
+        let Q = null;
+        if(Math.abs(det) > Math.sin(snapTol)){
+          /* p = c1 n1 + t u1 meets line 2: (c1 n1 + t u1) . n2 = c2 */
+          const t = (L2.c - L1.c * (L1.nx * L2.nx + L1.ny * L2.ny)) / (L1.ux * L2.nx + L1.uy * L2.ny);
+          Q = {x: L1.c * L1.nx + t * L1.ux, y: L1.c * L1.ny + t * L1.uy};
+        }
+        if(!Q || Math.hypot(Q.x - P.x, Q.y - P.y) > maxMove) Q = onLine(L1, P);
+        if(Math.hypot(Q.x - P.x, Q.y - P.y) <= maxMove) moved[idx] = Q;
+      }
+      /* a split inside one side (a gable's peak) sits on that side's line */
+      for(let k = 0; k < fits.length; k++)
+        for(let i = fits[k].i0 + 1; i < fits[k].i1; i++) if(keep[i]){
+          const Q = onLine(lines[k], pts[i]);
+          if(Math.hypot(Q.x - pts[i].x, Q.y - pts[i].y) <= maxMove) moved[i] = Q;
+        }
+      Object.keys(moved).forEach(function(i){ pts[i] = {x: moved[i].x, y: moved[i].y, z: pts[i].z, lit: pts[i].lit}; });
+      pts[pts.length - 1] = pts[0];
+    }
     const corners = [];
     for(let i = 0; i < pts.length; i++) if(keep[i]) corners.push(i);
     for(let c = 1; c < corners.length; c++){
@@ -37220,7 +37302,9 @@ function rmScanEdges(dsm, mask, W, H, px, cx, cy){
      most of its length is the same edge and is dropped. Longest first, so the
      line kept is always the one that saw more of the edge. */
   segs.sort(function(p, q){ return (q.outer ? 1 : 0) - (p.outer ? 1 : 0) || Math.hypot(q.b.x - q.a.x, q.b.y - q.a.y) - Math.hypot(p.b.x - p.a.x, p.b.y - p.a.y); });
-  const twin = RM_SCAN_TWIN_M / px, kept = [];
+  /* ⚠ PLUS HALF A PIXEL: with the outline squared onto the true edge, a strip exactly
+     RM_SCAN_TWIN_M wide measures that to a hair either side, and a hair must not split it. */
+  const twin = RM_SCAN_TWIN_M / px + 0.5, kept = [];
   segs.forEach(function(sg){
     const sx = sg.b.x - sg.a.x, sy = sg.b.y - sg.a.y, sl = Math.hypot(sx, sy);
     const covered = kept.some(function(k){
