@@ -70298,3 +70298,94 @@ suite('441. Member Export carries the house price, the feet and the house photos
     click.indexOf('memberExportLinkPhotos(ws') < click.indexOf('XLSX.writeFile'));
 }
 
+suite('442. Measure Roof - the back of the house is the back, and a turned house still has an outline');
+{
+  /* ⭐ Checked 2026-12-07 against the lines the office itself traced on 19 members'
+     quotes. Two faults in the draft, both run here.
+     1. A DEEP line (one running from the front of the house towards the back) near the
+        middle was called FRONT wherever it sat - so a back wing, a covered patio and
+        the rakes of a gable on the back came on as front. Of the drafted front, 56%
+        was something the office also drew; with the back called the back, 67%.
+     2. The outline walk set off south-west from the house's first pixel. Wherever the
+        row under that pixel reached further left - every corner of a house turned on
+        its plot - it walked three pixels and stopped, and the outline came back as
+        NOTHING. */
+  const LF_ = String.fromCharCode(10);
+  const pick = function(n){ return extractFn(admin, n) || ''; };
+  const sideFn = pick('rmEaveSide');
+  check('S442', 'rmEaveSide was found', sideFn.length > 500);
+  const api = new Function(
+    'let rmOrigin={lat:40.2969,lng:-111.6946};' + LF_ +
+    'let __cam={e:0,n:-20,u:2.5}; function rmCamLocal(){ return __cam; }' + LF_ +
+    'const RM_ROAD_MIN_M = 4; let rmRoadDir = null; let rmBuilding = null;' + LF_ +
+    ['rmMetresPerDeg', 'rmToLocal', 'rmToWorld', 'rmCamOnRoad', 'rmRoadDirection', 'rmHouseHalfWidth'].map(pick).join(LF_) + LF_ + sideFn + LF_ +
+    'return {side: rmEaveSide, house:function(b){ rmBuilding = b; }, toWorld: rmToWorld};')();
+  /* the road is due south; a house 20 m across the front and 10 m deep */
+  const c1 = api.toWorld({e: -10, n: -5, u: 0}), c2 = api.toWorld({e: 10, n: 5, u: 0});
+  api.house({sw: {lat: c1.lat, lng: c1.lng}, ne: {lat: c2.lat, lng: c2.lng}});
+  const deep = function(e, n1, n2){ return {a: api.toWorld({e: e, n: n1, u: 0}), b: api.toWorld({e: e, n: n2, u: 0})}; };
+  check('S442', 'RUN: a deep line in the middle at the BACK is a back line', api.side(deep(1, 1.5, 4.5)) === 'back', api.side(deep(1, 1.5, 4.5)));
+  check('S442', 'RUN: a deep line in the middle at the front is still front', api.side(deep(1, -4.5, -1.5)) === 'front', api.side(deep(1, -4.5, -1.5)));
+  check('S442', 'RUN: one in the middle that sits about halfway is still front - the margin is not a coin toss at the centre',
+    api.side(deep(1, -2.5, 2)) === 'front', api.side(deep(1, -2.5, 2)));
+  check('S442', 'RUN: a deep line out on a flank is still a side, front or back',
+    api.side(deep(9, -4, 3)) !== 'front' && api.side(deep(-9, 1.5, 4.5)) !== 'front' && api.side(deep(-9, 1.5, 4.5)) !== 'back');
+
+  const consts = (admin.match(/^const RM_SCAN_[A-Z_]+ = [^;]+;/gm) || []).join('\n');
+  const scan = new Function(consts + '\n' + pick('rmScanEdges') + '\nreturn rmScanEdges;')();
+  const W = 160, H = 120, PX = 0.1, G = 1400;
+  const run = function(inside){
+    const mask = new Uint8Array(W * H), dsm = new Float32Array(W * H);
+    for(let y = 0; y < H; y++) for(let x = 0; x < W; x++){ const i = y * W + x, k = inside(x, y); mask[i] = k ? 1 : 0; dsm[i] = k ? G + 3 : G; }
+    const r = scan(dsm, mask, W, H, PX, 80, 60);
+    return r.segs.filter(function(s){ return s.outer; }).reduce(function(t, s){ return t + Math.hypot(s.b.x - s.a.x, s.b.y - s.a.y) * PX; }, 0);
+  };
+  const turned = run(function(x, y){ return Math.abs(x - 80) + Math.abs(y - 60) <= 40; });
+  check('S442', 'RUN: a house turned 45 degrees on its plot has its whole outline (4 sides of 5.7 m)',
+    Math.abs(turned - 4 * 40 * Math.SQRT2 * PX) < 0.8, turned.toFixed(2) + ' m');
+  const stepped = run(function(x, y){ return (y === 30 && x >= 41 && x < 130) || (y > 30 && y < 90 && x >= 40 && x < 130); });
+  check('S442', 'RUN: and so does a house whose first row starts a pixel in from the row under it (9 m by 6 m)',
+    Math.abs(stepped - 30) < 0.8, stepped.toFixed(2) + ' m');
+  const square = run(function(x, y){ return x >= 30 && x < 130 && y >= 30 && y < 90; });
+  check('S442', 'RUN: a square house is unchanged (10 m by 6 m)', Math.abs(square - 32) < 0.5, square.toFixed(2) + ' m');
+  /* ⭐ SQUARED TO THE HOUSE. Owner: "the lines are not on roofline tight." A house
+     10 m by 6 m turned 30 degrees on its plot, its mask edge ragged by a few
+     centimetres: every corner of the draft has to land on the real corner. */
+  {
+    const W2 = 200, H2 = 200, ang = 30 * Math.PI / 180, ca = Math.cos(ang), sa = Math.sin(ang);
+    let sd = 3;
+    const rn = function(){ sd = (sd * 1103515245 + 12345) & 0x7fffffff; return sd / 0x7fffffff; };
+    const jag = []; for(let i = 0; i < 400; i++) jag.push((rn() - 0.5) * 0.25);
+    const turnedHouse = function(bevel){
+      const mask = new Uint8Array(W2 * H2), dsm = new Float32Array(W2 * H2);
+      for(let y = 0; y < H2; y++) for(let x = 0; x < W2; x++){
+        const dx = (x + 0.5 - 100) * PX, dy = (y + 0.5 - 100) * PX, u = dx * ca + dy * sa, v = -dx * sa + dy * ca;
+        let k = Math.abs(u) <= 5 + jag[(x * 7 + y * 13) % 400] && Math.abs(v) <= 3 + jag[(x * 11 + y * 3) % 400];
+        if(bevel && u > 2 && v > 3 - (u - 2) * Math.tan(Math.PI / 6)) k = false;   /* a wall cut across one corner at 30 degrees */
+        if(!bevel && v > 2.9 && v <= 3.35 && u > -3.5 && u < -1) k = true;   /* a shrub pushing the mask out 35 cm along 2.5 m */
+        const i = y * W2 + x; mask[i] = k ? 1 : 0; dsm[i] = k ? G + 3 : G;
+      }
+      return scan(dsm, mask, W2, H2, PX, 100, 100).segs.filter(function(s){ return s.outer; });
+    };
+    const segs = turnedHouse(false);
+    let worst = 0;
+    [[5, 3], [-5, 3], [-5, -3], [5, -3]].forEach(function(uv){
+      const kx = 100 + (uv[0] * ca - uv[1] * sa) / PX, ky = 100 + (uv[0] * sa + uv[1] * ca) / PX;
+      let b = Infinity;
+      segs.forEach(function(s){ [s.a, s.b].forEach(function(p){ b = Math.min(b, Math.hypot(p.x - kx, p.y - ky) * PX); }); });
+      worst = Math.max(worst, b);
+    });
+    check('S442', 'RUN: a turned house with a ragged edge and a shrub against one wall is four lines whose corners land within 6 cm of the real corners',
+      segs.length === 4 && worst < 0.06, segs.length + ' lines, worst corner ' + worst.toFixed(3) + ' m');
+    const bev = turnedHouse(true);
+    const slanted = bev.filter(function(s){
+      const a = Math.atan2(s.b.y - s.a.y, s.b.x - s.a.x) - ang;
+      const f = ((a % (Math.PI / 2)) + Math.PI / 2) % (Math.PI / 2);
+      const off = Math.min(Math.abs(f - Math.PI / 6), Math.abs(f - Math.PI / 3));
+      return off < 0.05 && Math.hypot(s.b.x - s.a.x, s.b.y - s.a.y) * PX > 3;
+    });
+    check('S442', 'RUN: a wall genuinely on the slant keeps its slant - it is not forced square', slanted.length === 1,
+      bev.length + ' lines, ' + slanted.length + ' on the slant');
+  }
+}
+

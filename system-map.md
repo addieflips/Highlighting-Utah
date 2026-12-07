@@ -695,7 +695,14 @@ it was photographed. A house Google has not scanned in detail falls back to the
 rougher boxes, and the note says so first. The roof's outline is straightened on the plan first and only then split where its height climbs, so a
 side of the house comes out as one line even where Google's mask edge is ragged (on Tanner
 Squires' roof it had come out as 46 short zig-zag pieces), and a line inside the roof
-shorter than 1.5 m (a vent, a pergola slat) is not drafted at all. **It is still a draft:** an untouched
+shorter than 1.5 m (a vent, a pergola slat) is not drafted at all. Each side is then squared to the house
+(2026-12-07, after Addie: "the lines are not on roofline tight"): a side within 15 degrees of square is laid exactly
+square through the middle of its own edge, and corners go where two sides meet, never more than a metre from where
+they were; a wall genuinely on the slant keeps its slant. A house turned on its plot used to come back with no outline
+at all (the walk round the roof set off the wrong way); it does not now. And a line running front-to-back in the middle
+of the house at the BACK (a back wing, a covered patio) is called back, not front. Checked against the lines the office
+itself traced on 19 members: of the drafted front, 67% is something the office drew, up from 56%; the draft still finds
+only about two thirds of what the office draws, so **it is still a draft:** an untouched
 drafted line counts as Google's guess until you touch it, exactly as before, and it
 has not yet been checked against houses whose hung feet are known. Cost: Google
 charges for this scan past 1,000 houses a month (about 7½ cents a house after that);
