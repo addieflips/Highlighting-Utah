@@ -36805,9 +36805,10 @@ function rmResideSuggestions(){
 
    ⚠ A LINE IS AN EDGE OF THE MODEL, NOT A GUESS AT THE PICTURE. Nothing here
    reads pixels; the satellite-edge snapping that once chased the picture is
-   still in the file and still not run. The model is in true positions and the
-   drafted lines are drawn on BOTH pictures (rmPaintStreet), so a line that
-   lands off the roof is visible there and can be dragged on either. */
+   still in the file and still not run. The drafted lines are drawn on the sky
+   view only: they were drawn on the street photo too for one evening (MR-44)
+   and came off it (MR-45), because without lining the model up to the photo
+   they landed in the sky. See rmPaintStreet. */
 function rmDraftOutline(){
   const note = document.getElementById('rmDraftNote');
   const say = function(t){ if(note){ note.textContent = t; note.style.display = t ? '' : 'none'; } };
@@ -38917,33 +38918,22 @@ function rmPaintStreet(){
   const parts = [];
   const pts = [];
   const here = rmStreetDotsHere();
-  /* ⭐ THE DRAFTED LINES ARE DRAWN HERE TOO (2026-12-06, MR-44). Owner: "can we
-     make it that you snap a pic of the house then outline so you don't have to
-     guess were the house is on satelite based on trajectory." The street photo
-     IS the picture Google took, and a drafted line projected onto it says which
-     roof the line is on. MR-06 stands for everything placed by hand: only runs
-     the model drafted (r.suggested) are drawn, never rmCorners, never the
-     wireframe, never a traced run. Clicking one toggles it (data-rmtoggle, read
-     by the layer's click handler), dragging an end moves it (the pano mousedown
-     handler already walks rmRuns). The projection is rmSvProject's own. */
-  const cam = rmCamLocal();
-  if(cam && rmOrigin){
-    rmRuns.forEach(function(r, idx){
-      if(!r.suggested) return;
-      if(!rmRunFacesCamera(r)) return;
-      const rp = r.path.map(function(p){ return rmSvProject(p, W, H, pov, cam); });
-      if(rp.length < 2 || rp.some(function(q){ return !q; })) return;
-      const on = rmRunIsOn(r);
-      const colour = on ? RM_TYPES[r.type].color : '#9aa4b0';
-      const d = rp.map(function(q, i){ return (i ? 'L' : 'M') + q.x + ' ' + q.y; }).join(' ');
-      parts.push('<path d="'+d+'" fill="none" stroke="rgba(0,0,0,.45)" stroke-width="'+(on ? 4 : 3)+'" stroke-linecap="round"/>');
-      parts.push('<path d="'+d+'" fill="none" stroke="'+colour+'" stroke-width="'+(on ? 2 : 1.4)+'"'+(on ? '' : ' stroke-dasharray="6 5" opacity=".65"')+' stroke-linecap="round"/>');
-      if(!rmDrawing && !rmWallPicking){
-        parts.push('<path d="'+d+'" fill="none" stroke="rgba(0,0,0,0)" stroke-width="20" style="pointer-events:stroke; cursor:pointer;" data-rmtoggle="'+idx+'"></path>');
-      }
-      if(on) rp.forEach(function(q){ parts.push('<circle cx="'+q.x+'" cy="'+q.y+'" r="'+RM_DOT_R+'" fill="#fff" stroke="'+colour+'" stroke-width="1.6"/>'); });
-    });
-  }
+  /* ⛔ DRAFTED LINES ARE NOT DRAWN HERE (2026-12-06, MR-45, the same evening
+     MR-44 put them here). Owner, sending a screenshot of a drafted line running
+     from the gable wall up into the sky: "This is the problem." Asked whether to
+     take them off the photo: "You can".
+     ⚠ THE REASON IS WORTH KEEPING, because the idea will come back. A drafted
+     line is Google's roof model, and drawing it on the photo needs three things
+     to agree: where Google's car stood, which way its camera pointed, and how
+     high the roof is. A few feet off on any of them and the line leaves the
+     house, which reads as the tool being broken. The model's faces are also
+     compass-aligned BOXES, not the roof's real shape (see rmFaceEdgeLine), so
+     even a perfect camera would put the line beside the gutter.
+     ⚠ IT COMES BACK ONLY WITH A LINE-UP. If the model is ever registered to the
+     photo (two corners clicked, or a vision model finding the roofline), drawing
+     drafted lines here becomes honest again; MR-44's projection code is in git
+     at 56502fb. Until then this pane draws its own marks and nothing else, which
+     is MR-06 as it stood before MR-44. */
   here.forEach(function(d){
     const q = rmStreetDotPixel(d, W, H, pov);
     pts.push(q);          /* null keeps the numbering honest when one is off screen */
@@ -40712,15 +40702,8 @@ function openRoofMeasure(quoteId){
   };
   document.getElementById('rmDrawBtn').addEventListener('click', function(){ rmSetDrawing(!rmDrawing); });
   document.getElementById('rmDraftBtn').addEventListener('click', function(){ rmDraftOutline(); });
-  /* A drafted line on the street photo toggles on a click, the same as its
-     twin on the map (MR-44). The layer itself takes no pointer events; only the
-     wide invisible stroke rmPaintStreet draws over each drafted line does. */
-  document.getElementById('rmSvLayer').addEventListener('click', function(e){
-    const t = e.target && e.target.closest ? e.target.closest('[data-rmtoggle]') : null;
-    if(!t) return;
-    e.stopPropagation();
-    rmToggleRun(Number(t.dataset.rmtoggle));
-  });
+  /* ⛔ No click handler on the street layer: drafted lines are not drawn there
+     (MR-45), so there is nothing on it to click. */
   /* Clicks are read off the lock layers, which is what lets the views
      underneath be completely inert while a line is being drawn. */
   document.getElementById('rmMapLock').addEventListener('click', function(e){
