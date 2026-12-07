@@ -70213,3 +70213,51 @@ suite('439. Measure Roof - the pictures take the room that is left, and the side
     /<div id="rmSidesBar"[^>]*>\s*<div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">\s*<span[^>]*>Sides of the house<\/span>/.test(step1));
 }
 
+suite('440. Measure Roof - a ragged roof edge is still one line a side (MR-46)');
+{
+  /* ⭐ Found on Tanner Squires' roof, 2026-12-06: Google's rooftop mask has a ragged
+     edge, and straightening it in plan and height together at 0.2 m kept every bump -
+     46 drafted pieces averaging under six feet, neighbours turning 30 to 77 degrees
+     against each other. The outline is straightened on the plan first, at
+     RM_SCAN_OUTLINE_TOL_M, and split by height after. Run here on a flat-topped house
+     whose north edge is ragged the way that mask was, plus a raised box a metre across
+     that is not a roof (the vent / pergola-slat case). */
+  const consts = (admin.match(/^const RM_SCAN_[A-Z_]+ = [^;]+;/gm) || []).join('\n');
+  const edgesSrc = extractFn(admin, 'rmScanEdges') || '';
+  check('S440', 'rmScanEdges and its constants were found', edgesSrc.length > 2000 && /RM_SCAN_OUTLINE_TOL_M/.test(consts) && /RM_SCAN_MIN_STEP_M/.test(consts));
+  const scan = new Function(consts + '\n' + edgesSrc + '\nreturn rmScanEdges;')();
+  const W = 160, H = 120, PX = 0.1, G = 1400;
+  let seed = 7;
+  const rnd = function(){ seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+  /* the north edge wanders up and down by up to two pixels, in runs of 3 to 6 */
+  const top = [];
+  for(let x = 0; x < W;){ const run = 3 + Math.floor(rnd() * 4), off = Math.floor(rnd() * 5) - 2; for(let k = 0; k < run && x < W; k++, x++) top[x] = 30 + off; }
+  function house(o){
+    const mask = new Uint8Array(W * H), dsm = new Float32Array(W * H);
+    for(let y = 0; y < H; y++) for(let x = 0; x < W; x++){
+      const i = y * W + x;
+      const inside = x >= 30 && x < 130 && y < 90 && y >= (o.ragged ? top[x] : 30);
+      mask[i] = inside ? 1 : 0;
+      dsm[i] = inside ? G + 3 : G;
+      if(inside && o.box && x >= 70 && x < 81 && y >= 55 && y < 66) dsm[i] = G + 4.5;
+    }
+    return scan(dsm, mask, W, H, PX, 80, 60);
+  }
+  const north = function(r){ return r.segs.filter(function(s){ return s.outer && s.a.y < 36 && s.b.y < 36; }); };
+  const flat = function(s){ return Math.hypot(s.b.x - s.a.x, s.b.y - s.a.y) * PX; };
+  const clean = house({}), ragged = house({ragged: true});
+  const nc = north(clean), nr = north(ragged);
+  check('S440', 'RUN: the clean house has its north side as one line', nc.length === 1 && Math.abs(flat(nc[0]) - 10) < 0.2, JSON.stringify(nc.map(flat)));
+  check('S440', 'RUN: a north side ragged by two pixels is still one line, not a run of zig-zags',
+    nr.length === 1 && Math.abs(flat(nr[0]) - 10) < 0.3, nr.length + ' pieces: ' + JSON.stringify(nr.map(flat)));
+  const total = function(r){ return r.segs.reduce(function(t, s){ return t + Math.hypot(flat(s), s.b.z - s.a.z); }, 0); };
+  check('S440', 'RUN: and the whole outline is within 2% of the clean one (32 m round)',
+    Math.abs(total(ragged) - total(clean)) / total(clean) < 0.02, total(ragged).toFixed(2) + ' vs ' + total(clean).toFixed(2));
+  const boxed = house({box: true});
+  check('S440', 'RUN: a raised box a metre across inside the roof is drafted as nothing',
+    boxed.segs.length === clean.segs.length && !boxed.segs.some(function(s){ return !s.outer; }),
+    JSON.stringify(boxed.segs.filter(function(s){ return !s.outer; }).map(flat)));
+  check('S440', 'the floor for a line inside the roof is longer than a vent and shorter than a real step',
+    (function(){ const m = consts.match(/RM_SCAN_MIN_STEP_M = ([\d.]+)/); return !!m && +m[1] >= 1 && +m[1] <= 2.5; })());
+}
+

@@ -692,7 +692,10 @@ tree is standing over, finds where an upper roof stands over a lower one, and gi
 every line its height from the scan, so a sloped gable edge counts at its true length
 rather than its width across. The note under the button names the scan and the month
 it was photographed. A house Google has not scanned in detail falls back to the
-rougher boxes, and the note says so first. **It is still a draft:** an untouched
+rougher boxes, and the note says so first. The roof's outline is straightened on the plan first and only then split where its height climbs, so a
+side of the house comes out as one line even where Google's mask edge is ragged (on Tanner
+Squires' roof it had come out as 46 short zig-zag pieces), and a line inside the roof
+shorter than 1.5 m (a vent, a pergola slat) is not drafted at all. **It is still a draft:** an untouched
 drafted line counts as Google's guess until you touch it, exactly as before, and it
 has not yet been checked against houses whose hung feet are known. Cost: Google
 charges for this scan past 1,000 houses a month (about 7½ cents a house after that);
