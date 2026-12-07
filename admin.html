@@ -6657,7 +6657,7 @@
                               </div><!-- /step 1 -->
 
                 <div class="rm-step" id="rmStepPeaks">
-                <div class="rm-stephead"><span class="rm-stepnum">2</span><span>Peaks and grade</span><span class="rm-stepsub">If the roof has gables, name each peak by the two lettered dots it sits between and press Add a peak. Then press Measure the grade and drag along a sloping roof edge in the street photo. No peaks? Just press Next.</span></div>
+                <div class="rm-stephead"><span class="rm-stepnum">2</span><span>Peaks and grade</span><span class="rm-stepsub">If the roof has gables, press Add a peak and click the edge under the gable on the sky picture. Then drag along its slope in the street photo, or type its pitch. No peaks? Just press Next.</span></div>
                 <!-- ⭐ PEAKS, NAMED BY THE TWO DOTS THEY SIT BETWEEN. Owner:
                      ⭐ AT THE TOP OF STEP 2, ADD ROW FIRST (2026-12-07). Owner: "why can I only add one
                      peak?" The second one WAS added - but this step is a 172px box that scrolls inside
@@ -6669,12 +6669,12 @@
                      points and the grade and calculates it." -->
                 <div class="rm-part">
                   <div class="rm-lbl">Peaks</div>
+                  <!-- ⭐ NO LETTERS TO TYPE (2026-12-07, MR-52). Owner: "simplify peaks"; her spec: "Remove
+                       unnecessary peak naming and complicated A-B, B-C labeling". Press the button, then click
+                       the edge under the gable on the sky picture - the two dots at its ends are found for you. -->
                   <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:4px;">
-                    <span style="font-size:11.5px; color:var(--slate);">between</span>
-                    <input id="rmPeakA" maxlength="1" placeholder="A" style="width:34px; text-transform:uppercase; padding:3px 5px; font-size:12px;">
-                    <span style="font-size:11.5px; color:var(--slate);">and</span>
-                    <input id="rmPeakB" maxlength="1" placeholder="B" style="width:34px; text-transform:uppercase; padding:3px 5px; font-size:12px;">
                     <button type="button" class="btn btn-outline btn-sm" id="rmPeakAddBtn" style="padding:4px 10px; font-size:11px;">Add a peak</button>
+                    <span style="font-size:11.5px; color:var(--slate);">then click the edge under the gable on the sky picture</span>
                   </div>
                   <div id="rmPeakList"></div>
                   <div id="rmPeakNote" style="font-size:11.5px; color:var(--slate); margin-top:4px;"></div>
@@ -32785,7 +32785,7 @@ function rmBuildWhenReady(){
   if(status){
     rmRenderCornerBar();
     status.textContent = 'Click along the roofline on the sky view to place dots. ' +
-      'They join up in the order you place them and are lettered A, B, C… so a peak can name the two it sits between. ' +
+      'They join up in the order you place them; peaks are added in step 2 by clicking the edge under them. ' +
       'Backspace takes the last one back.';
   }
   return guessed;
@@ -38092,6 +38092,35 @@ function rmPeakExtraFraction(gradePct){
    from above is therefore exact, which is the whole reason the sky view is the
    one that measures. */
 let rmPeaks = [];
+/* ⭐ A PEAK IS PICKED BY CLICKING THE EDGE UNDER IT (2026-12-07, MR-52). Owner: "simplify peaks".
+   A peak is still stored as the two dots at the ends of its span - every saved quote, the
+   span, the grade and the restore keep working - but nobody types their letters any more:
+   rmPeakEdgeAt finds the traced edge nearest the click, between two dots that are joined on
+   the map (consecutive switched-on dots of one strand, exactly what rmCornersToRun draws).
+   ⚠ NOTHING WITHIN RM_PEAK_PICK_M OF THE CLICK IS NO EDGE, never the nearest one anywhere:
+   a peak put on the wrong side of the house adds real footage nobody can see is wrong. */
+const RM_PEAK_PICK_M = 3;
+let rmPeakPicking = false;
+function rmPeakEdgeAt(pt){
+  if(!pt || !rmOrigin) return null;
+  const q = rmToLocal(pt.lat, pt.lng, 0);
+  const strands = {};
+  rmCorners.forEach(function(c, i){
+    if(!c || !c.on) return;
+    const k = c.band || 0;
+    (strands[k] = strands[k] || []).push(i);
+  });
+  let best = null, bd = RM_PEAK_PICK_M;
+  Object.keys(strands).forEach(function(k){
+    const ix = strands[k];
+    for(let j = 1; j < ix.length; j++){
+      const a = rmCorners[ix[j - 1]], b = rmCorners[ix[j]];
+      const d = rmDistToSegment(q, rmToLocal(a.lat, a.lng, 0), rmToLocal(b.lat, b.lng, 0));
+      if(d < bd){ bd = d; best = {a: ix[j - 1], b: ix[j]}; }
+    }
+  });
+  return best;
+}
 function rmPeakSpanFeet(pk){
   const a = rmCorners[pk && pk.a], b = rmCorners[pk && pk.b];
   if(!a || !b || !rmOrigin) return 0;
@@ -39081,7 +39110,7 @@ function rmSetDrawing(on){
        instruction the button used to. */
     hint.innerHTML = rmRuns.length
       ? 'Click the roofline again for another side — each one is listed below with its own footage, and the &times; removes it.'
-      : '<strong>Click along the roofline</strong> on the sky view. Each dot is lettered A, B, C&hellip; and a peak is named by the two it sits between. Backspace takes one back.';
+      : '<strong>Click along the roofline</strong> on the sky view, corner to corner. Backspace takes one back. Peaks come next, in step 2.';
   }
   const lock = rmDrawing || rmWallPicking;
   /* Sky takes clicks whenever we are drawing; Street only once the wall is
@@ -40074,7 +40103,7 @@ function rmForgetLastHouse(){
   /* ⚠ THE PEAKS GO WITH THE DOTS. A peak is a pair of corner numbers, so one
      left behind points at whatever dot later takes that number — on the next
      house. rmPeaks was cleared NOWHERE in this file before 2026-08-30. */
-  rmCorners = []; rmPeaks = []; rmCurrentBand = 0; rmCandidates = [];
+  rmCorners = []; rmPeaks = []; rmPeakPicking = false; rmCurrentBand = 0; rmCandidates = [];
   rmClearCornerMarkers();
   rmRenderCornerBar();
   /* the roof model and everything derived from it */
@@ -40135,7 +40164,7 @@ async function rmLoadAddress(){
   rmFramed = false; rmRoadDir = null;
   /* ⚠ AND HERE — see the note at the other clearing site. A peak cannot outlive
      the corners it names. */
-  rmCorners = []; rmPeaks = []; rmCornerMode = 'dot'; rmSwapFrom = null; rmCurrentBand = 0;
+  rmCorners = []; rmPeaks = []; rmPeakPicking = false; rmCornerMode = 'dot'; rmSwapFrom = null; rmCurrentBand = 0;
   /* A BOUNDED wait. If the road photo has not settled in ten seconds it is not
      coming in time to be useful, and a blank panel helps nobody - draw from the
      map and say so on the status line. */
@@ -41211,6 +41240,7 @@ let rmStepNow = 1;
 function rmGoStep(n){
   n = Math.max(1, Math.min(3, Number(n) || 1));
   rmStepNow = n;
+  if(n !== 2 && rmPeakPicking && window.rmSetPeakPicking) window.rmSetPeakPicking(false);
   ['rmStepTrace', 'rmStepPeaks', 'rmStepFinish'].forEach(function(id, i){
     const el = document.getElementById(id);
     if(el) el.classList.toggle('rm-on', i + 1 === n);
@@ -41663,6 +41693,8 @@ function openRoofMeasure(quoteId){
     if(e.shiftKey) return;
     const w = rmMapPixelToWorld(e.clientX, e.clientY, this.getBoundingClientRect());
     if(!w) return;
+    /* MR-52: while Add a peak is waiting, a click picks the edge under the gable and places no dot. */
+    if(rmPeakPicking){ rmPickPeakAt(w); return; }
     /* ⭐ THERE IS ONE KIND OF POINT NOW, AND IT IS A LETTERED CORNER
        (2026-08-28). This used to read `&& !rmDrawing`, so pressing the button
        marked START MEASURING took you OUT of placing corners and into a
@@ -41753,7 +41785,7 @@ function openRoofMeasure(quoteId){
       if(note){
         note.textContent = rmCorners.length + (rmCorners.length === 1 ? ' dot' : ' dots') +
           ' — last ' + rmCornerLabel(rmCorners.length - 1);
-        note.title = 'Backspace takes one back. A peak is named by the two letters it sits between.';
+        note.title = 'Backspace takes one back. Peaks are added in step 2 by clicking the edge under them.';
       }
       return;
     }
@@ -41893,7 +41925,7 @@ function openRoofMeasure(quoteId){
     const box = document.getElementById('rmGradePaneBox');
     if(box) box.style.display = 'block';
     const head = document.getElementById('rmGradeHead');
-    if(head) head.textContent = 'peak ' + rmCornerLabel(pk.a) + '–' + rmCornerLabel(pk.b);
+    if(head) head.textContent = 'peak ' + (i + 1);
     const a = rmCorners[pk.a], b = rmCorners[pk.b];
     if(a && b && window.google && google.maps){
       const mid = {lat: (a.lat + b.lat) / 2, lng: (a.lng + b.lng) / 2};
@@ -41942,7 +41974,7 @@ function openRoofMeasure(quoteId){
       const frac = rmPeakExtraFraction(pk && pk.grade);
       const own = isFinite(pk && pk.grade) && pk.grade > 0;
       return '<div class="rm-runrow"><span>' +
-        rmCornerLabel(pk.a) + ' &ndash; ' + rmCornerLabel(pk.b) +
+        'Peak ' + (i + 1) +
         ' <span style="opacity:.6;">' + rmFmtFeet(span) + ' across</span>' +
         /* ⭐ TYPE THE ANGLE. Owner opened with "24 feet 45 degree angle" — she
            knows her own gables, and a typed pitch carries no projection error. */
@@ -41982,21 +42014,45 @@ function openRoofMeasure(quoteId){
       });
     });
   }
-  document.getElementById('rmPeakAddBtn').addEventListener('click', function(){
+  /* ⭐ ADD A PEAK WAITS FOR ONE CLICK ON THE SKY PICTURE (MR-52). Pressed again, or Escape,
+     or leaving step 2, it stops waiting. */
+  function rmSetPeakPicking(on){
+    rmPeakPicking = !!on;
+    /* The grade view sits where the sky picture was; it is closed so there is an edge to click. */
+    if(rmPeakPicking && rmGradeFor >= 0) rmCloseGrade();
+    const btn = document.getElementById('rmPeakAddBtn');
+    if(btn){ btn.textContent = rmPeakPicking ? 'Cancel' : 'Add a peak'; btn.classList.toggle('on', rmPeakPicking); }
     const note = document.getElementById('rmPeakNote');
-    const aEl = document.getElementById('rmPeakA'), bEl = document.getElementById('rmPeakB');
-    const a = rmCornerAt(aEl.value), b = rmCornerAt(bEl.value);
-    /* ⚠ REFUSED RATHER THAN ADDED EMPTY. A peak between dots that are not there
-       would sit in the list adding nothing, which reads as a peak worth nothing
-       rather than as one never entered. */
-    if(a < 0 || b < 0){
-      note.textContent = 'Name two dots that are on the map — ' +
-        (rmCorners.length ? 'there are ' + rmCorners.length + ' so far.' : 'there are none yet.');
+    if(note) note.textContent = rmPeakPicking ? 'Now click the edge under the gable on the sky picture.' : '';
+  }
+  window.rmSetPeakPicking = rmSetPeakPicking;
+  function rmPickPeakAt(w){
+    const edge = rmPeakEdgeAt(w);
+    /* ⚠ A MISS KEEPS WAITING and says so, rather than placing a dot the office did not mean. */
+    if(!edge){
+      const note = document.getElementById('rmPeakNote');
+      if(note) note.textContent = 'That is not on a traced edge — click right on the line under the gable.';
       return;
     }
-    if(a === b){ note.textContent = 'A peak sits between two different dots.'; return; }
+    rmSetPeakPicking(false);
+    rmAddPeakOn(edge.a, edge.b);
+  }
+  document.getElementById('rmPeakAddBtn').addEventListener('click', function(){
+    if(rmPeakPicking){ rmSetPeakPicking(false); return; }
+    /* ⚠ REFUSED RATHER THAN WAITING FOR NOTHING: a peak sits on a traced edge. */
+    if(rmCorners.filter(function(c){ return c && c.on; }).length < 2){
+      document.getElementById('rmPeakNote').textContent = 'Trace the roofline in step 1 first — a peak sits on one of its edges.';
+      return;
+    }
+    rmSetPeakPicking(true);
+  });
+  function rmAddPeakOn(a, b){
+    const note = document.getElementById('rmPeakNote');
+    if(rmPeaks.some(function(pk){ return (pk.a === a && pk.b === b) || (pk.a === b && pk.b === a); })){
+      note.textContent = 'That edge already has a peak.';
+      return false;
+    }
     rmPeaks.push({a: a, b: b});
-    aEl.value = ''; bEl.value = '';
     rmRenderResults();
     /* ⭐ AND STRAIGHT TO THE GRADE. Owner: "after you finish making a peak in the
        system then it automatically takes you to use the tool to find the grade."
@@ -42012,9 +42068,9 @@ function openRoofMeasure(quoteId){
       const last = rows[rows.length - 1];
       if(last && last.scrollIntoView) last.scrollIntoView({block: 'nearest'});
     });
-    note.textContent = 'Peak ' + rmCornerLabel(a) + '–' + rmCornerLabel(b) +
-      ' added — now drag along its slope on the grade map.';
-  });
+    note.textContent = 'Peak ' + rmPeaks.length + ' added — now drag along its slope on the grade map, or type its pitch.';
+    return true;
+  }
   document.getElementById('rmGradeBtn').addEventListener('click', function(){
     /* Re-measure the grade of the last peak, for when the first drag missed. */
     if(rmGradeArmed){ rmCloseGrade(); return; }
@@ -42048,7 +42104,7 @@ function openRoofMeasure(quoteId){
          shallow and she knows her own gables. */
       if(note && pk){
         const spanFt = rmPeakSpanFeet(pk);
-        note.textContent = 'Peak ' + rmCornerLabel(pk.a) + '–' + rmCornerLabel(pk.b) +
+        note.textContent = 'Peak ' + (rmPeaks.indexOf(pk) + 1) +
           ' at ' + Math.round(rmGradeToDeg(g)) + '° (' + Math.round(g) + '% grade) — the slope runs ' +
           rmFmtFeet(spanFt / Math.cos(Math.atan(g / 100))) + ' across a ' + rmFmtFeet(spanFt) +
           ' span, so +' + rmFmtFeet(rmPeakFeet(pk)) + '. Not the pitch you know it to be? Type the angle on its row.';
@@ -42685,7 +42741,8 @@ function openRoofMeasure(quoteId){
          nothing at all - and pressing the draw button did not help, because
          the click after it was swallowed too. Escape is the way out of
          everything else here and it has to be the way out of this. */
-      if(rmWallPicking){ rmWallPicking = false; rmWallPts = []; rmSetDrawing(false); rmPaintStreet(); }
+      if(rmPeakPicking) rmSetPeakPicking(false);
+      else if(rmWallPicking){ rmWallPicking = false; rmWallPts = []; rmSetDrawing(false); rmPaintStreet(); }
       else if(rmDrawing) rmSetDrawing(false);
       else document.getElementById('rmCloseBtn').click();
     } else if(k === 'ArrowLeft' || k === 'ArrowRight' || k === 'ArrowUp' || k === 'ArrowDown'){
