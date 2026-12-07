@@ -30426,6 +30426,8 @@ suite('Suite 108. The Edit Customer save, actually run');
         '\nreturn carriedPaymentOnBillToChange;')(),
       extractCleanCity: () => 'Highland', generatePortalToken: () => 'tok',
       geocodeAddress: async () => ({lat: 40, lng: -111}),
+      /* [[QT-61]] lifted, never stubbed: the save asks it before any address lookup */
+      quoteMeasuredSpot: new Function(extractFn(admin, 'quoteStreetKey') + String.fromCharCode(10) + extractFn(admin, 'quoteMeasuredSpot') + String.fromCharCode(10) + 'return quoteMeasuredSpot;')(),
       quoteStage: () => 'send',
       /* ⚠ THE FOUR SIDES HELPERS, LIFTED — NOT STUBBED (2026-09-10, [[OPT-05]]). This
          list is the extraction trap CLAUDE.md names by number: the save handler now
@@ -60075,6 +60077,8 @@ function addCustHarness(opts) {
     deleteDoc: async ref => { delete store[ref.path]; },
     serverTimestamp: () => 'TS',
     geocodeAddress: () => geo.gate || Promise.resolve({ lat: 40.3, lng: -111.8 }),
+    /* [[QT-61]] lifted, never stubbed: the save asks it before any address lookup */
+    quoteMeasuredSpot: new Function(extractFn(admin, 'quoteStreetKey') + String.fromCharCode(10) + extractFn(admin, 'quoteMeasuredSpot') + String.fromCharCode(10) + 'return quoteMeasuredSpot;')(),
     /* ⚠ A STUB ON PURPOSE: Suite 10 RUNS the real syncPayerInvoice. What is claimed here is
        only that the save ASKS it, and that nothing the save writes afterwards undoes it. It
        rebuilds the way the real one does in the part that matters — every house on the key
@@ -70387,5 +70391,59 @@ suite('442. Measure Roof - the back of the house is the back, and a turned house
     check('S442', 'RUN: a wall genuinely on the slant keeps its slant - it is not forced square', slanted.length === 1,
       bev.length + ' lines, ' + slanted.length + ' on the slant');
   }
+}
+
+suite('443. A customer made from a measured quote is pinned on the house that was measured (QT-61)');
+{
+  /* Addie, 2026-12-07, shown customer pins that were off (one 32 km away in Salt Lake):
+     "just keep as is. But all future quotes should be right." The office found the house
+     in Measure Roof and traced it, so that is where the customer is pinned. */
+  const spotSrc = (extractFn(admin, 'quoteStreetKey') || '') + '\n' + (extractFn(admin, 'quoteMeasuredSpot') || '');
+  check('S443', 'quoteStreetKey and quoteMeasuredSpot were found', spotSrc.length > 600);
+  const spot = new Function(spotSrc + '\nreturn quoteMeasuredSpot;')();
+  const run = function(pts, include){ return {include: include, path: pts.map(function(p){ return {lat: p[0], lng: p[1], h: 3}; })}; };
+  const q = {street: '4695 W Daisy Lane', city: 'Cedar Hills', address: '4695 W Daisy Lane, Cedar Hills 84062',
+    measurement: {origin: {lat: 40.4245, lng: -111.8139}, runs: [run([[40.4144, -111.7712], [40.4146, -111.7710]], true), run([[41, -112]], false)]}};
+  const got = spot(q, '4695 W Daisy Lane');
+  check('S443', 'RUN: the pin is the middle of the traced lines, not where the tool was opened',
+    !!got && Math.abs(got.lat - 40.4145) < 1e-9 && Math.abs(got.lng + 111.7711) < 1e-9, JSON.stringify(got));
+  check('S443', 'RUN: a line switched off in the drawing does not move the pin', !!got && got.lat < 40.5);
+  check('S443', 'RUN: "Lane" and "Ln" and a trailing city are the same street',
+    !!spot(q, '4695 W Daisy Ln') && !!spot(q, '4695 w daisy lane, Cedar Hills, UT 84062'));
+  check('S443', 'RUN: a street changed on the way in is NOT given the old drawing', spot(q, '4697 W Daisy Lane') === null);
+  check('S443', 'RUN: a quote with no drawing gives nothing, so the address is looked up as before',
+    spot({street: '4695 W Daisy Lane'}, '4695 W Daisy Lane') === null &&
+    spot({street: '4695 W Daisy Lane', measurement: {runs: []}}, '4695 W Daisy Lane') === null);
+  check('S443', 'RUN: a quote added by hand with only an address line still matches its street',
+    !!spot({address: '790 Healey blvd', measurement: q.measurement}, '790 Healey Blvd'));
+
+  /* the wiring: both saves ask it first and only look the address up when it has no answer */
+  const subStart = admin.indexOf("document.getElementById('routeAddressForm').addEventListener('submit'");
+  const sub = subStart > -1 ? admin.slice(subStart, admin.indexOf('const pinFailed = coords.lat === null;', subStart)) : '';
+  check('S443', 'the Add Customer save keeps the quote it read and pins from its drawing before any lookup',
+    /fromQuoteData = dupCheckData;/.test(sub) &&
+    /const measuredSpot = fromQuoteData \? quoteMeasuredSpot\(fromQuoteData, street\) : null;\s*if\(measuredSpot\) coords = measuredSpot;\s*else try\{\s*coords = await geocodeAddress\(fullAddress\);/.test(sub));
+  check('S443', 'and a re-quote applied for somebody who moved is pinned from its own drawing first',
+    /\(rqItem && quoteMeasuredSpot\(rqItem\.data, newAddress\)\) \|\| await geocodeAddress\(newAddress\)/.test(admin));
+  /* and RUN: a real conversion through the Add Customer save (the Suite 421 harness),
+     where the address lookup would answer somewhere else entirely */
+  pendingAsync.push((async function(){
+    const h = addCustHarness();
+    const traced = {runs: [{include: true, path: [{lat: 40.4144, lng: -111.7712, h: 3}, {lat: 40.4146, lng: -111.7710, h: 3}]}]};
+    const qm = quoteFixture421('Amber Jensen', '8015552101', {measurement: traced});
+    h.store['quotes/qm'] = Object.assign({}, qm);
+    h.autoConvert('qm', qm, 'White'); await h.settle();
+    const amber = h.customers().find(c => c.name === 'Amber Jensen');
+    check('S443', 'RUN: converting a measured quote pins the customer on the measured house, not on the lookup',
+      !!amber && Math.abs(amber.lat - 40.4145) < 1e-9 && Math.abs(amber.lng + 111.7711) < 1e-9 && amber.needsGeocode === false,
+      JSON.stringify(amber && {lat: amber.lat, lng: amber.lng, needsGeocode: amber.needsGeocode}));
+    const h2 = addCustHarness();
+    const qn = quoteFixture421('Debra Edmunds', '8015552102');
+    h2.store['quotes/qn'] = Object.assign({}, qn);
+    h2.autoConvert('qn', qn, 'White'); await h2.settle();
+    const debra = h2.customers().find(c => c.name === 'Debra Edmunds');
+    check('S443', 'RUN: a quote nobody measured is looked up by its address, as before',
+      !!debra && debra.lat === 40.3 && debra.lng === -111.8, JSON.stringify(debra && {lat: debra.lat, lng: debra.lng}));
+  })());
 }
 

@@ -43956,6 +43956,36 @@ function ensureUtahInText(addressText){
   if(/\bUT\b|\bUtah\b/i.test(t)) return t;
   return t + ', UT';
 }
+/* ⭐ A CUSTOMER MADE FROM A MEASURED QUOTE IS PINNED ON THE HOUSE THAT WAS MEASURED
+   (2026-12-07, [[QT-61]]). Addie, shown four customers whose map pins were off - Ashley
+   Taggart's 32 km away in Salt Lake, Amber Jensen's 3.8 km from the house the office had
+   measured for her quote: "just keep as is. But all future quotes should be right."
+   The office already found the house by eye in Measure Roof and traced its roofline, so
+   that is the best answer there is to "where is this house" - better than a second guess
+   from the address text, which is what gave those pins. The pin is the middle of the
+   traced lines, which sits on the house. ⚠ ONLY WHEN THE STREET BEING SAVED IS THE QUOTE'S
+   OWN: if the office corrected the address on the way in, the drawing is of the old one,
+   and the address is looked up as before. ⚠ A QUOTE WITH NO DRAWING IS LOOKED UP AS
+   BEFORE. And the pins already on the books are deliberately left as they are. */
+function quoteStreetKey(t){
+  return String(t || '').split(',')[0].toLowerCase()
+    .replace(/\b(street|st|avenue|ave|drive|dr|lane|ln|road|rd|circle|cir|court|ct|way|place|pl|boulevard|blvd|cove|cv)\b\.?/g, '')
+    .replace(/[^a-z0-9]/g, '');
+}
+function quoteMeasuredSpot(q, streetSaved){
+  const m = q && q.measurement;
+  if(!m || !Array.isArray(m.runs)) return null;
+  const quoteStreet = quoteStreetKey(q.address || q.street);   /* the address line is the truth, as everywhere else */
+  if(!quoteStreet || quoteStreetKey(streetSaved) !== quoteStreet) return null;
+  let la = 0, ln = 0, n = 0;
+  m.runs.forEach(function(r){
+    if(!r || r.include === false || !Array.isArray(r.path)) return;
+    r.path.forEach(function(p){
+      if(p && isFinite(p.lat) && isFinite(p.lng) && Math.abs(p.lat) <= 90 && Math.abs(p.lng) <= 180){ la += p.lat; ln += p.lng; n++; }
+    });
+  });
+  return n ? {lat: la / n, lng: ln / n} : null;
+}
 function geocodeAddress(addressText){
   return new Promise(function(resolve, reject){
     const g = getGeocoder();
@@ -46691,9 +46721,11 @@ document.getElementById('routeAddressForm').addEventListener('submit', addCustSu
      customer number for the same quote. Re-checking against the server
      rather than the cached list catches a second staff member converting it
      in a different tab too. */
+  let fromQuoteData = null;
   if(fromQuoteId){
     const dupCheckSnap = await getDoc(doc(db,'quotes', fromQuoteId));
     const dupCheckData = dupCheckSnap.exists() ? dupCheckSnap.data() : null;
+    fromQuoteData = dupCheckData;
     if(dupCheckData && dupCheckData.convertedToCustomerAt){
       statusEl.textContent = 'This quote was already converted to a customer — refresh Quote Requests instead of converting it again.';
       return;
@@ -46712,7 +46744,10 @@ document.getElementById('routeAddressForm').addEventListener('submit', addCustSu
      address" and sent whoever was adding the customer off checking the spelling
      of a street that was never the problem. */
   let coords = null;
-  try{
+  /* [[QT-61]]: the house the office measured, when this is that quote's own street */
+  const measuredSpot = fromQuoteData ? quoteMeasuredSpot(fromQuoteData, street) : null;
+  if(measuredSpot) coords = measuredSpot;
+  else try{
     coords = await geocodeAddress(fullAddress);
   } catch(geoErr){
     coords = {lat: null, lng: null};
@@ -65993,7 +66028,9 @@ document.getElementById('editCustSaveBtn').addEventListener('click', async funct
       addrUpdates.zip = zipMatch ? zipMatch[1] : '';
       statusEl.textContent = 'Address changed — relocating on map…';
       try{
-        const coords = await geocodeAddress(newAddress);
+        /* [[QT-61]]: a re-quote for somebody who MOVED was measured at the new house */
+        const rqItem = requoteBeingConverted ? quotesCache.find(function(q){ return q.id === requoteBeingConverted; }) : null;
+        const coords = (rqItem && quoteMeasuredSpot(rqItem.data, newAddress)) || await geocodeAddress(newAddress);
         addrUpdates.lat = coords.lat;
         addrUpdates.lng = coords.lng;
       } catch(geoErr){
