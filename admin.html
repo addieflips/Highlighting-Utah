@@ -36716,6 +36716,28 @@ function rmRoadDirection(){
 function rmEaveSide(eave){
   const road = rmRoadDirection();
   if(!road) return 'front';                    /* no road to reason from YET */
+  /* ⭐ THE WHOLE HOUSE FIRST, THEN ITS FRONT (2026-12-07, MR-47). Owner, on a draft
+     that lit a few short pieces round the garage and a line running back into the
+     roof: "How can we make it do the front of the house and make it more accurate?",
+     and "If instead we need it to sketch out the house first and then sketch it out."
+     The scan's lines now know which way each one FACES (away from the roof, or down
+     off an upper roof onto a lower one), so the front is every edge that faces the
+     street AND can be seen from it past the rest of the house - the garage gable, the
+     porch, the eave behind them - and a line running back into the house is a side,
+     whoever's middle it sits in. Lines without a facing (Google's box model) go on
+     by the old rules below. */
+  if(eave.out && isFinite(eave.out.e) && isFinite(eave.out.n) && Math.hypot(eave.out.e, eave.out.n) > 1e-9){
+    const ol = Math.hypot(eave.out.e, eave.out.n), oe = eave.out.e / ol, on = eave.out.n / ol;
+    const facing = oe * road.e + on * road.n;
+    if(facing >= RM_FRONT_FACING_COS) return rmEdgeSeenFromRoad(eave, oe, on, road) ? 'front' : 'back';
+    if(facing <= -RM_FRONT_FACING_COS) return 'back';
+    /* ⚠ A SHORT RETURN BETWEEN TWO PIECES OF THE FRONT IS FRONT. Where the garage stands
+       forward of the porch, the eave steps back along a line running INTO the house, and
+       the office lights it as part of the one front roofline (Tess Torres, Joseph DeRoest).
+       It faces sideways, so it is front only where BOTH its ends meet an edge that is. */
+    if(rmEdgeJoinsTheFront(eave, road)) return 'front';
+    return road.e * on - road.n * oe > 0 ? 'left' : 'right';
+  }
   const mid = rmToLocal((eave.a.lat + eave.b.lat) / 2, (eave.a.lng + eave.b.lng) / 2, 0);
   const outward = {e: mid.e, n: mid.n};        /* the frame's origin IS the house */
   const toRoad = {e: road.e, n: road.n};
@@ -36800,6 +36822,59 @@ function rmEaveSide(eave){
    click, and a line nobody can see is a line nobody knows to ask for. */
 const RM_SIDES = ['front', 'left', 'right', 'back'];
 function rmFaceFacesTheRoad(eave){ return rmEaveSide(eave) === 'front'; }
+/* How square to the street an edge must face to be the front: 45 degrees either way,
+   the same honest quadrant the old rule settled on. */
+const RM_FRONT_FACING_COS = 0.7;
+/* how close a return's end must come to a front edge to join it. A metre and a half scored best against the office's own tracings (1, 1.5 and 0.6 tried). */
+const RM_FRONT_JOIN_M = 1.5;
+/* Both ends of this edge touch a front edge of the house outline (see rmEaveSide). */
+function rmEdgeJoinsTheFront(eave, road){
+  const house = eave.house;
+  if(!house || !house.length) return false;
+  const a = rmToLocal(eave.a.lat, eave.a.lng, 0), b = rmToLocal(eave.b.lat, eave.b.lng, 0);
+  const near = function(p, q){ return Math.hypot(p.e - q.e, p.n - q.n) <= RM_FRONT_JOIN_M; };
+  const frontAt = function(p, q){
+    return house.some(function(w){
+      if(!w.out) return false;
+      const c = rmToLocal(w.a.lat, w.a.lng, 0), d = rmToLocal(w.b.lat, w.b.lng, 0);
+      if((near(c, p) && near(d, q)) || (near(c, q) && near(d, p))) return false;   /* itself */
+      if(!near(c, p) && !near(d, p)) return false;
+      const ol = Math.hypot(w.out.e, w.out.n);
+      if(!(ol > 1e-9)) return false;
+      const oe = w.out.e / ol, on = w.out.n / ol;
+      return oe * road.e + on * road.n >= RM_FRONT_FACING_COS && rmEdgeSeenFromRoad({a: w.a, b: w.b, house: house}, oe, on, road);
+    });
+  };
+  return frontAt(a, b) && frontAt(b, a);
+}
+/* ⭐ CAN THE STREET SEE THIS EDGE? Looked at from just outside it, straight toward
+   the road: a part of the house in the way that stands as high as the edge hides it.
+   A LOWER roof in the way does not - the eave of the main roof above the garage is
+   seen over the garage - which is why the heights are compared, not just the plan.
+   Three looks along the edge; two clear ones and it is seen. */
+function rmEdgeSeenFromRoad(eave, oe, on, road){
+  const house = eave.house;
+  if(!house || !house.length) return true;
+  const a = rmToLocal(eave.a.lat, eave.a.lng, 0), b = rmToLocal(eave.b.lat, eave.b.lng, 0);
+  const ha = eave.a.h || 0, hb = eave.b.h || 0;
+  const walls = house.map(function(w){
+    return {c: rmToLocal(w.a.lat, w.a.lng, 0), d: rmToLocal(w.b.lat, w.b.lng, 0), hc: w.a.h || 0, hd: w.b.h || 0};
+  });
+  let clear = 0;
+  [0.2, 0.5, 0.8].forEach(function(t){
+    const pe = a.e + t * (b.e - a.e) + oe * 0.3, pn = a.n + t * (b.n - a.n) + on * 0.3, hl = ha + t * (hb - ha);
+    const hidden = walls.some(function(w){
+      const ue = w.d.e - w.c.e, un = w.d.n - w.c.n, den = road.e * un - road.n * ue;
+      if(Math.abs(den) < 1e-9) return false;
+      const qe = w.c.e - pe, qn = w.c.n - pn;
+      const s = (qe * un - qn * ue) / den, u = (qe * road.n - qn * road.e) / den;
+      if(s <= 0.05 || u < 0 || u > 1) return false;
+      return w.hc + u * (w.hd - w.hc) > hl - 0.3;
+    });
+    if(!hidden) clear++;
+  });
+  return clear >= 2;
+}
 /* Re-name every suggested line's side now that the road photo has arrived.
    Lines the office has already picked or dropped are re-SIDED but never
    re-SWITCHED: once somebody has made a choice, the choice stands. */
@@ -36808,7 +36883,7 @@ function rmResideSuggestions(){
   let changed = false;
   rmRuns.forEach(function(r){
     if(!r.suggested || !r.path || r.path.length < 2) return;
-    const side = rmEaveSide({a: r.path[0], b: r.path[r.path.length - 1]});
+    const side = rmEaveSide({a: r.path[0], b: r.path[r.path.length - 1], out: r.out, house: r.house});
     if(side !== r.side){ r.side = side; changed = true; }
     if(!r.touched){
       const on = (side === 'front');
@@ -37073,7 +37148,8 @@ function rmScanEdges(dsm, mask, W, H, px, cx, cy){
     }
     const l = Math.hypot(nx, ny) || 1;
     /* a tree standing over the roof is not a gutter */
-    return {x: x + 0.5 + 0.5 * nx / l, y: y + 0.5 + 0.5 * ny / l, z: edgeZ(x, y), lit: !(outs && higher === outs)};
+    return {x: x + 0.5 + 0.5 * nx / l, y: y + 0.5 + 0.5 * ny / l, z: edgeZ(x, y), lit: !(outs && higher === outs),
+      ox: outs ? nx / l : 0, oy: outs ? ny / l : 0};
   });
   /* ⚠ THE HEIGHTS ARE SMOOTHED ALONG THE LOOP FIRST. Read a pixel at a time
      they jitter by a hand's width at a blurred eave, and every jitter would
@@ -37193,7 +37269,7 @@ function rmScanEdges(dsm, mask, W, H, px, cx, cy){
           const Q = onLine(lines[k], pts[i]);
           if(Math.hypot(Q.x - pts[i].x, Q.y - pts[i].y) <= maxMove) moved[i] = Q;
         }
-      Object.keys(moved).forEach(function(i){ pts[i] = {x: moved[i].x, y: moved[i].y, z: pts[i].z, lit: pts[i].lit}; });
+      Object.keys(moved).forEach(function(i){ pts[i] = {x: moved[i].x, y: moved[i].y, z: pts[i].z, lit: pts[i].lit, ox: pts[i].ox, oy: pts[i].oy}; });
       pts[pts.length - 1] = pts[0];
     }
     const corners = [];
@@ -37210,7 +37286,13 @@ function rmScanEdges(dsm, mask, W, H, px, cx, cy){
       const prof = [];
       for(let i = i0; i <= i1; i++) prof.push({t: (pts[i].x - A.x) * ux + (pts[i].y - A.y) * uy, z: pts[i].z});
       const zz = endsZ(prof, L);
-      segs.push({a: {x: A.x, y: A.y, z: zz[0]}, b: {x: B.x, y: B.y, z: zz[1]}, outer: true});
+      /* ⭐ WHICH WAY THE EDGE FACES: away from the roof, summed over its own pixels and
+         laid square to the line. rmEaveSide reads it, so the front is the edges that
+         FACE the street rather than the ones that happen to sit on the street side. */
+      let fx = 0, fy = 0;
+      for(let i = i0; i <= i1; i++){ fx += pts[i].ox || 0; fy += pts[i].oy || 0; }
+      const fsg = fx * -uy + fy * ux >= 0 ? 1 : -1;
+      segs.push({a: {x: A.x, y: A.y, z: zz[0]}, b: {x: B.x, y: B.y, z: zz[1]}, outer: true, out: {x: -uy * fsg, y: ux * fsg}});
     }
   }
   /* ---- 2. WHERE AN UPPER ROOF DROPS ONTO A LOWER ONE ----
@@ -37218,7 +37300,7 @@ function rmScanEdges(dsm, mask, W, H, px, cx, cy){
      from it onto a lower roof that goes on for half a metre - never where it
      rises into a wall, and never in the blur just inside an eave. Those pixels
      are fitted with straight lines. */
-  const ex = [], ey = [], ez = [];
+  const ex = [], ey = [], ez = [], enx = [], eny = [];
   for(let i = 0; i < W * H; i++){
     if(!house[i]) continue;
     const x = i % W, y = (i - x) / W;
@@ -37240,6 +37322,7 @@ function rmScanEdges(dsm, mask, W, H, px, cx, cy){
     if(!nx && !ny) continue;
     const l = Math.hypot(nx, ny);
     ex.push(x + 0.5 + 0.5 * nx / l); ey.push(y + 0.5 + 0.5 * ny / l); ez.push(edgeZ(x, y));
+    enx.push(nx / l); eny.push(ny / l);
   }
   /* straight lines through the drop pixels, longest first, deterministic */
   const n = ex.length, used = new Uint8Array(n);
@@ -37290,6 +37373,10 @@ function rmScanEdges(dsm, mask, W, H, px, cx, cy){
     });
     idx.forEach(function(i){ used[i] = 1; });
     if(tmax - tmin < minLen) continue;
+    /* downhill, off the upper roof onto the lower one: the way this edge faces */
+    let dnx = 0, dny = 0;
+    idx.forEach(function(i){ dnx += enx[i]; dny += eny[i]; });
+    const dsg = dnx * -uy + dny * ux >= 0 ? 1 : -1, faces = {x: -uy * dsg, y: ux * dsg};
     /* ⭐ AND SPLIT WHERE ITS HEIGHT TURNS - the same gable-end argument as
        the outline: one straight line up to a peak and back down is two rakes. */
     const prof = idx.map(function(i){ return {t: (ex[i] - mx) * ux + (ey[i] - my) * uy, z: ez[i]}; })
@@ -37313,7 +37400,7 @@ function rmScanEdges(dsm, mask, W, H, px, cx, cy){
       const A = prof[last], B = prof[i];
       if(B.t - A.t >= minLen){
         const zz = endsZ(prof.slice(last, i + 1).map(function(q){ return {t: q.t - A.t, z: q.z}; }), B.t - A.t);
-        segs.push({a: {x: mx + ux * A.t, y: my + uy * A.t, z: zz[0]}, b: {x: mx + ux * B.t, y: my + uy * B.t, z: zz[1]}});
+        segs.push({a: {x: mx + ux * A.t, y: my + uy * A.t, z: zz[0]}, b: {x: mx + ux * B.t, y: my + uy * B.t, z: zz[1]}, out: faces});
       }
       last = i;
     }
@@ -37436,7 +37523,14 @@ function rmScanToLines(scan, lat, lng){
     const ll = rmUtmToLatLng(dsm.x0 + p.x * dsm.dx, dsm.y0 + p.y * dsm.dy, z.zone, z.south);
     return {lat: ll.lat, lng: ll.lng, h: Math.max(0, p.z - floor)};
   };
-  return {lines: r.segs.map(function(s){ return {a: toWorld(s.a), b: toWorld(s.b)}; })};
+  /* ⚠ THE FACING TURNS WITH THE GRID: the scan's rows run south, so a grid "down" is
+     a step south only because dy is negative - read the signs, never assume them. */
+  const sgx = dsm.dx < 0 ? -1 : 1, sgy = dsm.dy < 0 ? -1 : 1;
+  const facesOf = function(s){ return s.out ? {e: s.out.x * sgx, n: s.out.y * sgy} : null; };
+  const house = r.segs.filter(function(s){ return s.outer; }).map(function(s){ return {a: toWorld(s.a), b: toWorld(s.b), out: facesOf(s)}; });
+  return {lines: r.segs.map(function(s){
+    return {a: toWorld(s.a), b: toWorld(s.b), out: facesOf(s), house: house};
+  })};
 }
 /* The same clearing and siding as rmBuildSuggestions, from the scan's lines.
    ⚠ fromScan tells rmRefreshHeights to leave the heights alone: they came out
@@ -37453,7 +37547,7 @@ function rmBuildScanRuns(lines){
   (lines || []).forEach(function(line){
     const run = {
       type: 'perimeter', suggested: true, fromScan: true, facing: 'scanned',
-      on: rmFaceFacesTheRoad(line), side: rmEaveSide(line),
+      on: rmFaceFacesTheRoad(line), side: rmEaveSide(line), out: line.out || null, house: line.house || null,
       path: [{lat: line.a.lat, lng: line.a.lng, h: line.a.h}, {lat: line.b.lat, lng: line.b.lng, h: line.b.h}],
       line: null, dots: []
     };
