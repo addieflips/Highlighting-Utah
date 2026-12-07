@@ -6577,6 +6577,24 @@
                   <button type="button" class="btn btn-outline btn-sm" id="rmDraftBtn">Draft it from Google&rsquo;s roof model</button>
                   <span class="rm-draftsub">Then click a line to switch it on or off, drag an end to move it, and click corners for anything it missed.</span>
                 </div>
+                <!-- ⭐ THE SIDES SIT UNDER THE BUTTONS (2026-12-06). Owner, clearing a drafted
+                     outline: "It wont let me clear it completley cause I cant slide up and down
+                     on the page." Step 1 lives in a box of fixed height (it must not change
+                     height while dots go down - S170), and with a draft on screen the note and
+                     the hint filled it, so Front / Left / Right / Back / All were below its
+                     bottom edge, inside a scroller nobody could see, over pictures that take
+                     the wheel for zooming. Moved up here they are on screen whenever they are
+                     shown at all; the long sentences scroll instead. -->
+                <div id="rmSidesBar" style="display:none; margin-top:6px; width:100%;">
+                  <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
+                    <span style="font-size:11px; color:var(--slate); margin-right:3px;">Sides of the house</span>
+                    <button type="button" class="rm-sidebtn on" data-rmside="front">Front</button>
+                    <button type="button" class="rm-sidebtn" data-rmside="left">Left</button>
+                    <button type="button" class="rm-sidebtn" data-rmside="right">Right</button>
+                    <button type="button" class="rm-sidebtn" data-rmside="back">Back</button>
+                    <button type="button" class="btn btn-outline btn-sm" id="rmAllSides" style="padding:4px 7px; font-size:11px;">All</button>
+                  </div>
+                </div>
                 <p id="rmDraftNote" style="font-size:11.5px; color:var(--dusk); margin:6px 0 0; display:none;"></p>
                 <p id="rmDrawHint" style="font-size:11.5px; color:var(--slate); margin:8px 0 0;">Load an address first.</p>
                 <!-- Front is on by default; the rest are one click each. The
@@ -6621,16 +6639,6 @@
                          and the 19.2 ft fit that had to be reverted this morning was the same
                          failure once more. rmSuggestCorners and rmSetShowModel are left in
                          place and unreachable, so nothing that reads them breaks. -->
-                  </div>
-                </div>
-                <div id="rmSidesBar" style="display:none; margin-top:10px;">
-                  <div style="font-size:11px; color:var(--slate); margin-bottom:4px;">Sides of the house</div>
-                  <div style="display:flex; gap:5px; flex-wrap:wrap;">
-                    <button type="button" class="rm-sidebtn on" data-rmside="front">Front</button>
-                    <button type="button" class="rm-sidebtn" data-rmside="left">Left</button>
-                    <button type="button" class="rm-sidebtn" data-rmside="right">Right</button>
-                    <button type="button" class="rm-sidebtn" data-rmside="back">Back</button>
-                    <button type="button" class="btn btn-outline btn-sm" id="rmAllSides" style="padding:4px 7px; font-size:11px;">All</button>
                   </div>
                 </div>
                 <!-- Named on screen on purpose: a shortcut nobody can find is a
@@ -41023,6 +41031,60 @@ function rmReset(){
   rmApplyFilter();
   rmSetDrawing(false);
 }
+/* ⭐ THE PICTURES TAKE WHAT IS LEFT, MEASURED (2026-12-06). Owner: "I cant slide up
+   and down on the page." The CSS height is the window minus a fixed 290px, which is
+   the ribbon's height on ONE width: the heading wraps to a second line on a narrower
+   screen, the card is then taller than the window, and the only way to reach the
+   bottom is to scroll a card whose whole middle is two maps - and a map takes the
+   wheel for zooming. Measured at 1093x614: 628px of card in 594.
+   So the pictures are sized from where they actually sit: the card's height, less
+   everything above them and everything below them. The CSS clamp stays as the first
+   paint and the fallback.
+   ⚠ IT NEVER RUNS ON A CLICK. The bar above the pictures is a fixed height (S170: the
+   map moved 109px between two dots when it was not), so the only things that change
+   this answer are the window, the heading and More tools - and those are what it
+   watches. A picture that moves under the cursor while dots go down is the bug this
+   must not bring back. */
+const RM_PANES_MIN = 150, RM_PANES_MAX = 680;
+let rmPaneFitWatch = null;
+function rmFitPanes(){
+  const card = document.querySelector('#roofMeasureOverlay .rm-card');
+  const panes = document.querySelector('#roofMeasureOverlay .rm-stagerest > .rm-panes');
+  if(!card || !panes || !card.clientHeight) return null;
+  if(document.fullscreenElement === panes) return null;
+  /* ⚠ NOT card.scrollHeight: it is never less than the card, so on a window with room
+     to spare the empty space reads as content below the pictures and they never grow.
+     What sits below them is measured row by row instead. The ribbon and the stage are
+     flattened by display:contents, so the walk goes through those as the browser does. */
+  const cr = card.getBoundingClientRect(), pr = panes.getBoundingClientRect();
+  const rows = [];
+  (function walk(el){
+    Array.prototype.forEach.call(el.children, function(c){
+      const d = getComputedStyle(c).display;
+      if(d === 'none') return;
+      if(d === 'contents' || c.id === 'rmWorkStage') walk(c); else rows.push(c);
+    });
+  })(card);
+  let after = 0;
+  rows.forEach(function(c){
+    if(c === panes || c.contains(panes)) return;
+    const b = c.getBoundingClientRect();
+    if(b.height && b.top >= pr.bottom - 1) after = Math.max(after, b.bottom - pr.bottom);
+  });
+  const padB = parseFloat(getComputedStyle(card).paddingBottom) || 0;
+  const room = (cr.top + card.clientTop + card.clientHeight) - pr.top - after - padB;
+  const h = Math.max(RM_PANES_MIN, Math.min(RM_PANES_MAX, Math.floor(room)));
+  if(Math.abs(h - pr.height) >= 2) panes.style.height = h + 'px';
+  return h;
+}
+function rmWatchPaneFit(){
+  if(rmPaneFitWatch || !window.ResizeObserver) return;
+  const watch = ['#roofMeasureOverlay .rm-card', '#roofMeasureOverlay .rm-head', '#roofMeasureOverlay .rm-tools > .rm-toolbar', '#rmMoreToolsRow']
+    .map(function(q){ return document.querySelector(q); }).filter(Boolean);
+  if(!watch.length) return;
+  rmPaneFitWatch = new ResizeObserver(function(){ rmFitPanes(); });
+  watch.forEach(function(el){ rmPaneFitWatch.observe(el); });
+}
 function openRoofMeasure(quoteId){
   const item = quotesCache.find(function(q){ return q.id === quoteId; });
   if(!item) return;
@@ -41039,7 +41101,10 @@ function openRoofMeasure(quoteId){
   const shown = document.getElementById('rmAddressShown');
   if(shown) shown.textContent = item.data.address || 'This quote has no address on it yet.';
   document.getElementById('roofMeasureOverlay').style.display = 'flex';
+  rmWatchPaneFit();
+  rmFitPanes();
   setTimeout(function(){
+    rmFitPanes();
     if(rmMap) google.maps.event.trigger(rmMap, 'resize');
     if(rmPano) google.maps.event.trigger(rmPano, 'resize');
   }, 60);

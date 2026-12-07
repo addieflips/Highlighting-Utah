@@ -70137,3 +70137,79 @@ suite('438. Measure Roof - the outline traced from Google\u2019s detailed roof s
     /if\(changed && !o\.confirmed && !window\.confirm\(/.test(outline));
 }
 
+suite('439. Measure Roof - the pictures take the room that is left, and the sides are on screen');
+{
+  /* ⭐ Owner, 2026-12-06, trying to clear a drafted outline: "It wont let me clear it
+     completley cause I cant slide up and down on the page." Two faults, both seen in a
+     browser at 1093x614 before this was written: the card was 628px in a 594px window
+     (the pictures' CSS height assumed a heading on one line), and the Front / Left /
+     Right / Back switches sat below the bottom of step 1's fixed-height box.
+     ⚠ jsdom does no layout, so rmFitPanes is RUN against elements whose boxes are
+     given, which is the arithmetic; where the rows really land was checked in a
+     browser and is said so in the commit. */
+  const fitSrc = extractFn(admin, 'rmFitPanes') || '';
+  check('S439', 'rmFitPanes was found', fitSrc.length > 300);
+  function box(o){
+    const el = {id: o.id || '', display: o.display || 'block', padB: o.padB || '0', children: o.children || [],
+      top: o.top || 0, h: o.h || 0, style: {}, clientTop: 0, clientHeight: o.clientHeight || 0,
+      getBoundingClientRect: function(){
+        const h = el.style.height ? parseFloat(el.style.height) : el.h;
+        return {top: el.top, bottom: el.top + h, height: h};
+      },
+      contains: function(x){ return x === el || el.children.some(function(c){ return c.contains(x); }); }
+    };
+    return el;
+  }
+  function world(o){
+    const panes = box({top: 236, h: o.panesH || 290});
+    const below = box({top: 0, h: 30, display: o.belowHidden ? 'none' : 'block'});
+    const toolbar = box({top: 60, h: 170});
+    const rest = box({display: 'contents', children: o.noBelow ? [panes] : [panes, below]});
+    const tools = box({display: 'contents', children: [toolbar]});
+    const stage = box({id: 'rmWorkStage', display: 'flex', children: [tools, rest], top: 60, h: o.card - 72});
+    const head = box({top: 12, h: 48});
+    const card = box({top: 0, h: o.card, clientHeight: o.card, padB: '12', children: [head, stage]});
+    /* the row below follows the pictures wherever they end */
+    Object.defineProperty(below, 'top', {get: function(){ return panes.getBoundingClientRect().bottom + 6; }});
+    const doc = {fullscreenElement: o.fullscreen ? panes : null, querySelector: function(q){
+      return /rm-card/.test(q) ? card : /rm-panes/.test(q) ? panes : null; }};
+    const fn = new Function('document, getComputedStyle, RM_PANES_MIN, RM_PANES_MAX', fitSrc + '\nreturn rmFitPanes();');
+    const out = fn(doc, function(el){ return {display: el.display, paddingBottom: el.padB}; }, 150, 680);
+    return {out: out, panes: panes};
+  }
+  const a = world({card: 600});
+  check('S439', 'RUN: the pictures take the card less what is above them, the row below them and the padding',
+    a.out === 316 && a.panes.style.height === '316px', JSON.stringify([a.out, a.panes.style.height]));
+  const b = world({card: 1000, noBelow: true});
+  check('S439', 'RUN: spare room is given to them - the card being taller than its content is not content',
+    b.out === 680, String(b.out));
+  const c = world({card: 300});
+  check('S439', 'RUN: they never go below the floor, so there is always a house to click on', c.out === 150, String(c.out));
+  const d = world({card: 600, belowHidden: true});
+  check('S439', 'RUN: a hidden row below them takes no room', d.out === 352, String(d.out));
+  const e = world({card: 600, fullscreen: true});
+  check('S439', 'RUN: full screen is left alone', e.out === null && !e.panes.style.height);
+  const f = world({card: 600, panesH: 317});
+  check('S439', 'RUN: a size that is already right is not rewritten', f.out === 316 && !f.panes.style.height);
+
+  const watchSrc = extractFn(admin, 'rmWatchPaneFit') || '';
+  check('S439', 'it refits when the window, the heading or More tools change size',
+    /\.rm-card'/.test(watchSrc) && /\.rm-head'/.test(watchSrc) && /#rmMoreToolsRow/.test(watchSrc) && /new ResizeObserver/.test(watchSrc));
+  check('S439', 'and never from a click: the bar it watches above the pictures is still a fixed height (S170)',
+    /\.rm-tools > \.rm-toolbar\{height:\d+px;[^}]*overflow-y:auto/.test(admin) &&
+    !/rmFitPanes\(/.test(stripComments(extractFn(admin, 'rmAddPoint') || '') + stripComments(extractFn(admin, 'rmRenderResults') || '')));
+  const openSrc = extractFn(admin, 'openRoofMeasure') || '';
+  check('S439', 'opening the tool starts the watch and fits them at once',
+    /rmWatchPaneFit\(\);\s*rmFitPanes\(\);/.test(openSrc) && openSrc.indexOf('rmWatchPaneFit()') > openSrc.indexOf("style.display = 'flex'"));
+  check('S439', 'the CSS height is still there for the first paint', /clamp\(150px, calc\(100vh - \d+px\), 680px\)/.test(admin));
+
+  const step1 = (admin.split('id="rmStepTrace"')[1] || '').split('<!-- /step 1 -->')[0];
+  const at = function(t){ return step1.indexOf(t); };
+  check('S439', 'the side switches are in step 1, right under the buttons and above the long sentences',
+    at('id="rmSidesBar"') > at('id="rmDraftBtn"') && at('id="rmSidesBar"') < at('id="rmDraftNote"') &&
+    at('id="rmSidesBar"') < at('id="rmDrawHint"') && at('id="rmDraftBtn"') > at('id="rmClearBtn"') && at('id="rmClearBtn"') > 0,
+    'below them they fell off the bottom of a fixed-height box the moment a draft note appeared');
+  check('S439', 'and their label shares the row with them',
+    /<div id="rmSidesBar"[^>]*>\s*<div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">\s*<span[^>]*>Sides of the house<\/span>/.test(step1));
+}
+
