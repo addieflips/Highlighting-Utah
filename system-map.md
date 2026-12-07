@@ -708,7 +708,8 @@ fixed allowance, which was wrong whenever the heading wrapped to two lines, so t
 overflowed and could only be scrolled over two maps that zoom instead. The pictures are now
 sized from the space actually left (`rmFitPanes`), and refit when the window, the heading or
 **More tools** changes size, never on a click, so the map does not move while dots go down.
-**Clear** still removes every line, drafted ones included.
+**Clear** still removes every line, drafted ones included. If the side switches ever vanish again, check
+that `rmSidesBar` still sits above `rmDraftNote` inside step 1 (run-all Suite 439 asserts it).
 
 ⭐ **AND YOU CAN FILTER BY IT** (2026-09-01). All Customers → Filters has a
 **Season Badge** row — Any / Confirmed / Pending / Back Next Year / **No** — next to
