@@ -714,6 +714,13 @@ sized from the space actually left (`rmFitPanes`), and refit when the window, th
 **Clear** still removes every line, drafted ones included. If the side switches ever vanish again, check
 that `rmSidesBar` still sits above `rmDraftNote` inside step 1 (run-all Suite 439 asserts it).
 
+⭐ **MEMBER EXPORT CARRIES THE PRICE, THE FEET AND THE PHOTOS** (2026-12-07). Asked so
+hung footage can be sent back to check the roof draft against: each row now has **House
+Price**, **Measured Feet** and up to three **photo links** (House Photo, Photo 2, Photo 3),
+main photo first. The photos are clickable "Open photo" links, not pictures inside the
+cells, because the spreadsheet library the page uses cannot embed images. A price or feet
+nobody recorded is left blank, never 0. Questions map [[EXP-01]].
+
 ⭐ **AND YOU CAN FILTER BY IT** (2026-09-01). All Customers → Filters has a
 **Season Badge** row — Any / Confirmed / Pending / Back Next Year / **No** — next to
 Route Status, because Confirmed *is* the route answer now. The badge is worked

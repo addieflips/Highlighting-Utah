@@ -48,7 +48,10 @@ const AREAS = {
      one is the opposite direction: somebody who has never heard of us, typing into
      Google. Different audience, different artifacts — the profile, the markup,
      robots.txt — and filing them together would hide both. */
-  SEO: 'Being found'
+  SEO: 'Being found',
+  /* ⚠ NOT `SH`. That family is the master sheet: one workbook kept in step with the
+     website, both ways. This one is a file we HAND OUT, read and never synced back. */
+  EXP: 'Exports'
 };
 
 /* The map's own Status column is the honest starting state. A person confirming a block

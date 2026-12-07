@@ -70261,3 +70261,40 @@ suite('440. Measure Roof - a ragged roof edge is still one line a side (MR-46)')
     (function(){ const m = consts.match(/RM_SCAN_MIN_STEP_M = ([\d.]+)/); return !!m && +m[1] >= 1 && +m[1] <= 2.5; })());
 }
 
+suite('441. Member Export carries the house price, the feet and the house photos (EXP-01)');
+{
+  /* ⭐ Addie, 2026-12-07: "on member export if we could make it that when there is an
+     export it will give me the prices of houses as well and there house pictures".
+     The rows are RUN here; that the links survive a real .xlsx was checked in a
+     browser against the page's own SheetJS 0.18.5 build (written, read back, the
+     link targets intact) and is said so in the commit, because the library is not
+     installed for node. */
+  const names = ['memberExportStatus', 'memberExportDateAdded', 'customerPhotoList', 'memberExportPhotoHeader', 'memberExportRow', 'memberExportLinkPhotos'];
+  const found = names.map(function(n){ return extractFn(admin, n) || ''; });
+  const constLine = (admin.match(/^const MEMBER_EXPORT_PHOTOS = \d+;/m) || [''])[0];
+  check('S441', 'the export functions were found', found.every(function(f){ return f.length > 20; }) && !!constLine);
+  const lib = new Function('custStreetOf, custZipOf, toDateStr', constLine + '\n' + found.join('\n') +
+    '\nreturn {row: memberExportRow, link: memberExportLinkPhotos};')(
+    function(d){ return d.street || ''; }, function(d){ return d.zip || ''; }, function(x){ return x.toISOString().slice(0, 10); });
+  const a = lib.row({name: 'A', housePrice: 325, measuredFeet: 150, housePhotos: [{url: 'u1'}, {url: ''}, {url: 'u2'}, {url: 'u3'}, {url: 'u4'}]});
+  check('S441', 'RUN: the house price and the measured feet are columns', a['House Price'] === 325 && a['Measured Feet'] === 150, JSON.stringify(a));
+  check('S441', 'RUN: up to three photos, main one first, empty entries skipped',
+    a['House Photo'] === 'u1' && a['Photo 2'] === 'u2' && a['Photo 3'] === 'u3' && !('Photo 4' in a));
+  const b = lib.row({name: 'B', housePhotoUrl: 'old'});
+  check('S441', 'RUN: a record from before the photo list still gives its one photo', b['House Photo'] === 'old' && b['Photo 2'] === '');
+  const c = lib.row({name: 'C', housePrice: 0, measuredFeet: 'abc'});
+  check('S441', 'RUN: a price or feet nobody recorded is blank, never 0', c['House Price'] === '' && c['Measured Feet'] === '');
+  check('S441', 'RUN: the columns the export always had are still there',
+    ['Name', 'Phone', 'Email', 'Customer #', 'Street', 'City', 'State', 'ZIP', 'Date Added', 'Status', 'Route', 'Crew', 'Notes'].every(function(k){ return k in a; }));
+  const ws = {}, rows = [a, b, c];
+  const made = lib.link(ws, rows, function(rc){ return 'R' + rc.r + 'C' + rc.c; });
+  const hc = Object.keys(a).indexOf('House Photo');
+  check('S441', 'RUN: each photo becomes a clickable "Open photo" on the right row and column',
+    made === 4 && ws['R1C' + hc].v === 'Open photo' && ws['R1C' + hc].l.Target === 'u1' && ws['R2C' + hc].l.Target === 'old' && !ws['R3C' + hc],
+    JSON.stringify(ws));
+  const click = (admin.split("document.getElementById('memberExportBtn').addEventListener('click'")[1] || '').split('\n});')[0];
+  check('S441', 'the button builds its rows from memberExportRow and links the photos before writing',
+    /memberExportRow\(item\.data\)/.test(click) && click.indexOf('memberExportLinkPhotos(ws') > -1 &&
+    click.indexOf('memberExportLinkPhotos(ws') < click.indexOf('XLSX.writeFile'));
+}
+

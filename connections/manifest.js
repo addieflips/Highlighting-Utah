@@ -1501,7 +1501,7 @@ module.exports = [
       /* ⭐ DECLARED 2026-10-15 (batch 9): the last named readers on this field. */
       { file: 'admin', fn: 'buildAddressRowHtml', where: 'Customers › All Customers', when: 'the All Customers row shows the hang day' },
       { file: 'admin', fn: 'clearStaleInstallBookingsRun', where: 'Schedule › Scheduling', when: 'an old crew-routes booking is cleared' },
-      { file: 'admin', el: 'memberExportBtn', where: 'Customers › Bulk Updates', when: 'the member list is exported' },
+      { file: 'admin', fn: 'memberExportRow', where: 'Customers › Bulk Updates', when: 'the member list is exported' },
     ],
     only: [
       {

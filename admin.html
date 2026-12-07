@@ -5571,7 +5571,7 @@
       </div>
     </div>
     <div class="panel" id="panel-memberexport">
-      <div class="panel-head"><div><h2>Member Export</h2><p>Export new customers to Excel &mdash; one row per member, every stored field included.</p></div></div>
+      <div class="panel-head"><div><h2>Member Export</h2><p>Export new customers to Excel &mdash; one row per member, with the house price, the measured feet and links to the house photos.</p></div></div>
       <div class="card">
         <h3>Weekly New Member Export</h3>
         <p style="font-size:13px;">Defaults to the last 7 days, but you can widen or narrow the range before exporting.</p>
@@ -75151,20 +75151,58 @@ function updateMemberExportCount(){
   startInput.addEventListener('change', updateMemberExportCount);
   endInput.addEventListener('change', updateMemberExportCount);
 })();
+/* ⭐ THE PRICE AND THE HOUSE PHOTOS GO OUT WITH EACH MEMBER (2026-12-07). Addie, asked for
+   houses with the feet the crew really hung so the roof draft can be checked against
+   them: "on member export if we could make it that when there is an export it will
+   give me the prices of houses as well and there house pictures this would be easier
+   to give you."
+   ⚠ THE PHOTOS ARE LINKS, NOT PICTURES IN THE CELLS. The spreadsheet library this page
+   loads (SheetJS 0.18) cannot put an image inside an Excel file; a link opens the
+   photo in one click. Up to three, in the order the record keeps them, so photo 1 is
+   the main one the crew knows the house by (customerPhotoList).
+   ⚠ BLANK, NEVER 0, FOR A PRICE OR FEET NOBODY RECORDED. A 0 in a column of prices
+   reads as a free house. */
+const MEMBER_EXPORT_PHOTOS = 3;
+function memberExportPhotoHeader(n){ return n === 1 ? 'House Photo' : 'Photo ' + n; }
+function memberExportRow(d){
+  const price = Number(d.housePrice), feet = Number(d.measuredFeet);
+  const row = {
+    Name: d.name || '', Phone: d.phone || '', Email: d.email || '', 'Customer #': d.customerNumber || '',
+    Street: custStreetOf(d), City: d.city || '', State: d.state || '', ZIP: custZipOf(d),
+    'Date Added': memberExportDateAdded(d), Status: memberExportStatus(d),
+    'House Price': price > 0 ? price : '', 'Measured Feet': feet > 0 ? feet : '',
+    Route: d.scheduledDate || '', Crew: d.assignedCrew ? ('Crew ' + d.assignedCrew) : '',
+    Notes: d.notes || ''
+  };
+  const photos = customerPhotoList(d);
+  for(let n = 1; n <= MEMBER_EXPORT_PHOTOS; n++) row[memberExportPhotoHeader(n)] = photos[n - 1] ? photos[n - 1].url : '';
+  return row;
+}
+/* Turns each photo address in the sheet into a clickable "Open photo". The address is
+   kept as the link and as the cell's note, so it survives a copy into another sheet. */
+function memberExportLinkPhotos(ws, rows, encodeCell){
+  if(!rows.length) return 0;
+  const headers = Object.keys(rows[0]);
+  let made = 0;
+  for(let n = 1; n <= MEMBER_EXPORT_PHOTOS; n++){
+    const c = headers.indexOf(memberExportPhotoHeader(n));
+    if(c < 0) continue;
+    rows.forEach(function(row, r){
+      const url = row[memberExportPhotoHeader(n)];
+      if(!url) return;
+      const ref = encodeCell({r: r + 1, c: c});
+      ws[ref] = {t: 's', v: 'Open photo', l: {Target: url, Tooltip: url}};
+      made++;
+    });
+  }
+  return made;
+}
 document.getElementById('memberExportBtn').addEventListener('click', function(){
   const rows = memberExportRowsInRange();
   if(!rows.length){ toast('No members in this date range'); return; }
-  const excelRows = rows.map(function(item){
-    const d = item.data;
-    return {
-      Name: d.name || '', Phone: d.phone || '', Email: d.email || '', 'Customer #': d.customerNumber || '',
-      Street: custStreetOf(d), City: d.city || '', State: d.state || '', ZIP: custZipOf(d),
-      'Date Added': memberExportDateAdded(d), Status: memberExportStatus(d),
-      Route: d.scheduledDate || '', Crew: d.assignedCrew ? ('Crew ' + d.assignedCrew) : '',
-      Notes: d.notes || ''
-    };
-  });
+  const excelRows = rows.map(function(item){ return memberExportRow(item.data); });
   const ws = XLSX.utils.json_to_sheet(excelRows);
+  memberExportLinkPhotos(ws, excelRows, XLSX.utils.encode_cell);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'New Members');
   const startVal = document.getElementById('memberExportStart').value;
