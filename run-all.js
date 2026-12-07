@@ -45399,18 +45399,19 @@ suite('170. Measure Roof - a peak is two dots and a grade');
      Owner: "it should not show the dots from sky view and should also let you
      draw your own dots seperate from sky view so you can only see it on street
      view." */
-  /* ⭐ NARROWED 2026-12-06 BY MR-44 (R-024). Owner: "can we make it that you
-     snap a pic of the house then outline so you don't have to guess were the
-     house is on satelite". A line GOOGLE DRAFTED is drawn on the photo too, so
-     the photo says which roof it is on. Everything placed by hand still stays
-     off it - the corners, the candidates, the wireframe, and any traced run. */
+  /* ⛔ MR-44 DREW GOOGLE'S DRAFTED LINES ON THE PHOTO FOR ONE EVENING, AND
+     MR-45 TOOK THEM OFF (2026-12-06). The owner sent a screenshot of a drafted
+     line running from the gable wall into the sky: "This is the problem." The
+     model has to be lined up with the photo before a line drawn from it can
+     land on the roof, so this check asserts MR-06 as it stood before: nothing
+     from the sky view, drafted or placed, is drawn here. Comments stripped,
+     because rmPaintStreet's own tombstone names what it no longer draws. */
   check('S170', 'the picture no longer draws the sky view’s dots',
     (function(){
       const fn = stripComments(extractFn(admin, 'rmPaintStreet') || '');
-      return fn.length > 0 && !/rmCorners|rmCandidates|rmHouseWireframe/.test(fn) &&
-        /rmRuns\.forEach\(function\(r, idx\)\{\s*if\(!r\.suggested\) return;/.test(fn);
+      return fn.length > 0 && !/rmRuns|rmCorners|rmCandidates|rmHouseWireframe/.test(fn);
     })(),
-    'they were unreachable there, uneditable there, and drawn from a model this pane no longer measures against; only drafted lines join them (MR-44)');
+    'they were unreachable there, uneditable there, and drawn from a model this pane no longer measures against; drafted lines came off with MR-45');
   check('S170', 'and it draws its own marks instead',
     (function(){
       const fn = extractFn(admin, 'rmPaintStreet') || '';
@@ -69813,20 +69814,20 @@ suite('437. Measure Roof - Google drafts the outline only when asked (MR-44)');
     const names = Object.keys(env);
     new Function(names.join(','), paintSrc + '\nrmPaintStreet();').apply(null, names.map(function(k){ return env[k]; }));
     const html = svg.innerHTML;
-    check('S437', 'RUN: both drafted lines are drawn on the photo, each with a click target',
-      /data-rmtoggle="0"/.test(html) && /data-rmtoggle="1"/.test(html), html.slice(0, 200));
-    check('S437', 'RUN: a line traced by hand is not drawn on the photo (MR-06 stands for it)',
-      !/data-rmtoggle="2"/.test(html) && html.indexOf('M140 50') === -1, html.slice(0, 200));
-    check('S437', 'RUN: a drafted line switched off is drawn grey and dashed',
-      /stroke="#9aa4b0" stroke-width="1.4" stroke-dasharray="6 5"/.test(html));
-    env.rmDrawing = true; svg.innerHTML = '';
-    new Function(names.join(','), paintSrc + '\nrmPaintStreet();').apply(null, names.map(function(k){ return env[k]; }));
-    check('S437', 'RUN: while drawing, the lines are shown but take no clicks',
-      svg.innerHTML.indexOf('M100 50') !== -1 && !/data-rmtoggle/.test(svg.innerHTML),
-      'a click target over the photo would eat the corner somebody is placing');
+    /* ⛔ MR-45 (2026-12-06): drafted lines came off the photo the same evening
+       MR-44 put them there, because without lining Google's model up to the
+       photo they landed in the sky. RUN with drafted lines that WOULD project
+       neatly, so a projection put back without a line-up goes red here. */
+    check('S437', 'RUN: no drafted line is drawn on the street photo (MR-45)',
+      html.indexOf('M100 50') === -1 && html.indexOf('M120 50') === -1 && !/data-rmtoggle/.test(html), html.slice(0, 200));
+    check('S437', 'RUN: and no line traced by hand is either (MR-06)',
+      html.indexOf('M140 50') === -1, html.slice(0, 200));
   }
-  check('S437', 'a click on a drafted line in the photo switches it, through rmToggleRun',
-    /getElementById\('rmSvLayer'\)\.addEventListener\('click', function\(e\)\{[\s\S]{0,200}closest\('\[data-rmtoggle\]'\)[\s\S]{0,120}rmToggleRun\(Number\(t\.dataset\.rmtoggle\)\)/.test(admin));
+  check('S437', 'nothing on the street layer listens for a click on a drafted line',
+    !/getElementById\('rmSvLayer'\)\.addEventListener\('click'/.test(stripComments(admin)),
+    'a handler for lines that are never drawn is dead code that reads as live');
+  check('S437', 'and the reason is written where it will be read, with how to bring it back',
+    /DRAFTED LINES ARE NOT DRAWN HERE/.test(paintSrc) && /LINE-UP/.test(paintSrc) && /56502fb/.test(paintSrc));
   /* rmForgetLastHouse is what BOTH a new quote (rmReset) and a new address
      (rmLoadAddress) call, so the note is cleared there and nowhere else. */
   const forget = extractFn(admin, 'rmForgetLastHouse') || '';

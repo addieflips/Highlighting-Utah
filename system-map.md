@@ -670,8 +670,9 @@ adjustable in case I need to add anything on or expand a line"*, step 1 gained
 edges from Google's roof model of the house. When there is a street photo, the side
 facing the road is switched on and the rest are grey; when there is none, every side
 is on and the note under the button says so. The drafted lines show on the sky view
-and on the street photo, so you can see on the picture which roof they belong to.
-Click a line in either picture to switch it on or off, use the side buttons for a whole
+only. (For one evening they were drawn on the street photo too, and one landed in the
+sky: the photo and Google's model have to be lined up first, so they came off it,
+[[MR-45]].) Click a line to switch it on or off, use the side buttons for a whole
 side, drag an end to move or extend it, and click corners as usual for anything it
 missed. A drafted line nobody has touched counts as **Google's guess** in the total
 until you touch it, and saving asks first, exactly as offered lines always have.
