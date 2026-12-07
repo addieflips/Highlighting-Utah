@@ -6407,6 +6407,9 @@
             @media (prefers-reduced-motion: reduce){ #roofMeasureOverlay .rm-spin{animation:none;} }
             #roofMeasureOverlay .rm-lock{position:absolute; inset:0; z-index:6; cursor:crosshair;}
             #roofMeasureOverlay .rm-svlayer{position:absolute; inset:0; z-index:7; pointer-events:none;}
+            #roofMeasureOverlay .rm-draftrow{display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:7px;}
+            #roofMeasureOverlay .rm-draftrow .btn{justify-content:center;}
+            #roofMeasureOverlay .rm-draftsub{font-size:11px; color:var(--slate); flex:1 1 220px; line-height:1.45;}
             #roofMeasureOverlay .rm-frozen{position:absolute; left:10px; bottom:10px; z-index:8; background:rgba(20,28,38,.85); color:#fff; font-size:11px; font-weight:700; padding:4px 9px; border-radius:999px; pointer-events:none;}
             #roofMeasureOverlay .rm-shot{position:relative; border:1px solid var(--line); border-radius:10px; overflow:hidden; width:132px; flex:0 0 auto; background:#000;}
             #roofMeasureOverlay .rm-shot img{width:100%; display:block;}
@@ -6448,16 +6451,30 @@
                ⚠ LAST IN THE SHEET ON PURPOSE. Several rules above set padding, gap and
                display on the same selectors at the same specificity; same-specificity
                rules are decided by source order, and these have to win. */
-            #roofMeasureOverlay .rm-tools > .rm-toolbar{display:grid; grid-template-columns:minmax(0,1.05fr) minmax(0,1.3fr) minmax(0,1.15fr); gap:0 12px; align-items:stretch; padding:6px 10px 4px;}
-            #roofMeasureOverlay .rm-step{min-width:0; min-height:0; overflow-y:auto; overscroll-behavior:contain; display:flex; flex-direction:column; align-items:flex-start; gap:5px; padding-right:12px; border-right:1px solid var(--line);}
-            #roofMeasureOverlay .rm-step:last-child{border-right:0; padding-right:0;}
+            /* ⭐ ONE STEP AT A TIME (2026-12-06, later the same day): the bar is a column — the
+               step pills and Back / Next on top, then the ONE open step at full width, wrapping
+               its controls sideways. The three-column grid lasted a few hours; "I still don't
+               understand this" is the whole argument against it. */
+            #roofMeasureOverlay .rm-tools > .rm-toolbar{display:flex; flex-direction:column; gap:6px; padding:6px 10px 4px;}
+            #roofMeasureOverlay .rm-stepnav{display:flex; justify-content:space-between; align-items:center; gap:10px; flex:0 0 auto; padding-bottom:5px; border-bottom:1px solid var(--line);}
+            #roofMeasureOverlay .rm-steppills{display:flex; gap:6px; flex-wrap:wrap;}
+            #roofMeasureOverlay .rm-steppill{border:1px solid var(--line); background:#fff; border-radius:999px; padding:3px 11px 3px 3px; font-size:11.5px; font-weight:700; color:var(--slate); cursor:pointer; display:inline-flex; align-items:center; gap:7px; font-family:inherit;}
+            #roofMeasureOverlay .rm-steppill.on{background:var(--ink); color:#fff; border-color:var(--ink);}
+            #roofMeasureOverlay .rm-steppill.on .rm-stepnum{background:var(--gold); color:var(--ink);}
+            #roofMeasureOverlay .rm-stepbtns{display:flex; gap:6px; flex:0 0 auto;}
+            #roofMeasureOverlay .rm-step{display:none;}
+            #roofMeasureOverlay .rm-step.rm-on{display:flex; flex-wrap:wrap; align-items:center; align-content:flex-start; gap:6px 14px; flex:1 1 auto; min-height:0; width:100%; overflow-y:auto; overscroll-behavior:contain;}
+            /* the pill already says the number and the title, so the head shows the sentence */
+            #roofMeasureOverlay .rm-stephead .rm-stepnum, #roofMeasureOverlay .rm-stephead > span:nth-child(2){display:none;}
+            #roofMeasureOverlay .rm-stephead{flex:0 0 100%; border-bottom:0; padding-bottom:0;}
+            #roofMeasureOverlay #rmStepPeaks > .rm-part{flex:1 1 560px;}
             #roofMeasureOverlay .rm-step > *{max-width:100%; margin:0;}
             #roofMeasureOverlay .rm-stephead{display:flex; align-items:center; gap:6px; width:100%; font-size:12px; font-weight:700; color:var(--ink); padding-bottom:3px; border-bottom:1px dotted var(--line);}
             #roofMeasureOverlay .rm-stepnum{display:inline-flex; align-items:center; justify-content:center; width:18px; height:18px; border-radius:50%; background:var(--ink); color:#fff; font-size:11px; font-weight:800; flex:0 0 auto;}
-            #roofMeasureOverlay .rm-stepsub{font-weight:400; color:var(--slate); font-size:10.5px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+            #roofMeasureOverlay .rm-stepsub{font-weight:500; color:var(--ink); font-size:12px; line-height:1.45; white-space:normal;}
             #roofMeasureOverlay .rm-step .rm-part{width:100%;}
-            #roofMeasureOverlay .rm-step .rm-commit{width:100%; box-sizing:border-box;}
-            #roofMeasureOverlay .rm-attachbar{width:100%; display:flex; flex-wrap:wrap; gap:6px 8px; align-items:center;}
+            #roofMeasureOverlay .rm-step .rm-commit{flex:1 1 480px; min-width:0; box-sizing:border-box;}
+            #roofMeasureOverlay .rm-attachbar{flex:1 1 320px; display:flex; flex-wrap:wrap; gap:6px 8px; align-items:center;}
             #roofMeasureOverlay .rm-attachbar .btn-gold{padding:7px 14px; font-size:12.5px; font-weight:700;}
             #roofMeasureOverlay #rmStatus{flex:1 1 100%; font-size:11.5px;}
             #roofMeasureOverlay .rm-tools > .rm-moretools{order:2; flex:0 0 auto; align-self:stretch; font-size:11px; padding:0 2px;}
@@ -6510,8 +6527,29 @@
                    ⚠ EVERY ID AND HANDLER IS UNTOUCHED — the elements moved parents, nothing
                    was rebuilt. Suite 170 reads the column order and run-all S268 the ids. -->
               <div class="rm-panel rm-toolbar rm-ribbon">
-                <div class="rm-step" id="rmStepTrace">
-                <div class="rm-stephead"><span class="rm-stepnum">1</span><span>Trace the roofline</span><span class="rm-stepsub">click the corners on the sky view</span></div>
+                <!-- ⭐ ONE STEP AT A TIME (2026-12-06, the same afternoon). Shown the three
+                     columns: "I still don't understand this. How can we simplify this more?"
+                     — and, asked which part lost them: "All of it, one step at a time." So
+                     only the current step is on screen, at full width, with a plain sentence
+                     of instruction at the top of it; the pills jump, Back and Next walk. The
+                     bar keeps its one fixed height ([[MR-09]]) — a step change is the user's
+                     own press, and even then nothing above the pictures changes size.
+                     ⚠ THE PRICING IS UNTOUCHED, said because it was asked for in as many
+                     words ("pricing is the same but simplified"): rate, difficulty tilt and
+                     peak arithmetic are the same functions as yesterday. -->
+                <div class="rm-stepnav">
+                  <div class="rm-steppills">
+                    <button type="button" class="rm-steppill on" data-rmstep="1" aria-current="step"><span class="rm-stepnum">1</span>Trace the roofline</button>
+                    <button type="button" class="rm-steppill" data-rmstep="2"><span class="rm-stepnum">2</span>Peaks and grade</button>
+                    <button type="button" class="rm-steppill" data-rmstep="3"><span class="rm-stepnum">3</span>Attach to the quote</button>
+                  </div>
+                  <div class="rm-stepbtns">
+                    <button type="button" class="btn btn-outline btn-sm" id="rmStepBack" disabled>&#8592; Back</button>
+                    <button type="button" class="btn btn-gold btn-sm" id="rmStepNext">Next &#8594;</button>
+                  </div>
+                </div>
+                <div class="rm-step rm-on" id="rmStepTrace">
+                <div class="rm-stephead"><span class="rm-stepnum">1</span><span>Trace the roofline</span><span class="rm-stepsub">Click each corner of the roof on the satellite picture, going round the gutter line. Press Enter when a side is done and Backspace to undo a dot. Hold the right mouse button to move the map. Then press Next.</span></div>
 <!-- ⚠ NO TYPE PICKER. Owner: "we only do perimeter so get rid of
                      the ground and ridge buttons too." Ridge and Ground were
                      three buttons, a keyboard shortcut each and two rows of
@@ -6525,6 +6563,21 @@
                   <button type="button" class="btn btn-outline btn-sm" id="rmUndoBtn" style="flex:1 1 52px; justify-content:center; padding-left:8px; padding-right:8px;">Undo</button>
                   <button type="button" class="btn btn-outline btn-sm" id="rmClearBtn" style="flex:1 1 52px; justify-content:center; padding-left:8px; padding-right:8px;">Clear</button>
                 </div>
+                <!-- ⭐ GOOGLE DRAFTS THE OUTLINE WHEN ASKED (2026-12-06, MR-44). Owner:
+                     "is there a way it can outline it by itself based on front view then
+                     quote?" then "Okay lets try it but make it adjustable in case I need to
+                     add anything on or expand a line." A BUTTON, never automatic: MR-44
+                     narrows the 2026-08-25 "we dont want it to assume just manually click
+                     corners" ruling to the UNASKED case - a line nobody placed is still a
+                     line nobody checked, so a drafted line counts as a guess until it is
+                     touched (rmGuessedFeet), and rmBuildWhenReady still draws nothing on
+                     its own. With a street photo the front is on and the other sides are
+                     grey; with none, every side is on and the note says so. -->
+                <div class="rm-draftrow">
+                  <button type="button" class="btn btn-outline btn-sm" id="rmDraftBtn">Draft it from Google&rsquo;s roof model</button>
+                  <span class="rm-draftsub">Then click a line to switch it on or off, drag an end to move it, and click corners for anything it missed.</span>
+                </div>
+                <p id="rmDraftNote" style="font-size:11.5px; color:var(--dusk); margin:6px 0 0; display:none;"></p>
                 <p id="rmDrawHint" style="font-size:11.5px; color:var(--slate); margin:8px 0 0;">Load an address first.</p>
                 <!-- Front is on by default; the rest are one click each. The
                      count on each button is what makes an empty side obvious
@@ -6591,7 +6644,7 @@
                               </div><!-- /step 1 -->
 
                 <div class="rm-step" id="rmStepPeaks">
-                <div class="rm-stephead"><span class="rm-stepnum">2</span><span>Peaks and grade</span><span class="rm-stepsub">a peak adds the climb between two dots</span></div>
+                <div class="rm-stephead"><span class="rm-stepnum">2</span><span>Peaks and grade</span><span class="rm-stepsub">If the roof has gables, name each peak by the two lettered dots it sits between and press Add a peak. Then press Measure the grade and drag along a sloping roof edge in the street photo. No peaks? Just press Next.</span></div>
 <!-- ⛔ MAKE IT EASIER TO SEE IS GONE (2026-08-26), asked for in the
                    same breath as the auto-detect controls. Brightness and contrast
                    sliders over a satellite tile and a street photograph: they
@@ -6651,7 +6704,7 @@
                 </div><!-- /step 2 -->
 
                 <div class="rm-step rm-finish" id="rmStepFinish">
-                <div class="rm-stephead"><span class="rm-stepnum">3</span><span>Attach to the quote</span><span class="rm-stepsub">feet, price and the street photo go on, then it closes</span></div>
+                <div class="rm-stephead"><span class="rm-stepnum">3</span><span>Attach to the quote</span><span class="rm-stepsub">Check the feet and the price, then press Attach to Quote. That puts the feet, the price and the street photo on the quote and closes this tool.</span></div>
 <!-- ⭐ ONE PRESS WRITES BOTH (2026-08-25).
                    ⚠ THE HOLE THIS CLOSES. The footage and the price were two
                    buttons in two panels, and only one of them was gold — so the
@@ -32617,7 +32670,10 @@ function rmBuildWhenReady(){
      are still here and still tested - they are simply not run.
      ⚠ AND rmGuessedFeet STILL COUNTS SUGGESTED RUNS, deliberately. Nothing
      makes one now, but a saved quote from the hour this was switched on can
-     still carry them, and they must not read as measured on the way back in. */
+     still carry them, and they must not read as measured on the way back in.
+     ⭐ AND THE THIRD TIME IT IS A BUTTON (2026-12-06, MR-44). rmDraftOutline
+     runs the builder when the office presses Draft; this gate still draws
+     nothing on its own, so the two refusals above are honoured, not reversed. */
   const guessed = 0;
   rmRefreshHeights();
   /* The camera exists by now, so this is where front/left/right/back stop
@@ -36728,6 +36784,58 @@ function rmResideSuggestions(){
   }
   return changed;
 }
+/* ⭐ DRAFT THE OUTLINE FROM GOOGLE'S ROOF MODEL, ON A PRESS (2026-12-06, MR-44).
+   Owner: "is there a way it can outline it by itself based on front view then
+   quote?" and "Okay lets try it but make it adjustable in case I need to add
+   anything on or expand a line."
+
+   ⚠ THIS NARROWS THE 2026-08-25 RULING RATHER THAN REVERSING IT (R-024). "We
+   dont want it to assume just manually click corners" was about lines appearing
+   UNASKED, and it still holds: rmBuildWhenReady draws nothing on its own. What
+   is new is a button. The old objection - a line nobody placed is a line nobody
+   checked - is answered the same way it always was: rmGuessedFeet counts every
+   drafted line nobody has touched, the panel says how much of the total is
+   Google's opinion, and saving asks first.
+
+   ⚠ WITH NO STREET PHOTO IT DRAFTS FROM THE TOP VIEW ALONE. Owner: "if there is
+   no front picture then do it based on top view if possible." Without a camera
+   on the road there is no front to pick, so rmEaveSide answers front for every
+   edge and every side comes on - and the note says so, because a house with all
+   four sides lit by default is the case somebody has to look at.
+
+   ⚠ A LINE IS AN EDGE OF THE MODEL, NOT A GUESS AT THE PICTURE. Nothing here
+   reads pixels; the satellite-edge snapping that once chased the picture is
+   still in the file and still not run. The model is in true positions and the
+   drafted lines are drawn on BOTH pictures (rmPaintStreet), so a line that
+   lands off the roof is visible there and can be dragged on either. */
+function rmDraftOutline(){
+  const note = document.getElementById('rmDraftNote');
+  const say = function(t){ if(note){ note.textContent = t; note.style.display = t ? '' : 'none'; } };
+  if(!rmOrigin){ say('Load an address first.'); return 0; }
+  if(!rmFacesReady){ say('Google\u2019s roof model has not arrived yet \u2014 give it a moment and press again.'); return 0; }
+  if(!(rmFaces || []).length){ say('Google has no roof model for this house, so there is nothing to draft. Click the corners by hand.'); return 0; }
+  /* ⚠ A SECOND PRESS REDRAWS EVERY DRAFTED LINE, so it asks first when any of
+     them has been changed - a dragged end or a side switched off is work, and
+     rmBuildSuggestions clears every drafted run before it builds. Hand-traced
+     corners are never touched either way. */
+  const changed = rmRuns.some(function(r){ return r.suggested && r.touched; });
+  if(changed && !window.confirm('Draft it again? The drafted lines you have changed or switched off will be put back the way Google drew them. Corners you clicked yourself stay.')) return 0;
+  const made = rmBuildSuggestions(rmFaces);
+  /* ⚠ rmSuggestionsBuilt IS NOT SET HERE. It guards rmBuildWhenReady, which
+     frames the house in Street View and re-reads the roof height once BOTH the
+     model and the street photo have arrived. Setting it from a press made
+     before the photo settled would skip that pass for the rest of the visit.
+     The camera, where there is one, decides which side is the front - and when
+     it arrives later, the street-photo listeners re-side the lines then. */
+  rmResideSuggestions();
+  if(!made){ say('Google\u2019s model had no outside edge worth hanging here. Click the corners by hand.'); return 0; }
+  const onRoad = !!rmCamOnRoad();
+  say(made + ' line' + (made === 1 ? '' : 's') + ' drafted from Google\u2019s roof model' +
+    (onRoad ? ' \u2014 the front is on and the other sides are grey.' : ' \u2014 there is no street photo here, so every side is on.') +
+    ' Click a line to switch it on or off, drag an end to move it, and click corners for anything it missed.' +
+    ' A drafted line counts as a guess until you touch it.');
+  return made;
+}
 function rmBuildSuggestions(faces){
   /* Clear only the previous SUGGESTIONS - anything traced by hand stays. */
   rmRuns = rmRuns.filter(function(r){
@@ -37892,8 +38000,14 @@ function rmDot(run, idx){
        click that lands near it, so two lines could not be drawn close together
        and nothing on screen said why. Nothing to grab means nothing to swallow,
        so two lines can sit almost on top of each other - and a mistake costs one
-       backspace instead of a drag to put it back. */
-    position: {lat: w.lat, lng: w.lng}, map: rmMap, draggable: false, clickable: false,
+       backspace instead of a drag to put it back.
+       ⭐ EXCEPT THE END OF A DRAFTED LINE (2026-12-06, MR-44). Owner: "make it
+       adjustable in case I need to add anything on or expand a line." A drafted
+       line was placed by Google, not by her, so dragging its end IS the check
+       the rule above wants; a hand-placed dot is still backspace only. The
+       handles exist only on a drafted line that is switched on (rmSyncSky), so
+       the thicket the old rule feared never forms. */
+    position: {lat: w.lat, lng: w.lng}, map: rmMap, draggable: !!run.suggested, clickable: !!run.suggested,
     zIndex: 6, crossOnDrag: false,
     icon: {path: google.maps.SymbolPath.CIRCLE, scale: RM_SKY_HANDLE, fillColor: '#fff',
            fillOpacity: 1, strokeColor: RM_TYPES[run.type].color, strokeWeight: 1.6}
@@ -38803,6 +38917,33 @@ function rmPaintStreet(){
   const parts = [];
   const pts = [];
   const here = rmStreetDotsHere();
+  /* ⭐ THE DRAFTED LINES ARE DRAWN HERE TOO (2026-12-06, MR-44). Owner: "can we
+     make it that you snap a pic of the house then outline so you don't have to
+     guess were the house is on satelite based on trajectory." The street photo
+     IS the picture Google took, and a drafted line projected onto it says which
+     roof the line is on. MR-06 stands for everything placed by hand: only runs
+     the model drafted (r.suggested) are drawn, never rmCorners, never the
+     wireframe, never a traced run. Clicking one toggles it (data-rmtoggle, read
+     by the layer's click handler), dragging an end moves it (the pano mousedown
+     handler already walks rmRuns). The projection is rmSvProject's own. */
+  const cam = rmCamLocal();
+  if(cam && rmOrigin){
+    rmRuns.forEach(function(r, idx){
+      if(!r.suggested) return;
+      if(!rmRunFacesCamera(r)) return;
+      const rp = r.path.map(function(p){ return rmSvProject(p, W, H, pov, cam); });
+      if(rp.length < 2 || rp.some(function(q){ return !q; })) return;
+      const on = rmRunIsOn(r);
+      const colour = on ? RM_TYPES[r.type].color : '#9aa4b0';
+      const d = rp.map(function(q, i){ return (i ? 'L' : 'M') + q.x + ' ' + q.y; }).join(' ');
+      parts.push('<path d="'+d+'" fill="none" stroke="rgba(0,0,0,.45)" stroke-width="'+(on ? 4 : 3)+'" stroke-linecap="round"/>');
+      parts.push('<path d="'+d+'" fill="none" stroke="'+colour+'" stroke-width="'+(on ? 2 : 1.4)+'"'+(on ? '' : ' stroke-dasharray="6 5" opacity=".65"')+' stroke-linecap="round"/>');
+      if(!rmDrawing && !rmWallPicking){
+        parts.push('<path d="'+d+'" fill="none" stroke="rgba(0,0,0,0)" stroke-width="20" style="pointer-events:stroke; cursor:pointer;" data-rmtoggle="'+idx+'"></path>');
+      }
+      if(on) rp.forEach(function(q){ parts.push('<circle cx="'+q.x+'" cy="'+q.y+'" r="'+RM_DOT_R+'" fill="#fff" stroke="'+colour+'" stroke-width="1.6"/>'); });
+    });
+  }
   here.forEach(function(d){
     const q = rmStreetDotPixel(d, W, H, pov);
     pts.push(q);          /* null keeps the numbering honest when one is off screen */
@@ -39082,6 +39223,10 @@ function rmForgetLastHouse(){
   rmPhotoExtraFeet = 0; rmPhotoRuns = []; rmPhotoRef = null;
   rmPhotoRefPx = 0; rmPhotoRefFt = 0; rmPhotoBlob = null;
   rmPhotoMode = ''; rmPhotoDrag = null;
+  /* ⭐ AND WHAT THE DRAFT BUTTON SAID (MR-44). "5 lines drafted" belongs to the
+     house it was pressed on; left up, the next house reads as already drafted. */
+  const draftNote = document.getElementById('rmDraftNote');
+  if(draftNote){ draftNote.textContent = ''; draftNote.style.display = 'none'; }
 }
 
 async function rmLoadAddress(){
@@ -40175,6 +40320,30 @@ function rmBackToHouse(){
     rmPaintStreet();
   }, 50);
 }
+/* ⭐ ONE STEP AT A TIME (2026-12-06). Which step is open is the only new state, and it
+ * is never saved: every house opens on step 1. The pills jump, Back and Next walk, and
+ * Next disappears on the last step because Attach IS the finish there — a Next with
+ * nowhere to go beside a gold button that ends the job is two finishes again.
+ * ⚠ MODULE LEVEL, not beside its listeners: rmReset calls it, and a function declared
+ * inside the listener block would be out of its reach. */
+let rmStepNow = 1;
+function rmGoStep(n){
+  n = Math.max(1, Math.min(3, Number(n) || 1));
+  rmStepNow = n;
+  ['rmStepTrace', 'rmStepPeaks', 'rmStepFinish'].forEach(function(id, i){
+    const el = document.getElementById(id);
+    if(el) el.classList.toggle('rm-on', i + 1 === n);
+  });
+  document.querySelectorAll('#roofMeasureOverlay .rm-steppill').forEach(function(b){
+    const mine = Number(b.dataset.rmstep) === n;
+    b.classList.toggle('on', mine);
+    b.setAttribute('aria-current', mine ? 'step' : 'false');
+  });
+  const back = document.getElementById('rmStepBack');
+  const next = document.getElementById('rmStepNext');
+  if(back) back.disabled = n === 1;
+  if(next) next.style.display = n === 3 ? 'none' : '';
+}
 function rmReset(){
   rmClearDrawing();
   /* ⭐ AND IT FORGETS THE LAST HOUSE (2026-08-31). Owner, opening the tool on a
@@ -40245,6 +40414,8 @@ function rmReset(){
   if(moreTools) moreTools.style.display = 'none';
   const moreToolsBtn = document.getElementById('rmMoreToolsBtn');
   if(moreToolsBtn){ moreToolsBtn.textContent = 'More tools \u25BE'; moreToolsBtn.setAttribute('aria-expanded', 'false'); }
+  /* every house starts on step 1 — the last house's step is not an answer about this one */
+  rmGoStep(1);
   document.getElementById('rmPhotoStatus').textContent = 'For the back of the house, or anywhere Street View cannot see.';
   /* ⚠ OPENS ON THE ASSUMED EAVE, NOT ON ZERO, and derives it from the one
      constant rather than typing 10 again — a reset that put the box back to 0
@@ -40381,6 +40552,12 @@ function openRoofMeasure(quoteId){
      three steps and the house are what the screen shows. 'flex' rather than 'block' —
      the stylesheet lays its children out as a column and an inline block would cancel
      that, exactly as rmRenderCommit's own note records for the Save block. */
+  /* ⭐ THE STEP NAV (2026-12-06): pills jump, Back and Next walk — see rmGoStep. */
+  document.querySelectorAll('#roofMeasureOverlay .rm-steppill').forEach(function(b){
+    b.addEventListener('click', function(){ rmGoStep(this.dataset.rmstep); });
+  });
+  document.getElementById('rmStepBack').addEventListener('click', function(){ rmGoStep(rmStepNow - 1); });
+  document.getElementById('rmStepNext').addEventListener('click', function(){ rmGoStep(rmStepNow + 1); });
   document.getElementById('rmMoreToolsBtn').addEventListener('click', function(){
     const box = document.getElementById('rmMoreTools');
     const open = box.style.display !== 'none';
@@ -40534,6 +40711,16 @@ function openRoofMeasure(quoteId){
     };
   };
   document.getElementById('rmDrawBtn').addEventListener('click', function(){ rmSetDrawing(!rmDrawing); });
+  document.getElementById('rmDraftBtn').addEventListener('click', function(){ rmDraftOutline(); });
+  /* A drafted line on the street photo toggles on a click, the same as its
+     twin on the map (MR-44). The layer itself takes no pointer events; only the
+     wide invisible stroke rmPaintStreet draws over each drafted line does. */
+  document.getElementById('rmSvLayer').addEventListener('click', function(e){
+    const t = e.target && e.target.closest ? e.target.closest('[data-rmtoggle]') : null;
+    if(!t) return;
+    e.stopPropagation();
+    rmToggleRun(Number(t.dataset.rmtoggle));
+  });
   /* Clicks are read off the lock layers, which is what lets the views
      underneath be completely inert while a line is being drawn. */
   document.getElementById('rmMapLock').addEventListener('click', function(e){

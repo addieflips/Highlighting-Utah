@@ -652,6 +652,36 @@ again on the next house. With four fixed rows gone the pictures are roughly twic
 as tall. Nothing about what any button does changed; every id and handler is where
 it was. Questions map [[MR-42]].
 
+⭐ **AND ONLY ONE STEP IS ON SCREEN AT A TIME** (2026-12-06, later the same day). Shown
+the three columns side by side: *"I still don't understand this. How can we simplify
+this more?"*, and asked which part lost them: *"All of it, one step at a time."* So the
+bar is now three **step pills** across the top (1 Trace the roofline · 2 Peaks and
+grade · 3 Attach to the quote) with **Back** and **Next** on the right, and underneath
+them only the current step, at full width, headed by one plain sentence saying what to
+do. Next disappears on step 3 because Attach is the finish there. Every house opens on
+step 1; a pill jumps straight to any step. **The pricing is unchanged** — the rate per
+foot, the difficulty tilt and the peak arithmetic are the same functions; only what is
+on screen moved. Questions map [[MR-43]].
+
+⭐ **AND GOOGLE CAN DRAFT THE OUTLINE** (2026-12-06, the same day). Asked *"is there a
+way it can outline it by itself based on front view then quote?"* and *"make it
+adjustable in case I need to add anything on or expand a line"*, step 1 gained
+**Draft it from Google's roof model**. Pressed, it draws the gutters and the sloping
+edges from Google's roof model of the house. When there is a street photo, the side
+facing the road is switched on and the rest are grey; when there is none, every side
+is on and the note under the button says so. The drafted lines show on the sky view
+and on the street photo, so you can see on the picture which roof they belong to.
+Click a line in either picture to switch it on or off, use the side buttons for a whole
+side, drag an end to move or extend it, and click corners as usual for anything it
+missed. A drafted line nobody has touched counts as **Google's guess** in the total
+until you touch it, and saving asks first, exactly as offered lines always have.
+Pressing it again asks before putting back lines you changed. **What it does not do:**
+it never reads the picture itself, and it never draws anything unless pressed. A photo
+alone cannot give feet (it has no scale or depth), so the photo is where you check a
+line and the model is where the feet come from. A house Google has no roof model for
+(new builds, some rural houses) gets a sentence saying to click the corners by hand.
+**The pricing is unchanged.** Questions map [[MR-44]].
+
 ⭐ **AND YOU CAN FILTER BY IT** (2026-09-01). All Customers → Filters has a
 **Season Badge** row — Any / Confirmed / Pending / Back Next Year / **No** — next to
 Route Status, because Confirmed *is* the route answer now. The badge is worked
