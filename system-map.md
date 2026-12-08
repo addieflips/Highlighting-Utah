@@ -1026,6 +1026,12 @@ along the sloping edge, and it **asks** whether that reading was right before
 adding anything. Saying yes adds the extra feet — Pythagoras on that grade, both
 sides of the gable assumed the same. Saying try again changes nothing.
 
+⭐ **$5 A PEAK, AND A CORNER IS NOT A DUPLICATE (2026-12-08, [[MR-58]], [[MR-59]]).** Measure Roof adds $5 for every peak on top of feet × rate (after the minimum); the Peaks box in the price panel starts at the peaks added in step 2 and can be changed. Two lines that only meet at a corner no longer have feet taken off as "drawn twice"; only overlap along a line's middle counts.
+
+⭐ **REAL FEET × THE RATE, NO ×1.15 (2026-12-08, [[MR-57]]).** `RM_FEET_MULTIPLIER` is 1: the footage saved is the footage traced, and Easy / Medium / Hard are $2.00 / $2.25 / $2.50 a real foot ($170 minimum). A 140 ft easy house is $280. The MR-56 paragraph that follows says "shown foot (traced × 1.15)"; the ×1.15 is gone, its rates stand.
+
+⭐ **EASY $2.00, MEDIUM $2.25, HARD $2.50 A FOOT (2026-12-08, [[MR-56]]).** On the feet Measure Roof shows (traced × 1.15). The grade rates are 1 / 1.125 / 1.25 on the $2 Per Foot Pricing, so a traced foot is $2.30 / $2.59 / $2.88. The $170 minimum is unchanged. This replaces the $1.85 / $2.00 / $2.20 grades described further down.
+
 ⭐ **MARKS ON THE STREET PICTURE ARE NOT A TRACE, AND THE TOOL SAYS SO (2026-12-08, [[MR-55]]).** Dots placed on the Street View photo are directions only, with no depth, so they never measure feet. Save trace with only street marks says that and points to the sky picture or Draft outline, instead of "Nothing is traced yet", and the mark count on the photo reads "on the picture only, no feet".
 
 ⭐ **SAVE TRACE, SAVE PEAKS, SUBMIT TO QUOTE (2026-12-08, [[MR-54]]).** The gold button in the Measure Roof step bar names the step it finishes: **Save trace →** on step 1, **Save peaks →** on step 2, and step 3's button is **Submit to Quote** (it was Attach to Quote; it does the same thing). Save trace refuses when nothing is traced and says why in the step bar: no dots and no switched-on lines, or Google's drafted lines all switched off. **Add a peak no longer says "Trace the roofline in step 1 first" to an outline from Draft outline.** Peaks sit between dots you clicked yourself; a drafted outline is Google's lines, and their sloped sides already count at full length, so the tool says there is no peak to add and to press Save peaks. Peaks are still optional, so Save peaks never refuses.
