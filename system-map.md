@@ -1026,6 +1026,8 @@ along the sloping edge, and it **asks** whether that reading was right before
 adding anything. Saying yes adds the extra feet — Pythagoras on that grade, both
 sides of the gable assumed the same. Saying try again changes nothing.
 
+⭐ **TURN THE FRONT PICTURE WHILE MARKING IT (2026-12-08, [[MR-63]]).** While marking the Street View picture, dragging turns the view and Ctrl + wheel zooms; a click places a mark. Marks are directions from the camera, so they stay on the house as the view moves. They are now saved with the drawing (`streetMarks`, each tagged with its photo) alongside the photo and angle (`pano`), and a reopened quote returns to that photo when Google still has it. Marks measure nothing. `rmDragTurnPov`; run-all Suites 456 and 257.
+
 ⭐ **THE FEET WHILE YOU STRETCH THE LINE (2026-12-08, [[MR-62]]).** While tracing dots on the sky picture, a dashed yellow line runs from the strand's last dot to the pointer, and a tag beside the pointer reads that piece's feet and what the house totals if you click there. Same ruler as the total (`rmFeetBetween`); nothing is saved until you click. `rmStretchShow`; run-all Suite 455.
 
 ⭐ **$5 A PEAK, AND A CORNER IS NOT A DUPLICATE (2026-12-08, [[MR-58]], [[MR-59]]).** Measure Roof adds $5 for every peak on top of feet × rate (after the minimum); the Peaks box in the price panel starts at the peaks added in step 2 and can be changed. Two lines that only meet at a corner no longer have feet taken off as "drawn twice"; only overlap along a line's middle counts.

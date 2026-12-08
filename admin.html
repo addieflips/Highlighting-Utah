@@ -7053,7 +7053,7 @@
                 <svg id="rmSvLayer" class="rm-svlayer"></svg>
                 <div class="rm-busy" id="rmStreetBusy"><span class="rm-spin"></span><span id="rmStreetBusyText">Looking for a street-level photo&hellip;</span></div>
                 <div class="rm-lock" id="rmPanoLock" style="display:none;"></div>
-                <div class="rm-frozen" id="rmPanoFrozen" style="display:none;">Frozen while measuring</div>
+                <div class="rm-frozen" id="rmPanoFrozen" style="display:none;">Drag to turn &middot; click to mark</div>
                 <button type="button" class="rm-movebtn" id="rmPanoMoveBtn" style="display:none;"></button>
               </div>
 
@@ -33150,6 +33150,31 @@ let rmStreetDots = [];
    that rmCornersToRun exists to prevent, in the other view. */
 let rmStreetBand = 0;
 let rmLastPane = 'sky';   /* which picture the last dot went into, so backspace knows */
+/* ⭐ TURN THE FRONT PICTURE WHILE MARKING IT, AND THE MARKS COME BACK (2026-12-08, [[MR-63]]).
+   Addie: "you cant adjust how your looking at the front of the house to outline it. Is there
+   a way I can measure it and then trace it and it saves but I can adjust how I'm looking at
+   the picture then trace it?"
+   ⚠ THE MARKS NEVER NEEDED THE PICTURE FROZEN. A street mark is a DIRECTION from the camera
+   (see above), so it stays on the same spot of the house however the view turns or zooms.
+   What froze the picture was the sheet that catches the clicks. So a DRAG on that sheet now
+   turns the view and a plain CLICK still places a mark; Ctrl + wheel already zoomed.
+   ⚠ AND THE MARKS ARE SAVED WITH THE DRAWING NOW, with the photo and the angle they were
+   placed on (rmMeasurementDoc's pano). Before this they lived only until the tool closed.
+   They are still marks on a picture: they measure nothing and never reach the price. */
+let rmSavedView = null;   /* the photo and angle a saved drawing was marked on */
+let rmPanoTurn = null, rmPanoTurnSwallowClick = false;
+const RM_TURN_DRAG_PX = 4;   /* under this a press is a click, not a drag */
+/* Where the view points after dragging dx, dy pixels from where the press began. The picture
+   follows the hand, as Street View's own drag does: drag right and the house moves right,
+   so the camera turns left. */
+function rmDragTurnPov(startPov, dx, dy, W){
+  const fov = rmFovDeg(startPov.zoom);
+  const per = W > 0 ? fov / W : 0;
+  let h = (Number(startPov.heading) || 0) - dx * per;
+  h = ((h % 360) + 360) % 360;
+  const p = Math.max(-85, Math.min(85, (Number(startPov.pitch) || 0) + dy * per));
+  return {heading: h, pitch: p};
+}
 
 function rmStreetDotFromPixel(px, py, W, H, pov){
   const d = rmRay(px, py, W, H, pov);
@@ -38844,6 +38869,11 @@ function rmMeasurementDoc(){
               grade: isFinite(p.grade) ? Number(p.grade) : null};
     }),
     pano: pano || null,
+    /* [[MR-63]] the marks on the front picture, each tied to the photo it was placed on */
+    streetMarks: rmStreetDots.map(function(d){
+      return {e: Number(d.e) || 0, n: Number(d.n) || 0, u: Number(d.u) || 0,
+              band: Number(d.band) || 0, pano: String(d.pano || '')};
+    }),
     origin: rmOrigin ? {lat: rmOrigin.lat, lng: rmOrigin.lng} : null,
     datum: {m: Number(datum.m) || 0, source: datum.source || 'assumed'},
     /* ⚠ THE GRADE, NOT THE MULTIPLIER. The office's judgement is the durable
@@ -38906,6 +38936,17 @@ function rmRestoreMeasurement(m){
      else's dots. Restoring is the moment that has to stop being true, including
      for a drawing saved before either was written down. */
   rmPeakCountTyped = null; rmCorners = []; rmPeaks = []; rmCurrentBand = 0;
+  /* [[MR-63]] the front picture's marks, and the photo and angle they were placed on. */
+  rmStreetDots = []; rmStreetBand = 0;
+  if(Array.isArray(m.streetMarks)){
+    m.streetMarks.forEach(function(d){
+      const e = Number(d.e), n = Number(d.n), u = Number(d.u);
+      if(!isFinite(e) || !isFinite(n) || !isFinite(u) || !d.pano) return;
+      rmStreetDots.push({e: e, n: n, u: u, band: Number(d.band) || 0, pano: String(d.pano)});
+    });
+    rmStreetBand = rmStreetDots.reduce(function(k, d){ return Math.max(k, d.band + 1); }, 0);
+  }
+  rmSavedView = (m.pano && m.pano.id) ? m.pano : null;
   /* ⭐ THE DOTS GO BACK BEFORE ANYTHING ELSE, because a peak is a pair of corner
      numbers and the run rebuild reads them too. */
   const hadCorners = Array.isArray(m.corners) && m.corners.length > 0;
@@ -40403,7 +40444,7 @@ function rmMeasureGroundDrop(){
    when something new is remembered. */
 function rmForgetLastHouse(){
   /* The marks belong to one house's photograph and mean nothing on the next. */
-  rmStreetDots = []; rmStreetBand = 0; rmLastPane = 'sky';
+  rmStreetDots = []; rmStreetBand = 0; rmLastPane = 'sky'; rmSavedView = null;
   rmCamGroundDrop = 0;
   /* the dots and what was offered */
   rmModelShift = null; rmModelShiftFt = 0; rmModelShiftResidIn = 0;
@@ -40554,9 +40595,29 @@ async function rmLoadAddress(){
             rmStreetSettle();
             rmResideSuggestions();
           });
-          rmPano.setPano(data.location.pano);
           const p = data.location.latLng;
-          rmPano.setPov({heading: rmHeadingTo(p.lat(), p.lng(), rmOrigin.lat, rmOrigin.lng), pitch: 6});
+          const frontView = function(){
+            rmPano.setPano(data.location.pano);
+            rmPano.setPov({heading: rmHeadingTo(p.lat(), p.lng(), rmOrigin.lat, rmOrigin.lng), pitch: 6});
+          };
+          /* [[MR-63]] A drawing with marks on the front picture reopens on the photo and the
+             angle they were placed on, or they could not be seen. Only if Google still has
+             that photo; otherwise the usual view, and the marks wait for it. */
+          const saved = rmSavedView;
+          if(saved && saved.id && saved.id !== data.location.pano){
+            new google.maps.StreetViewService().getPanorama({pano: saved.id}, function(d2, st2){
+              if(st2 !== 'OK'){ frontView(); return; }
+              rmPano.setPano(saved.id);
+              rmPano.setPov({heading: Number(saved.heading) || 0, pitch: Number(saved.pitch) || 0});
+              if(Number(saved.zoom) > 0) rmPano.setZoom(Number(saved.zoom));
+            });
+          } else if(saved && saved.id){
+            rmPano.setPano(saved.id);
+            rmPano.setPov({heading: Number(saved.heading) || 0, pitch: Number(saved.pitch) || 0});
+            if(Number(saved.zoom) > 0) rmPano.setZoom(Number(saved.zoom));
+          } else {
+            frontView();
+          }
           /* And a belt as well as braces: if the event is missed for any reason
              at all, a covered-up working panorama is the worst of both, so ask
              the panorama itself a moment later whether it is up. */
@@ -42553,7 +42614,28 @@ function openRoofMeasure(quoteId){
       if(ask) ask.style.display = 'flex';
     });
   });
+  /* [[MR-63]] A drag on the front picture turns it; a click still places a mark. */
+  document.getElementById('rmPanoLock').addEventListener('mousedown', function(e){
+    if(e.shiftKey || e.button !== 0 || !rmPano) return;
+    rmPanoTurn = {x: e.clientX, y: e.clientY, pov: rmPanoPov(), moved: false};
+  });
+  window.addEventListener('mousemove', function(e){
+    if(!rmPanoTurn || !rmPano) return;
+    const dx = e.clientX - rmPanoTurn.x, dy = e.clientY - rmPanoTurn.y;
+    if(!rmPanoTurn.moved && Math.hypot(dx, dy) < RM_TURN_DRAG_PX) return;
+    rmPanoTurn.moved = true;
+    try{
+      rmPano.setPov(rmDragTurnPov(rmPanoTurn.pov, dx, dy, rmPanoSize().W));
+      rmPaintStreet();
+    } catch(err){ console.warn('Measure: could not turn the front picture —', err); }
+  });
+  window.addEventListener('mouseup', function(){
+    if(!rmPanoTurn) return;
+    rmPanoTurnSwallowClick = rmPanoTurn.moved;
+    rmPanoTurn = null;
+  });
   document.getElementById('rmPanoLock').addEventListener('click', function(e){
+    if(rmPanoTurnSwallowClick){ rmPanoTurnSwallowClick = false; return; }   /* that was a drag */
     if(e.shiftKey || !rmPano) return;   /* shift is the drag gesture on both views */
     rmLastPane = 'street';
     const box = document.getElementById('rmPano').getBoundingClientRect();
