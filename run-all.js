@@ -40197,12 +40197,18 @@ suite('126. Measure Roof — sky view and Street View are one set of points');
     'a message naming "the key" sends somebody to fix the one they can see — which is the trap that cost a round of this');
 
   /* ---- the freeze, which is the control complaint this was built for ---- */
+  /* ⚠ REPOINTED, NOT WEAKENED ([[MR-61]], 2026-12-08): the locks moved out of rmSetDrawing
+     into rmApplyPaneLocks so the Move picture button and the Space key can re-apply them too.
+     The claim is unchanged — starting a line still freezes both pictures — so it is asserted
+     where the freezing now happens, AND that rmSetDrawing still asks for it. */
   const setDrawing = extractFn(admin, 'rmSetDrawing');
+  const paneLocks = extractFn(admin, 'rmApplyPaneLocks');
   check('S126', 'starting a line freezes the sky view',
-    !!setDrawing && /rmMap\.setOptions\(\{draggable: !skyLock/.test(setDrawing),
+    !!setDrawing && /rmApplyPaneLocks\(\);/.test(setDrawing) &&
+    !!paneLocks && /rmMap\.setOptions\(\{draggable: !skyLock/.test(paneLocks) && /const skyLock = \(rmDrawing \|\|/.test(paneLocks),
     'the map can pan under a half-drawn line again');
   check('S126', 'and freezes Street View',
-    !!setDrawing && /rmPano\.setOptions\(/.test(setDrawing) && /stLock/.test(setDrawing),
+    !!paneLocks && /rmPano\.setOptions\(/.test(paneLocks) && /stLock/.test(paneLocks),
     'the panorama can swing away mid-trace again — the exact thing that was reported');
 
   /* ⛔ PLACED POINTS ARE NO LONGER EDITABLE (2026-08-27). Owner: "dragging and
@@ -45466,7 +45472,8 @@ suite('170. Measure Roof - a peak is two dots and a grade');
     })(),
     'one key cannot mean both sets, and undoing measured footage while marking a photograph is the wrong half');
   check('S170', 'and the picture takes clicks again while measuring',
-    /const stLock = rmDrawing \|\| rmCornerMode === 'dot';/.test(admin));
+    /* [[MR-61]]: still true while measuring; only a picture being moved first is free. */
+    /const stLock = \(rmDrawing \|\| rmCornerMode === 'dot'\) && !rmMovingPicture;/.test(admin));
   check('S170', 'the marks are cleared when another house is loaded',
     (function(){
       const fn = extractFn(admin, 'rmForgetLastHouse') || '';
@@ -71012,35 +71019,104 @@ suite('453. Measure Roof - your feet by eye set the price and teach the tool (MR
     /getElementById\('rmEyeNote'\)\.addEventListener\('click'/.test(admin));
   check('S453', 'the Save block draws the note', /rmRenderEye\(\);/.test(extractFn(admin, 'rmRenderCommit') || ''));
 }
+/* =====================================================================
+ * 454. MEASURE ROOF - MOVE THE PICTURE FIRST, THEN TRACE ([[MR-61]], 2026-12-08)
+ * Addie: "At the begining when I trace it out the picture says frozen however I need
+ * to adjust it first then trace." A new house opens with both pictures movable and a
+ * Start tracing button; pressing it freezes them; Move picture frees them again.
+ * rmApplyPaneLocks is RUN against a fake page, because every claim is about whether
+ * a picture can be dragged and what its button says.
+ * ===================================================================== */
+suite('454. Measure Roof - the pictures can be moved before tracing, and a button freezes them (MR-61)');
+{
+  const LF_ = String.fromCharCode(10);
+  const lockSrc = extractFn(admin, 'rmApplyPaneLocks') || '';
+  const setSrc = extractFn(admin, 'rmSetMovingPicture') || '';
+  check('S454', 'the lock rule and the button handler are findable', !!lockSrc && !!setSrc);
+  if (lockSrc) {
+    const BODY = 'let rmDrawing = false, rmCornerMode = "dot", rmSkyReady = true, rmStreetReady = true, rmMovingPicture = true;' + LF_ +
+      'const els = {}; const document = { getElementById: function(id){ if(!els[id]) els[id] = { id: id, style: {}, textContent: "", title: "", classList: { on: {}, toggle: function(c, v){ this.on[c] = !!v; } } }; return els[id]; } };' + LF_ +
+      'const opts = {map: null, pano: null};' + LF_ +
+      'const rmMap = { setOptions: function(o){ opts.map = o; } }; const rmPano = { setOptions: function(o){ opts.pano = o; } };' + LF_ +
+      lockSrc + LF_ +
+      'return { set: function(k, v){ eval(k + " = v"); }, run: function(){ rmApplyPaneLocks(); return {map: opts.map, pano: opts.pano, els: els}; } };';
+    assertSandbox('S454', 'pane locks', BODY, admin, []);
+    const api = new Function(BODY)();
 
-suite('454. Measure Roof - the feet show while you stretch the line (MR-61)');
+    let o = api.run();
+    check('S454', 'RUN: a new house opens with the sky picture movable', o.map && o.map.draggable === true);
+    check('S454', 'RUN: and Street View can be looked around', o.pano && o.pano.clickToGo === true);
+    check('S454', 'RUN: neither says Frozen, and no click-catching sheet covers either',
+      o.els.rmMapFrozen.style.display === 'none' && o.els.rmPanoFrozen.style.display === 'none' &&
+      o.els.rmMapLock.style.display === 'none' && o.els.rmPanoLock.style.display === 'none');
+    check('S454', 'RUN: each picture offers Start tracing, in gold',
+      /Start tracing/.test(o.els.rmMapMoveBtn.textContent) && /Start tracing/.test(o.els.rmPanoMoveBtn.textContent) &&
+      o.els.rmMapMoveBtn.classList.on['rm-movebtn-go'] === true);
+
+    api.set('rmMovingPicture', false);
+    o = api.run();
+    check('S454', 'RUN: once tracing starts the sky picture is frozen and takes the clicks',
+      o.map.draggable === false && o.els.rmMapLock.style.display === 'block' && o.els.rmMapFrozen.style.display === 'block');
+    check('S454', 'RUN: and Street View is frozen too', o.pano.clickToGo === false && o.els.rmPanoLock.style.display === 'block');
+    check('S454', 'RUN: and the button offers Move picture', /Move picture/.test(o.els.rmMapMoveBtn.textContent) &&
+      o.els.rmMapMoveBtn.classList.on['rm-movebtn-go'] === false);
+
+    api.set('rmCornerMode', '"select"');
+    o = api.run();
+    check('S454', 'RUN: picking mode (Space) frees the sky picture, as its label always said', o.map.draggable === true);
+    api.set('rmCornerMode', '"dot"');
+
+    api.set('rmSkyReady', false); api.set('rmMovingPicture', true);
+    o = api.run();
+    check('S454', 'RUN: no button over a picture that has not loaded', o.els.rmMapMoveBtn.style.display === 'none' &&
+      o.els.rmPanoMoveBtn.style.display === '');
+  }
+  check('S454', 'the button handler ends any open run, so nothing is half-drawn under a moving picture',
+    /rmMovingPicture = !!on;/.test(setSrc) && /rmSetDrawing\(false\);/.test(setSrc));
+  const setDrawing = extractFn(admin, 'rmSetDrawing') || '';
+  check('S454', 'starting a run (the Enter key can) ends the moving', /if\(rmDrawing\) rmMovingPicture = false;/.test(setDrawing));
+  check('S454', 'while moving, the hint says to move the pictures and press Start tracing',
+    /rmMovingPicture\s*\r?\n\s*\? '<strong>Move and zoom the pictures<\/strong>/.test(setDrawing));
+  check('S454', 'a new house opens movable', /rmCornerMode = 'dot'; rmSwapFrom = null; rmCurrentBand = 0;\r?\n\s*rmMovingPicture = true;/.test(admin));
+  check('S454', 'a reopened drawing opens frozen, and the loader redraws after the restore',
+    /if\(hadCorners \|\| \(Array\.isArray\(m\.runs\) && m\.runs\.length\)\) rmMovingPicture = false;/.test(extractFn(admin, 'rmRestoreMeasurement') || '') &&
+    admin.indexOf('rmSetDrawing(false);   /* [[MR-61]]') > admin.indexOf('restoredCount = rmRestoreMeasurement(pending)'));
+  check('S454', 'Space re-applies the locks it claims to change',
+    /rmRenderCornerBar\(\);\r?\n\s*rmApplyPaneLocks\(\);/.test(admin));
+  check('S454', 'both buttons are in the page and wired to the same handler',
+    /id="rmMapMoveBtn"/.test(admin) && /id="rmPanoMoveBtn"/.test(admin) &&
+    /\['rmMapMoveBtn', 'rmPanoMoveBtn'\]\.forEach\(function\(id\)\{\r?\n\s*document\.getElementById\(id\)\.addEventListener\('click', function\(e\)\{\r?\n\s*e\.stopPropagation\(\);\r?\n\s*rmSetMovingPicture\(!rmMovingPicture\);/.test(admin));
+}
+
+
+suite('455. Measure Roof - the feet show while you stretch the line (MR-62)');
 {
   /* Addie: "When I stretch the line I want it to tell me the footage while I trace it." */
   const NAMES = ['rmStretchAnchor', 'rmStretchText'];
   const missing = NAMES.filter(n => !extractFn(admin, n));
-  check('S454', 'the stretch helpers are findable', !missing.length, missing.join(', '));
+  check('S455', 'the stretch helpers are findable', !missing.length, missing.join(', '));
   if(!missing.length){
     const api = new Function('let rmCorners=[], rmCurrentBand=0;' + String.fromCharCode(10) +
       NAMES.map(n => extractFn(admin, n)).join(String.fromCharCode(10)) +
       ' return {anchor:rmStretchAnchor, text:rmStretchText, set:function(cs,b){ rmCorners=cs; rmCurrentBand=b||0; }};')();
-    check('S454', 'RUN: with no dot down there is nothing to stretch from', api.anchor() === null);
+    check('S455', 'RUN: with no dot down there is nothing to stretch from', api.anchor() === null);
     api.set([{lat:1,lng:1,band:0},{lat:2,lng:2,band:0},{lat:3,lng:3,band:1,on:false},{lat:4,lng:4,band:1}], 1);
     const a = api.anchor();
-    check('S454', 'RUN: it stretches from the last dot of the strand being traced', a && a.lat === 4, JSON.stringify(a));
+    check('S455', 'RUN: it stretches from the last dot of the strand being traced', a && a.lat === 4, JSON.stringify(a));
     api.set([{lat:1,lng:1,band:0},{lat:2,lng:2,band:0}], 1);
-    check('S454', 'RUN: a new strand with no dot yet does not reach back into the finished one', api.anchor() === null);
+    check('S455', 'RUN: a new strand with no dot yet does not reach back into the finished one', api.anchor() === null);
     api.set([{lat:1,lng:1,band:0},{lat:2,lng:2,band:0,on:false}], 0);
-    check('S454', 'RUN: a dot switched off is not the anchor', api.anchor() && api.anchor().lat === 1);
-    check('S454', 'RUN: the tag reads the piece and the total', api.text(23.4, 87.6) === '23 ft  ·  88 ft total', api.text(23.4, 87.6));
-    check('S454', 'RUN: and just the piece on the first line', api.text(23.4, 23.4) === '23 ft', api.text(23.4, 23.4));
+    check('S455', 'RUN: a dot switched off is not the anchor', api.anchor() && api.anchor().lat === 1);
+    check('S455', 'RUN: the tag reads the piece and the total', api.text(23.4, 87.6) === '23 ft  ·  88 ft total', api.text(23.4, 87.6));
+    check('S455', 'RUN: and just the piece on the first line', api.text(23.4, 23.4) === '23 ft', api.text(23.4, 23.4));
   }
   const show = extractFn(admin, 'rmStretchShow') || '';
-  check('S454', 'the piece is measured with the same ruler as the total', /rmFeetBetween\(a, w\)/.test(show));
-  check('S454', 'the total is the traced total plus this piece', /rmTotals\(\)\.all/.test(show) && /rmStretchBase\.feet \+ piece/.test(show));
-  check('S454', 'it writes nothing', !/updateDoc|setDoc|addDoc|rmAddCorner|rmCorners\.push/.test(show));
-  check('S454', 'it stays out of the way while a peak is being picked', /!rmPeakPicking/.test(show));
-  check('S454', 'the map listens for the pointer and lets go when it leaves',
+  check('S455', 'the piece is measured with the same ruler as the total', /rmFeetBetween\(a, w\)/.test(show));
+  check('S455', 'the total is the traced total plus this piece', /rmTotals\(\)\.all/.test(show) && /rmStretchBase\.feet \+ piece/.test(show));
+  check('S455', 'it writes nothing', !/updateDoc|setDoc|addDoc|rmAddCorner|rmCorners\.push/.test(show));
+  check('S455', 'it stays out of the way while a peak is being picked', /!rmPeakPicking/.test(show));
+  check('S455', 'the map listens for the pointer and lets go when it leaves',
     /getElementById\('rmMapLock'\)\.addEventListener\('mousemove'/.test(admin) &&
     /getElementById\('rmMapLock'\)\.addEventListener\('mouseleave', rmStretchHide\)/.test(admin));
-  check('S454', 'and closing the tool takes the line and the tag away', /rmSetDrawing\(false\);\s*rmStretchHide\(\);/.test(admin));
+  check('S455', 'and closing the tool takes the line and the tag away', /rmSetDrawing\(false\);\s*rmStretchHide\(\);/.test(admin));
 }
