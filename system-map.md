@@ -1026,6 +1026,8 @@ along the sloping edge, and it **asks** whether that reading was right before
 adding anything. Saying yes adds the extra feet — Pythagoras on that grade, both
 sides of the gable assumed the same. Saying try again changes nothing.
 
+⭐ **THE FEET WHILE YOU STRETCH THE LINE (2026-12-08, [[MR-62]]).** While tracing dots on the sky picture, a dashed yellow line runs from the strand's last dot to the pointer, and a tag beside the pointer reads that piece's feet and what the house totals if you click there. Same ruler as the total (`rmFeetBetween`); nothing is saved until you click. `rmStretchShow`; run-all Suite 455.
+
 ⭐ **$5 A PEAK, AND A CORNER IS NOT A DUPLICATE (2026-12-08, [[MR-58]], [[MR-59]]).** Measure Roof adds $5 for every peak on top of feet × rate (after the minimum); the Peaks box in the price panel starts at the peaks added in step 2 and can be changed. Two lines that only meet at a corner no longer have feet taken off as "drawn twice"; only overlap along a line's middle counts.
 
 ⭐ **REAL FEET × THE RATE, NO ×1.15 (2026-12-08, [[MR-57]]).** `RM_FEET_MULTIPLIER` is 1: the footage saved is the footage traced, and Easy / Medium / Hard are $2.00 / $2.25 / $2.50 a real foot ($170 minimum). A 140 ft easy house is $280. The MR-56 paragraph that follows says "shown foot (traced × 1.15)"; the ×1.15 is gone, its rates stand.

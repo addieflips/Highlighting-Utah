@@ -71118,3 +71118,35 @@ suite('454. Measure Roof - the pictures can be moved before tracing, and a butto
     /\['rmMapMoveBtn', 'rmPanoMoveBtn'\]\.forEach\(function\(id\)\{\r?\n\s*document\.getElementById\(id\)\.addEventListener\('click', function\(e\)\{\r?\n\s*e\.stopPropagation\(\);\r?\n\s*rmSetMovingPicture\(!rmMovingPicture\);/.test(admin));
 }
 
+
+suite('455. Measure Roof - the feet show while you stretch the line (MR-62)');
+{
+  /* Addie: "When I stretch the line I want it to tell me the footage while I trace it." */
+  const NAMES = ['rmStretchAnchor', 'rmStretchText'];
+  const missing = NAMES.filter(n => !extractFn(admin, n));
+  check('S455', 'the stretch helpers are findable', !missing.length, missing.join(', '));
+  if(!missing.length){
+    const api = new Function('let rmCorners=[], rmCurrentBand=0;' + String.fromCharCode(10) +
+      NAMES.map(n => extractFn(admin, n)).join(String.fromCharCode(10)) +
+      ' return {anchor:rmStretchAnchor, text:rmStretchText, set:function(cs,b){ rmCorners=cs; rmCurrentBand=b||0; }};')();
+    check('S455', 'RUN: with no dot down there is nothing to stretch from', api.anchor() === null);
+    api.set([{lat:1,lng:1,band:0},{lat:2,lng:2,band:0},{lat:3,lng:3,band:1,on:false},{lat:4,lng:4,band:1}], 1);
+    const a = api.anchor();
+    check('S455', 'RUN: it stretches from the last dot of the strand being traced', a && a.lat === 4, JSON.stringify(a));
+    api.set([{lat:1,lng:1,band:0},{lat:2,lng:2,band:0}], 1);
+    check('S455', 'RUN: a new strand with no dot yet does not reach back into the finished one', api.anchor() === null);
+    api.set([{lat:1,lng:1,band:0},{lat:2,lng:2,band:0,on:false}], 0);
+    check('S455', 'RUN: a dot switched off is not the anchor', api.anchor() && api.anchor().lat === 1);
+    check('S455', 'RUN: the tag reads the piece and the total', api.text(23.4, 87.6) === '23 ft  ·  88 ft total', api.text(23.4, 87.6));
+    check('S455', 'RUN: and just the piece on the first line', api.text(23.4, 23.4) === '23 ft', api.text(23.4, 23.4));
+  }
+  const show = extractFn(admin, 'rmStretchShow') || '';
+  check('S455', 'the piece is measured with the same ruler as the total', /rmFeetBetween\(a, w\)/.test(show));
+  check('S455', 'the total is the traced total plus this piece', /rmTotals\(\)\.all/.test(show) && /rmStretchBase\.feet \+ piece/.test(show));
+  check('S455', 'it writes nothing', !/updateDoc|setDoc|addDoc|rmAddCorner|rmCorners\.push/.test(show));
+  check('S455', 'it stays out of the way while a peak is being picked', /!rmPeakPicking/.test(show));
+  check('S455', 'the map listens for the pointer and lets go when it leaves',
+    /getElementById\('rmMapLock'\)\.addEventListener\('mousemove'/.test(admin) &&
+    /getElementById\('rmMapLock'\)\.addEventListener\('mouseleave', rmStretchHide\)/.test(admin));
+  check('S455', 'and closing the tool takes the line and the tag away', /rmSetDrawing\(false\);\s*rmStretchHide\(\);/.test(admin));
+}
