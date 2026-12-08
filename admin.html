@@ -33178,7 +33178,7 @@ function rmStreetDotNote(){
   const el = document.getElementById('rmStreetNote');
   if(!el) return;
   const n = rmStreetDotsHere().length;
-  el.textContent = n ? (n + (n === 1 ? ' mark' : ' marks') + ' — enter ends the strand, backspace takes one back') : '';
+  el.textContent = n ? (n + (n === 1 ? ' mark' : ' marks') + ' on the picture only, no feet (trace the sky view for feet) — enter ends the strand, backspace takes one back') : '';
 }
 function rmPanoPov(){
   if(!rmPano) return {heading:0, pitch:0, zoom:1};
@@ -41341,6 +41341,15 @@ function rmTracedSomething(){
    step 2 ended up saying "trace the roofline first" to somebody who thought they had. */
 function rmStepNextPress(){
   if(rmStepNow === 1 && !rmTracedSomething()){
+    /* ⭐ MARKS ON THE STREET PICTURE ARE NOT A TRACE, AND SAYING "NOTHING IS TRACED" TO
+       SOMEBODY LOOKING AT THIRTEEN OF THEM IS UNTRUE (2026-12-08, MR-55). Owner, with the
+       roofline marked on Street View: "its saying nothing is traced." A street mark is a
+       direction with no depth, so it measures nothing (see rmStreetDots) - the feet come
+       only from the sky picture. So it names what she did and where the feet come from. */
+    if(rmStreetDots.length){
+      rmStepSay('Marks on the street picture don\u2019t measure feet. Trace the roofline on the sky picture (top view, left) or press Draft outline, then Save trace.');
+      return false;
+    }
     rmStepSay(rmRuns.some(function(r){ return r && r.suggested; })
       ? 'Google\u2019s drafted lines are all switched off, so nothing is traced yet. Press Front, or click each line you want, then Save trace.'
       : 'Nothing is traced yet. Press Start Measuring and click the corners of the roof, then Save trace.');

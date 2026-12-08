@@ -70875,11 +70875,11 @@ suite('451. Measure Roof - Save trace, Save peaks, Submit, and a drafted outline
   const missing = NAMES.filter(function(n){ return !pick(n); });
   check('S451', 'the step helpers are findable', missing.length === 0, missing.join(', '));
   if(!missing.length){
-    const BODY = 'let rmCorners = [], rmRuns = [], rmStepNow = 1, said = null, went = null;' + LF_ +
+    const BODY = 'let rmCorners = [], rmRuns = [], rmStreetDots = [], rmStepNow = 1, said = null, went = null;' + LF_ +
       'function rmStepSay(t){ said = t; }' + LF_ +
       'function rmGoStep(n){ went = n; rmStepNow = n; }' + LF_ +
       NAMES.map(pick).join(LF_) + LF_ +
-      'return function(cs, rs, step){ rmCorners = cs; rmRuns = rs; rmStepNow = step || 1; said = null; went = null;' +
+      'return function(cs, rs, step, sd){ rmCorners = cs; rmRuns = rs; rmStreetDots = sd || []; rmStepNow = step || 1; said = null; went = null;' +
       ' return {why: rmPeakBlockedWhy(), traced: rmTracedSomething(), pressed: rmStepNextPress(), said: said, went: went,' +
       ' l1: rmStepNextLabel(1), l2: rmStepNextLabel(2)}; };';
     assertSandbox('S451', 'step helpers', BODY, admin, ['rmStepSay', 'rmGoStep']);
@@ -70904,6 +70904,11 @@ suite('451. Measure Roof - Save trace, Save peaks, Submit, and a drafted outline
     check('S451', 'RUN: a side typed in by hand counts as traced', typed.traced && typed.pressed);
     const step2 = run([], [], 2);
     check('S451', 'RUN: Save peaks never refuses - peaks are optional', step2.pressed && step2.went === 3);
+    const street = run([], [], 1, [{e: 0, n: 1, u: 0, band: 0, pano: 'p'}, {e: 0.1, n: 1, u: 0, band: 0, pano: 'p'}]);
+    check('S451', 'RUN: marks on the street picture alone do not pass Save trace, and it says they measure no feet and where to trace instead (MR-55)',
+      !street.pressed && street.went === null && /street picture/.test(street.said || '') && /sky picture/.test(street.said || '') && !/Nothing is traced yet/.test(street.said || ''), street.said);
+    const both = run([dot(), dot()], [], 1, [{e: 0, n: 1, u: 0, band: 0, pano: 'p'}]);
+    check('S451', 'RUN: street marks beside a real sky trace do not block it', both.pressed && both.went === 2);
     check('S451', 'RUN: the gold button reads Save trace on step 1 and Save peaks on step 2', /^Save trace/.test(hand.l1) && /^Save peaks/.test(hand.l2));
   }
   check('S451', 'rmGoStep relabels the button and clears the note on every step change',
