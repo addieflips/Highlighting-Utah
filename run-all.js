@@ -70915,15 +70915,15 @@ suite('451. Measure Roof - Save trace, Save peaks, Submit, and a drafted outline
      say save trace or something then save peaks then submit?" */
   const LF_ = String.fromCharCode(10);
   const pick = n => extractFn(admin, n);
-  const NAMES = ['rmRunIsOn', 'rmPeakBlockedWhy', 'rmTracedSomething', 'rmStepNextLabel', 'rmStepNextPress'];
+  const NAMES = ['rmRunIsOn', 'rmPeakBlockedWhy', 'rmTracedSomething', 'rmStepNextLabel', 'rmStepNextPress', 'rmEyeTotal'];
   const missing = NAMES.filter(function(n){ return !pick(n); });
   check('S451', 'the step helpers are findable', missing.length === 0, missing.join(', '));
   if(!missing.length){
-    const BODY = 'let rmCorners = [], rmRuns = [], rmStreetDots = [], rmStepNow = 1, said = null, went = null;' + LF_ +
+    const BODY = 'let rmCorners = [], rmRuns = [], rmStreetDots = [], rmEyePieces = [], rmStepNow = 1, said = null, went = null;' + LF_ +
       'function rmStepSay(t){ said = t; }' + LF_ +
       'function rmGoStep(n){ went = n; rmStepNow = n; }' + LF_ +
       NAMES.map(pick).join(LF_) + LF_ +
-      'return function(cs, rs, step, sd){ rmCorners = cs; rmRuns = rs; rmStreetDots = sd || []; rmStepNow = step || 1; said = null; went = null;' +
+      'return function(cs, rs, step, sd, eye){ rmCorners = cs; rmRuns = rs; rmStreetDots = sd || []; rmEyePieces = eye || []; rmStepNow = step || 1; said = null; went = null;' +
       ' return {why: rmPeakBlockedWhy(), traced: rmTracedSomething(), pressed: rmStepNextPress(), said: said, went: went,' +
       ' l1: rmStepNextLabel(1), l2: rmStepNextLabel(2)}; };';
     assertSandbox('S451', 'step helpers', BODY, admin, ['rmStepSay', 'rmGoStep']);
@@ -70946,6 +70946,9 @@ suite('451. Measure Roof - Save trace, Save peaks, Submit, and a drafted outline
     check('S451', 'RUN: switched-off dots are not a trace', !offDots.traced && offDots.why !== '');
     const typed = run([], [{surface: 'manual', manualFeet: 40, on: true}]);
     check('S451', 'RUN: a side typed in by hand counts as traced', typed.traced && typed.pressed);
+    const eyeOnly = run([], [], 1, [], [5, 40, 40, 10, 20]);
+    check('S451', 'RUN: feet typed by eye with nothing traced pass Save trace to step 2 (MR-64)', eyeOnly.pressed && eyeOnly.went === 2);
+    check('S451', 'RUN: and the empty-roof sentence points at the by-eye box', /by eye/.test(none.said || ''), none.said);
     const step2 = run([], [], 2);
     check('S451', 'RUN: Save peaks never refuses - peaks are optional', step2.pressed && step2.went === 3);
     const street = run([], [], 1, [{e: 0, n: 1, u: 0, band: 0, pano: 'p'}, {e: 0.1, n: 1, u: 0, band: 0, pano: 'p'}]);
@@ -71044,8 +71047,8 @@ suite('453. Measure Roof - your feet by eye set the price and teach the tool (MR
     /eyePieces: rmEyePieces\.slice\(\)/.test(doc) && /eyeFeet: rmEyeTotal\(rmEyePieces\)/.test(doc) && /tracedFeet: Math\.round\(t\.all \* 10\) \/ 10/.test(doc));
   check('S453', 'reopening a quote puts her pieces back', /rmSetEyePieces\(Array\.isArray\(m\.eyePieces\)/.test(extractFn(admin, 'rmRestoreMeasurement') || ''));
   check('S453', 'and the next house starts with an empty box', /rmSetEyePieces\(\[\]\)/.test(extractFn(admin, 'rmForgetLastHouse') || ''));
-  check('S453', 'the box is in the Save block, which shows even when the roof model does not',
-    admin.indexOf('id="rmEyeInput"') > admin.indexOf('id="rmCommitPanel"') && admin.indexOf('id="rmEyeInput"') < admin.indexOf('id="rmCommitBtn"'));
+  check('S453', 'the box is in step 1, so feet can be typed without tracing (MR-64)',
+    admin.indexOf('id="rmEyeInput"') > admin.indexOf('id="rmStepTrace"') && admin.indexOf('id="rmEyeInput"') < admin.indexOf('id="rmStepPeaks"'));
   check('S453', 'typing re-prices, and the Use button is wired',
     /getElementById\('rmEyeInput'\)\.addEventListener\('input'/.test(admin) &&
     /getElementById\('rmEyeNote'\)\.addEventListener\('click'/.test(admin));

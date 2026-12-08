@@ -6559,6 +6559,19 @@
                 </div>
                 <div class="rm-step rm-on" id="rmStepTrace">
                 <div class="rm-stephead"><span class="rm-stepnum">1</span><span>Trace the roofline</span><span class="rm-stepsub">Click each corner of the roof on the satellite picture, going round the gutter line. Press Enter when a side is done and Backspace to undo a dot. Hold the right mouse button to move the map. Then press Next.</span></div>
+                <!-- ⭐ YOUR FEET BY EYE (2026-12-08, [[MR-60]]). Addie: "can you teach the sites how we
+                     see feet if I type in ... what I think each part of the house is in feet?" She types
+                     each piece; the sum WINS and sets the price, and it is saved beside what the trace
+                     said so the tool can learn how far its tracing runs from her eye (rmEyeCalibration).
+                     In the Save block, not the Price panel: that panel only appears once Google's roof
+                     model answers, and a house it cannot see is exactly where her eye is needed.
+                     ⭐ MOVED TO STEP 1 (2026-12-08, [[MR-64]]). Addie: "want to just trace it by feet
+                     eyeing it for now". Typed here, Save trace lets her on with nothing traced. -->
+                <div class="rm-eye" id="rmEyeBox" style="flex:1 1 220px; min-width:200px;">
+                  <label for="rmEyeInput" style="font-size:11.5px; color:var(--slate);">Your feet by eye &mdash; each piece (or skip tracing and just type them here)</label>
+                  <input type="text" id="rmEyeInput" inputmode="decimal" autocomplete="off" placeholder="e.g. 5, 40, 40, 10, 20" style="width:100%; padding:6px 8px; border-radius:8px; border:1px solid var(--line); font-size:12.5px;">
+                  <div id="rmEyeNote" style="font-size:11px; color:var(--slate); margin-top:3px;"></div>
+                </div>
 <!-- ⚠ NO TYPE PICKER. Owner: "we only do perimeter so get rid of
                      the ground and ridge buttons too." Ridge and Ground were
                      three buttons, a keyboard shortcut each and two rows of
@@ -6745,17 +6758,6 @@
               <div class="rm-commit" id="rmCommitPanel" style="display:none;">
                 <h4>Save to this quote</h4>
                 <p class="rm-sub" style="margin-bottom:0;">One press &mdash; the feet and the price go together, or neither goes.</p>
-                <!-- ⭐ YOUR FEET BY EYE (2026-12-08, [[MR-60]]). Addie: "can you teach the sites how we
-                     see feet if I type in ... what I think each part of the house is in feet?" She types
-                     each piece; the sum WINS and sets the price, and it is saved beside what the trace
-                     said so the tool can learn how far its tracing runs from her eye (rmEyeCalibration).
-                     In the Save block, not the Price panel: that panel only appears once Google's roof
-                     model answers, and a house it cannot see is exactly where her eye is needed. -->
-                <div class="rm-eye" id="rmEyeBox" style="flex:1 1 220px; min-width:200px;">
-                  <label for="rmEyeInput" style="font-size:11.5px; color:var(--slate);">Your feet by eye &mdash; each piece</label>
-                  <input type="text" id="rmEyeInput" inputmode="decimal" autocomplete="off" placeholder="e.g. 5, 40, 40, 10, 20" style="width:100%; padding:6px 8px; border-radius:8px; border:1px solid var(--line); font-size:12.5px;">
-                  <div id="rmEyeNote" style="font-size:11px; color:var(--slate); margin-top:3px;"></div>
-                </div>
                 <div class="rm-pair">
                   <div class="rm-cell"><span class="rm-lab">Estimated feet</span><div class="rm-val" id="rmCommitFt">—</div></div>
                   <div class="rm-cell"><span class="rm-lab">Quoted price</span><div class="rm-val" id="rmCommitPr">—</div></div>
@@ -41612,7 +41614,8 @@ function rmTracedSomething(){
 /* ⭐ SAVE TRACE REFUSES AN EMPTY ROOF, OUT LOUD. Stepping on with nothing traced is how
    step 2 ended up saying "trace the roofline first" to somebody who thought they had. */
 function rmStepNextPress(){
-  if(rmStepNow === 1 && !rmTracedSomething()){
+  /* ⭐ FEET BY EYE ARE ENOUGH ([[MR-64]]): typed pieces set the price, so nothing traced is fine. */
+  if(rmStepNow === 1 && !rmTracedSomething() && !(rmEyeTotal(rmEyePieces) > 0)){
     /* ⭐ MARKS ON THE STREET PICTURE ARE NOT A TRACE, AND SAYING "NOTHING IS TRACED" TO
        SOMEBODY LOOKING AT THIRTEEN OF THEM IS UNTRUE (2026-12-08, MR-55). Owner, with the
        roofline marked on Street View: "its saying nothing is traced." A street mark is a
@@ -41624,7 +41627,7 @@ function rmStepNextPress(){
     }
     rmStepSay(rmRuns.some(function(r){ return r && r.suggested; })
       ? 'Google\u2019s drafted lines are all switched off, so nothing is traced yet. Press Front, or click each line you want, then Save trace.'
-      : 'Nothing is traced yet. Press Start Measuring and click the corners of the roof, then Save trace.');
+      : 'Nothing is traced yet. Press Start Measuring and click the corners of the roof, or type your feet by eye in the box above, then Save trace.');
     return false;
   }
   rmGoStep(rmStepNow + 1);
