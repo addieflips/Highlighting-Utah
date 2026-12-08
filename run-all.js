@@ -47054,7 +47054,9 @@ suite('257. Measure Roof - the drawing is saved, not just the number');
                  'rmTotals', 'rmRunName', 'rmRunArea', 'rmPanoState', 'rmMeasurementDoc',
                  'rmCornersToRun', 'rmRestoreMeasurement',
                  /* lifted with rmTotals since an edge drawn twice is counted once (MR-51) */
-                 'rmDistToSegment', 'rmRunOverlapFeet', 'rmOverlappingRuns'];
+                 'rmDistToSegment', 'rmRunOverlapFeet', 'rmOverlappingRuns',
+                 /* her feet by eye ride in the saved drawing (MR-60); lifted, not stubbed */
+                 'rmEyeTotal', 'rmSetEyePieces'];
   const missing = NAMES.filter(n => !pick(n));
   check('S257', 'the save-and-restore pair is findable', missing.length === 0,
     'not found: ' + missing.join(', '));
@@ -47083,6 +47085,8 @@ suite('257. Measure Roof - the drawing is saved, not just the number');
          the scale check is saved with the drawing, and a sandbox missing it dies
          with a bare ReferenceError rather than failing a named check. */
       'let rmCalibration=null;' + LF_ +
+      /* Her pieces by eye (MR-60), saved beside the trace. */
+      'let rmEyePieces=[];' + LF_ +
       /* ⚠ AND THE SKY OFFSET, for the same reason. It is recorded in the saved
          drawing and set (never re-applied) on the way back in, so a sandbox
          without it dies with a bare ReferenceError instead of failing by name. */
@@ -70773,10 +70777,16 @@ suite('448. Measure Roof - one footage, priced at feet x $2, drafted lines count
     check('S448', 'RUN: a 5 ft edge joined at a corner keeps all its feet (MR-59)',
       Math.abs(api.totals([eave, stub]).all - (one + stubFt)) < 0.01, api.totals([eave, stub]).all.toFixed(2));
   }
-  /* Saving uses the number on screen: both save paths and the panel read rmTotals().all x RM_FEET_MULTIPLIER. */
+  /* Saving uses the number on screen: the panel, the Save block and every save path read
+     rmFeetToSave(), which is her typed feet when she gave some (MR-60) and otherwise
+     rmTotals().all x RM_FEET_MULTIPLIER, exactly as before. Repointed, not weakened. */
+  const feetToSaveBody = extractFn(admin, 'rmFeetToSave') || '';
   check('S448', 'the panel prices the same footage the save writes',
-    /rmRenderPrice\(t\.all \* RM_FEET_MULTIPLIER\)/.test(admin) &&
-    /const feet {2}= Math\.round\(rmTotals\(\)\.all \* RM_FEET_MULTIPLIER\);/.test(admin));
+    /rmRenderPrice\(rmFeetToSave\(\)\)/.test(admin) &&
+    /const feet {2}= rmFeetToSave\(\);/.test(admin) &&
+    /return Math\.round\(rmTotals\(\)\.all \* RM_FEET_MULTIPLIER\);/.test(feetToSaveBody));
+  check('S448', 'and no save path works its feet out for itself any more',
+    !/Math\.round\(measured \* RM_FEET_MULTIPLIER\)/.test(admin));
 }
 
 suite('449. Measure Roof - a peak is added by clicking the edge under it, no letters to type (MR-52)');
@@ -70979,3 +70989,56 @@ suite('452. Public site - the quote form is closed until 1 October 2027 and open
     /document\.querySelectorAll\('a\.btn\[href="#\/quote"\]'\)/.test(apply));
 }
 
+suite('453. Measure Roof - your feet by eye set the price and teach the tool (MR-60)');
+{
+  /* Addie: "can you teach the sites how we see feet if I type in ... what I think each part of
+     the house is in feet?" Her pieces are summed and WIN; the trace is saved beside them; the
+     median ratio of the two over past quotes becomes a one-press suggestion, never applied alone. */
+  const NAMES = ['rmParseEyePieces', 'rmEyeTotal', 'rmEyeCalibration', 'rmEyeNoteHtml'];
+  const missing = NAMES.filter(n => !extractFn(admin, n));
+  check('S453', 'the eye-feet helpers are findable', !missing.length, missing.join(', '));
+  if(!missing.length){
+    const api = new Function('const RM_EYE_MIN_PAIRS=3;' + String.fromCharCode(10) +
+      'function rmFmtFeet(f){ return Math.round(f) + " ft"; }' + String.fromCharCode(10) +
+      NAMES.map(n => extractFn(admin, n)).join(String.fromCharCode(10)) +
+      ' return {parse:rmParseEyePieces, total:rmEyeTotal, cal:rmEyeCalibration, note:rmEyeNoteHtml};')();
+    const pieces = api.parse('5, 40, 40, 10, 20');
+    check('S453', 'RUN: her own example reads as five pieces', JSON.stringify(pieces) === '[5,40,40,10,20]', JSON.stringify(pieces));
+    check('S453', 'RUN: and sums to 115 ft', api.total(pieces) === 115, String(api.total(pieces)));
+    check('S453', 'RUN: spaces, plus signs and "ft" all read the same', api.total(api.parse('10 + 20ft 30 40 ft')) === 100);
+    check('S453', 'RUN: half feet are kept', api.total(api.parse('12.5, 7.5')) === 20);
+    check('S453', 'RUN: an empty box is no feet at all, never zero feet saved', api.parse('').length === 0 && api.total([]) === 0);
+    const q = (id, eye, traced) => ({id: id, data: {measurement: {eyeFeet: eye, tracedFeet: traced}}});
+    const two = api.cal([q('a', 140, 100), q('b', 120, 100)], null);
+    check('S453', 'RUN: two houses teach it nothing yet', two.ratio === null && two.n === 2, JSON.stringify(two));
+    const three = api.cal([q('a', 140, 100), q('b', 120, 100), q('c', 130, 100)], null);
+    check('S453', 'RUN: three houses give the median ratio', three.ratio === 1.3 && three.n === 3, JSON.stringify(three));
+    const junk = api.cal([q('a', 140, 100), q('b', 120, 100), q('c', 130, 100), q('d', 900, 100), q('e', 50, 3)], null);
+    check('S453', 'RUN: a half-finished trace or a wild pair does not drag it', junk.ratio === 1.3 && junk.n === 3, JSON.stringify(junk));
+    const self = api.cal([q('a', 140, 100), q('b', 120, 100), q('c', 130, 100)], 'c');
+    check('S453', 'RUN: the quote open now never teaches itself', self.n === 2 && self.ratio === null, JSON.stringify(self));
+    const typed = api.note([5, 40, 40, 10, 20], 71, three);
+    check('S453', 'RUN: typed pieces say they set the price and show the sum',
+      /5 \+ 40 \+ 40 \+ 10 \+ 20 = 115 ft/.test(typed) && /set the price/.test(typed) && /71 ft/.test(typed), typed);
+    check('S453', 'RUN: and offer no Use button over her own number', !/data-rmeyeuse/.test(typed));
+    const learned = api.note([], 100, three);
+    check('S453', 'RUN: with nothing typed it offers the learned guess as a button',
+      /data-rmeyeuse="130"/.test(learned) && /3 houses/.test(learned), learned);
+    check('S453', 'RUN: and says how many it still needs before it can learn', /After 3 quotes/.test(api.note([], 100, two)) && /2 so far/.test(api.note([], 100, two)));
+  }
+  const save = extractFn(admin, 'rmFeetToSave') || '';
+  check('S453', 'her typed total wins over the trace when there is one',
+    /if\(eye > 0\) return Math\.round\(eye\);/.test(save) && save.indexOf('rmEyeTotal(rmEyePieces)') !== -1 &&
+    save.indexOf('if(eye > 0)') < save.indexOf('rmTotals()'));
+  const doc = extractFn(admin, 'rmMeasurementDoc') || '';
+  check('S453', 'the saved drawing carries her pieces, her total and the raw trace',
+    /eyePieces: rmEyePieces\.slice\(\)/.test(doc) && /eyeFeet: rmEyeTotal\(rmEyePieces\)/.test(doc) && /tracedFeet: Math\.round\(t\.all \* 10\) \/ 10/.test(doc));
+  check('S453', 'reopening a quote puts her pieces back', /rmSetEyePieces\(Array\.isArray\(m\.eyePieces\)/.test(extractFn(admin, 'rmRestoreMeasurement') || ''));
+  check('S453', 'and the next house starts with an empty box', /rmSetEyePieces\(\[\]\)/.test(extractFn(admin, 'rmForgetLastHouse') || ''));
+  check('S453', 'the box is in the Save block, which shows even when the roof model does not',
+    admin.indexOf('id="rmEyeInput"') > admin.indexOf('id="rmCommitPanel"') && admin.indexOf('id="rmEyeInput"') < admin.indexOf('id="rmCommitBtn"'));
+  check('S453', 'typing re-prices, and the Use button is wired',
+    /getElementById\('rmEyeInput'\)\.addEventListener\('input'/.test(admin) &&
+    /getElementById\('rmEyeNote'\)\.addEventListener\('click'/.test(admin));
+  check('S453', 'the Save block draws the note', /rmRenderEye\(\);/.test(extractFn(admin, 'rmRenderCommit') || ''));
+}

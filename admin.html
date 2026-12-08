@@ -6742,6 +6742,17 @@
               <div class="rm-commit" id="rmCommitPanel" style="display:none;">
                 <h4>Save to this quote</h4>
                 <p class="rm-sub" style="margin-bottom:0;">One press &mdash; the feet and the price go together, or neither goes.</p>
+                <!-- ⭐ YOUR FEET BY EYE (2026-12-08, [[MR-60]]). Addie: "can you teach the sites how we
+                     see feet if I type in ... what I think each part of the house is in feet?" She types
+                     each piece; the sum WINS and sets the price, and it is saved beside what the trace
+                     said so the tool can learn how far its tracing runs from her eye (rmEyeCalibration).
+                     In the Save block, not the Price panel: that panel only appears once Google's roof
+                     model answers, and a house it cannot see is exactly where her eye is needed. -->
+                <div class="rm-eye" id="rmEyeBox" style="flex:1 1 220px; min-width:200px;">
+                  <label for="rmEyeInput" style="font-size:11.5px; color:var(--slate);">Your feet by eye &mdash; each piece</label>
+                  <input type="text" id="rmEyeInput" inputmode="decimal" autocomplete="off" placeholder="e.g. 5, 40, 40, 10, 20" style="width:100%; padding:6px 8px; border-radius:8px; border:1px solid var(--line); font-size:12.5px;">
+                  <div id="rmEyeNote" style="font-size:11px; color:var(--slate); margin-top:3px;"></div>
+                </div>
                 <div class="rm-pair">
                   <div class="rm-cell"><span class="rm-lab">Estimated feet</span><div class="rm-val" id="rmCommitFt">—</div></div>
                   <div class="rm-cell"><span class="rm-lab">Quoted price</span><div class="rm-val" id="rmCommitPr">—</div></div>
@@ -38720,6 +38731,12 @@ function rmMeasurementDoc(){
        counts it, so it has to be saved or the total will not add up on the way
        back in. */
     photoFeet: Number(rmPhotoExtraFeet) || 0,
+    /* ⭐ HER FEET AND THE TRACE'S, SIDE BY SIDE ([[MR-60]]) — the pair rmEyeCalibration
+       learns from. tracedFeet is the raw traced footage (no pricing
+       multiplier), what the drawing said BEFORE her number replaced it. */
+    eyePieces: rmEyePieces.slice(),
+    eyeFeet: rmEyeTotal(rmEyePieces),
+    tracedFeet: Math.round(t.all * 10) / 10,
     /* ⭐ THE DOTS THEMSELVES, AND THE PEAKS ON THEM (2026-08-30). Owner: "the
        peaks are not adding anything because i left the page then came back, but
        the dots are still there so it should've included the peak addition into
@@ -38876,6 +38893,7 @@ function rmRestoreMeasurement(m){
      the peaks are in the footage before anything reads the price. */
   if(hadCorners) rmCornersChanged();
   rmPhotoExtraFeet = Number(m.photoFeet) || 0;
+  rmSetEyePieces(Array.isArray(m.eyePieces) ? m.eyePieces : []);
   const sel = document.getElementById('rmDifficulty');
   if(sel && m.difficulty) sel.value = m.difficulty;
   if(m.datum && Number(m.datum.m) > 0){
@@ -39359,7 +39377,7 @@ function rmRenderResults(){
       rmRenderResults(); rmPaintStreet();
     });
   });
-  rmRenderPrice(t.all * RM_FEET_MULTIPLIER);
+  rmRenderPrice(rmFeetToSave());
   /* ⚠ AFTER rmRenderPrice, NEVER BEFORE. The Save block prints the price that
      panel just worked out, so running it first would show the previous one. */
   rmRenderCommit();
@@ -39550,8 +39568,7 @@ async function rmPushPhotosToCustomer(added){
    rather than throwing away the half that worked. */
 async function rmSaveNumbersOnAttach(){
   if(!rmQuoteId) return '';
-  const measured = rmTotals().all;
-  const feet = Math.round(measured * RM_FEET_MULTIPLIER);
+  const feet = rmFeetToSave();
   if(!(feet > 0)) return '';
   const price = rmSuggestedPrice;
   /* ⚠ THE SAME QUESTION THE SAVE BUTTONS ASK, and for the same reason: once
@@ -39627,7 +39644,8 @@ async function rmSaveGrade(){
 function rmRenderCommit(){
   const panel = document.getElementById('rmCommitPanel');
   if(!panel) return;
-  const feet  = Math.round(rmTotals().all * RM_FEET_MULTIPLIER);
+  const feet  = rmFeetToSave();
+  rmRenderEye();
   const price = rmSuggestedPrice;
   /* ⚠ 'flex', NOT 'block'. An inline style beats the stylesheet, so revealing
      this panel as a block quietly cancelled the row layout the bar depends on -
@@ -39718,6 +39736,85 @@ function rmRenderCommit(){
    ⚠ IT ALSO CALLED rmRenderPrice, which is why that call moved up rather than
    disappearing with it: the Price panel is not part of the material estimate
    and losing it here would have taken the whole suggested price off the screen. */
+/* ⭐ YOUR FEET BY EYE, AND WHAT THE TOOL LEARNS FROM THEM (2026-12-08, [[MR-60]]).
+   Addie: "can you teach the sites how we see feet if I type in ... what I think each
+   part of the house is in feet?" A photo cannot show the sides and returns she can,
+   so on the house that prompted this the trace said ~95 ft where she measured 140.
+
+   ⚠ HER NUMBER WINS. When the box has pieces in it, rmFeetToSave is their sum and that
+   is what prices the house and what is saved — the trace is kept beside it, never
+   blended in. What the tool LEARNS is only a better starting guess: the median of
+   eye / trace over past quotes where both were saved, offered as a one-press "Use"
+   and never applied on its own, because a correction learned from a handful of
+   houses would otherwise reprice a house nobody looked at.
+   ⚠ MEDIAN, NOT MEAN, and pairs outside 1/3x–3x are dropped: one quote where the
+   trace was half finished would drag a mean anywhere. ⚠ THREE PAIRS BEFORE IT SAYS
+   ANYTHING — two houses is an anecdote, and a ratio from one is just that house. */
+let rmEyePieces = [];
+const RM_EYE_MIN_PAIRS = 3;
+function rmParseEyePieces(text){
+  return String(text == null ? '' : text).split(/[^0-9.]+/)
+    .map(Number).filter(function(n){ return isFinite(n) && n > 0 && n < 2000; });
+}
+function rmEyeTotal(pieces){
+  const sum = (pieces || []).reduce(function(a, b){ return a + (Number(b) || 0); }, 0);
+  return Math.round(sum * 10) / 10;
+}
+function rmFeetToSave(){
+  const eye = rmEyeTotal(rmEyePieces);
+  if(eye > 0) return Math.round(eye);
+  return Math.round(rmTotals().all * RM_FEET_MULTIPLIER);
+}
+function rmEyeCalibration(quotes, skipId){
+  const ratios = [];
+  (quotes || []).forEach(function(q){
+    if(!q || q.id === skipId) return;
+    const m = q.data && q.data.measurement;
+    if(!m) return;
+    const eye = Number(m.eyeFeet), traced = Number(m.tracedFeet);
+    if(!(eye > 0) || !(traced >= 10)) return;
+    const r = eye / traced;
+    if(r < 1/3 || r > 3) return;
+    ratios.push(r);
+  });
+  if(ratios.length < RM_EYE_MIN_PAIRS) return {n: ratios.length, ratio: null};
+  ratios.sort(function(a, b){ return a - b; });
+  const mid = Math.floor(ratios.length / 2);
+  const med = ratios.length % 2 ? ratios[mid] : (ratios[mid - 1] + ratios[mid]) / 2;
+  return {n: ratios.length, ratio: Math.round(med * 100) / 100};
+}
+/* Its own function so a test can run it: what the note under the box says. */
+function rmEyeNoteHtml(pieces, tracedFeet, cal){
+  const eye = rmEyeTotal(pieces);
+  const traced = Math.round(Number(tracedFeet) || 0);
+  const learned = cal && cal.ratio ? cal.ratio : null;
+  if(eye > 0){
+    return '<strong>' + pieces.join(' + ') + ' = ' + rmFmtFeet(eye) + '</strong> &mdash; your feet set the price.' +
+      (traced > 0 ? ' The trace says ' + rmFmtFeet(traced) + '.' : '') +
+      (learned ? ' (Your houses usually run &times;' + learned + ' the trace.)' : '');
+  }
+  if(learned && traced > 0){
+    const guess = Math.round(traced * learned);
+    return 'From your ' + cal.n + ' houses, your eye reads &times;' + learned + ' the trace, so about <strong>' +
+      rmFmtFeet(guess) + '</strong>. <button type="button" class="btn btn-outline btn-sm" data-rmeyeuse="' + guess +
+      '" style="padding:2px 8px; font-size:11px;">Use ' + guess + ' ft</button>';
+  }
+  const have = cal ? cal.n : 0;
+  return 'Type each piece as you would measure it. After ' + RM_EYE_MIN_PAIRS +
+    ' quotes saved with both, the tool learns how far its tracing runs from your eye' +
+    (have ? ' (' + have + ' so far).' : '.');
+}
+function rmRenderEye(){
+  const note = document.getElementById('rmEyeNote');
+  if(!note) return;
+  const cal = rmEyeCalibration(typeof quotesCache !== 'undefined' ? quotesCache : [], rmQuoteId);
+  note.innerHTML = rmEyeNoteHtml(rmEyePieces, rmTotals().all, cal);
+}
+function rmSetEyePieces(pieces){
+  rmEyePieces = (pieces || []).map(Number).filter(function(n){ return isFinite(n) && n > 0; });
+  const input = document.getElementById('rmEyeInput');
+  if(input && document.activeElement !== input) input.value = rmEyePieces.join(', ');
+}
 /* WHAT THIS HOUSE COMES TO.
  *
  * ⚠ THE RATE IS NOT WRITTEN DOWN HERE. It is the office's own Per Foot Pricing
@@ -40235,6 +40332,8 @@ function rmForgetLastHouse(){
      with nothing on screen to explain the difference. */
   rmPhotoExtraFeet = 0; rmPhotoRuns = []; rmPhotoRef = null;
   rmPhotoRefPx = 0; rmPhotoRefFt = 0; rmPhotoBlob = null;
+  /* Her pieces belong to the house she typed them for ([[MR-60]]). */
+  rmSetEyePieces([]);
   rmPhotoMode = ''; rmPhotoDrag = null;
   /* ⭐ AND WHAT THE DRAFT BUTTON SAID (MR-44). "5 lines drafted" belongs to the
      house it was pressed on; left up, the next house reads as already drafted. */
@@ -41462,6 +41561,7 @@ function rmReset(){
   rmModelLines.forEach(function(l){ l.setMap(null); }); rmModelLines = [];
   rmGroundM = null; rmRoofDatumM = null; rmDatumSource = '';
   rmPhotoExtraFeet = 0; rmPhotoRuns = []; rmPhotoRef = null; rmPhotoRefPx = 0; rmPhotoBlob = null;
+  rmSetEyePieces([]);
   document.getElementById('rmPhotoStage').style.display = 'none';
   /* ⚠ AND MORE TOOLS FOLDS AWAY FOR THE NEXT HOUSE (2026-12-06) — left open it hands
      the next quote a screen with the rare tools back in front of the picture, which is
@@ -41677,6 +41777,19 @@ function openRoofMeasure(quoteId){
     box.style.display = open ? 'none' : 'flex';
     this.textContent = open ? 'More tools \u25BE' : 'Fewer tools \u25B4';
     this.setAttribute('aria-expanded', open ? 'false' : 'true');
+  });
+  /* ⭐ YOUR FEET BY EYE ([[MR-60]]): every keystroke re-prices; the Use button the note
+     offers is delegated because the note is redrawn with innerHTML on every render. */
+  document.getElementById('rmEyeInput').addEventListener('input', function(){
+    rmEyePieces = rmParseEyePieces(this.value);
+    rmRenderResults();
+  });
+  document.getElementById('rmEyeNote').addEventListener('click', function(e){
+    const b = e.target.closest && e.target.closest('[data-rmeyeuse]');
+    if(!b) return;
+    rmEyePieces = [Number(b.dataset.rmeyeuse)];
+    document.getElementById('rmEyeInput').value = String(rmEyePieces[0]);
+    rmRenderResults();
   });
   document.getElementById('rmAddManualBtn').addEventListener('click', function(){
     const box = document.getElementById('rmManualBox');
@@ -42560,8 +42673,7 @@ function openRoofMeasure(quoteId){
      new path do quietly what the old one refused to do without asking. */
   document.getElementById('rmCommitBtn').addEventListener('click', async function(){
     if(!rmQuoteId) return;
-    const measured = rmTotals().all;
-    const feet = Math.round(measured * RM_FEET_MULTIPLIER);
+    const feet = rmFeetToSave();
     const price = rmSuggestedPrice;
     const grade = rmCurrentGrade();
     const status = document.getElementById('rmStatus');
@@ -42617,8 +42729,7 @@ function openRoofMeasure(quoteId){
   });
   document.getElementById('rmUseFeetBtn').addEventListener('click', async function(){
     if(!rmQuoteId) return;
-    const measured = rmTotals().all;
-    const feet = Math.round(measured * RM_FEET_MULTIPLIER);
+    const feet = rmFeetToSave();
     const status = document.getElementById('rmStatus');
     /* Asked again here — a disabled button is still reachable by keyboard. Nothing drawn is
        not a measurement of nought feet, and saving it wiped the footage on the quote. */
