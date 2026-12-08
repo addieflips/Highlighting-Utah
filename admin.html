@@ -19004,7 +19004,10 @@ function renderQuoteRows(filtered){
             /* ⭐ EASY / MEDIUM / HARD ON THE CARD (2026-12-08, MR-63). Owner: "on quotes how can I mark
                the house easy, hard. medium" - it lived only inside Measure Roof. */
             '<div class="form-row" style="margin-top:8px; max-width:220px;"><label style="font-size:11.5px;">Difficulty</label><select class="quoteGradeSelect" data-id="'+item.id+'">'+quoteGradeOptionsHtml(quoteDifficultyGrade(d))+'</select></div>'+
-            (d.estimatedFeet ? '<div class="rtext" style="font-weight:600; color:var(--dusk);">Estimated Price: '+(perFootRate ? fmtMoney(quoteEstimatedPrice(d))+quoteDifficultyNote(d) : 'Set a per-foot rate under Finance > Per Foot Pricing first.')+'</div>' : '')+
+            /* ⭐ PEAKS ON THE CARD (2026-12-08, MR-65). Owner: "I want to have an option to do this manually and
+               just be able to put in footage and it does the math for me." Feet, Difficulty and Peaks here price a house with no picture. */
+            '<div class="form-row" style="margin-top:8px; max-width:220px;"><label style="font-size:11.5px;">Peaks (+'+fmtMoney(RM_PEAK_FEE)+' each)</label><input type="number" class="quotePeaksInput" data-id="'+item.id+'" min="0" step="1" value="'+(quotePeakCount(d) || '')+'" placeholder="0" style="font-size:13px; padding:8px 10px;"></div>'+
+            (d.estimatedFeet ? '<div class="rtext" style="font-weight:600; color:var(--dusk);">Estimated Price: '+(perFootRate ? fmtMoney(quoteEstimatedPrice(d))+quoteDifficultyNote(d)+quotePeaksNote(d) : 'Set a per-foot rate under Finance > Per Foot Pricing first.')+'</div>' : '')+
             '<div class="form-row" style="margin-top:8px; max-width:220px;"><label style="font-size:11.5px;">Quoted Price ($) &mdash; what you\'ll ask them to approve</label><input type="number" class="quotePriceInput" data-id="'+item.id+'" min="0" step="1" value="'+(d.quotedPrice != null ? d.quotedPrice : (d.requoteFrom && Number(d.requoteFrom.price) ? Number(d.requoteFrom.price) : (d.estimatedFeet && perFootRate ? Math.round(quoteEstimatedPrice(d)) : '')))+'" placeholder="e.g. 450"></div>'+
             /* On a re-quote the box starts on the old number, so she is adding
                to a price she can see rather than working one out from nothing. */
@@ -19013,7 +19016,7 @@ function renderQuoteRows(filtered){
                typing there is no change event, so the commonest re-quote of all — same
                price, different address — could never be priced at all. */
             ((d.quotedPrice == null && (Number((d.requoteFrom||{}).price) || (d.estimatedFeet && perFootRate)))
-              ? '<button type="button" class="btn btn-outline btn-sm" data-usequoteprice="'+item.id+'" style="margin-top:4px;">Use '+esc(fmtMoney(Number((d.requoteFrom||{}).price) || Math.round(quoteEstimatedPrice(d))))+' &mdash; unchanged</button>'
+              ? '<button type="button" class="btn btn-outline btn-sm" data-usequoteprice="'+item.id+'" style="margin-top:4px;">Use '+esc(fmtMoney(Number((d.requoteFrom||{}).price) || Math.round(quoteEstimatedPrice(d))))+(Number((d.requoteFrom||{}).price) ? ' &mdash; unchanged' : '')+'</button>'
               : '')+
             /* ⚠ AND SAY SO WHEN THE BOX IS SHOWING A SUGGESTION IT HAS NOT SAVED. The
                header two lines up reads "not priced yet" while a number sits in the
@@ -20576,7 +20579,7 @@ function renderQuoteRows(filtered){
       if(!isFinite(price)){ toast('There is no price to use \u2014 type one in.'); return; }
       btn.disabled = true;
       updateDoc(doc(db,'quotes', id), {quotedPrice: price}).then(function(){
-        toast('Price set \u2014 ' + fmtMoney(price) + '. Nothing about it changed, which is fine.');
+        toast(Number((d.requoteFrom || {}).price) ? 'Price set \u2014 ' + fmtMoney(price) + '. Nothing about it changed, which is fine.' : 'Price set \u2014 ' + fmtMoney(price) + '.');
       }).catch(function(err){
         btn.disabled = false;
         console.error('Could not set the price:', err);
@@ -20601,6 +20604,24 @@ function renderQuoteRows(filtered){
       }).catch(function(err){
         console.error('Could not save the difficulty:', err);
         toast('Could not save the difficulty \u2014 ' + ((err && err.message) || err));
+      });
+    });
+  });
+  /* MR-65: the Peaks box on the card. */
+  list.querySelectorAll('.quotePeaksInput').forEach(function(input){
+    input.addEventListener('change', function(){
+      const id = input.dataset.id;
+      const item = quotesCache.find(q => q.id === id);
+      const plan = quotePeaksUpdates(item ? item.data : null, input.value);
+      if(!plan){ input.value = item ? (quotePeakCount(item.data) || '') : ''; toast('Peaks is a whole number, like 2.'); return; }
+      updateDoc(doc(db,'quotes',id), plan.updates).then(function(){
+        if(item){ item.data.quotePeaks = plan.updates.quotePeaks; if(plan.price !== null) item.data.quotedPrice = plan.price; }
+        toast(plan.price !== null ? 'Peaks ' + plan.updates.quotePeaks + ' \u2014 price now ' + fmtMoney(plan.price)
+          : (plan.locked ? 'Peaks saved. ' + plan.locked : 'Peaks saved'));
+        renderQuotesList();
+      }).catch(function(err){
+        console.error('Could not save the peaks:', err);
+        toast('Could not save the peaks \u2014 ' + ((err && err.message) || err));
       });
     });
   });
@@ -46247,7 +46268,36 @@ function quotePriceClearRefusal(d){
 function quoteEstimatedPrice(d){
   const feet = Number(d && d.estimatedFeet) || 0;
   if(!feet || !perFootRate) return null;
-  return housePriceFromFeet(feet, quoteDifficultyMult(d));
+  const p = housePriceFromFeet(feet, quoteDifficultyMult(d));
+  /* MR-65: peaks typed on the card add $5 each, after the minimum, exactly as Measure Roof does. */
+  const peaks = quotePeakCount(d);
+  return (p === null || !peaks) ? p : p + peaks * RM_PEAK_FEE;
+}
+/* MR-65: the peaks typed on the quote card. A whole number, never negative. */
+function quotePeakCount(d){
+  return Math.max(0, Math.floor(Number(d && d.quotePeaks) || 0));
+}
+function quotePeaksNote(d){
+  const n = quotePeakCount(d);
+  return n ? ' + ' + n + (n === 1 ? ' peak' : ' peaks') + ' &times; ' + fmtMoney(RM_PEAK_FEE) : '';
+}
+/* MR-65: what a Peaks change on the card writes. Same rule as quoteGradeUpdates: the price moves
+   by the change in the estimate, only on a priced quote that has not gone out or been answered. */
+function quotePeaksUpdates(d, value){
+  const v = String(value == null ? '' : value).trim();
+  const n = v === '' ? 0 : Number(v);
+  if(!isFinite(n) || n < 0 || Math.floor(n) !== n || n > 50) return null;
+  const out = {updates: {quotePeaks: n}, price: null, locked: ''};
+  const q = d || {};
+  if(typeof q.quotedPrice !== 'number' || !Number(q.estimatedFeet) || !perFootRate) return out;
+  const locked = quotePriceClearRefusal(q);
+  if(locked){ out.locked = locked; return out; }
+  const before = quoteEstimatedPrice(q);
+  const after = quoteEstimatedPrice(Object.assign({}, q, {quotePeaks: n}));
+  if(before === null || after === null) return out;
+  out.price = Math.max(0, Math.round(q.quotedPrice + (after - before)));
+  out.updates.quotedPrice = out.price;
+  return out;
 }
 /* The working, in words, so a number that is not feet x rate says why.
    Owner's own rule about this screen: a total must never appear with no
