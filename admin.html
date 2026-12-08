@@ -32682,7 +32682,12 @@ const RM_TYPES = {
    says what the 1.15 bought - about 13% on every measured price - and that cost was
    put to her before she chose. The constant stays, at 1, so every reader is unchanged
    and the "x1.15 for pricing" row simply stops drawing. Saved quotes keep their feet. */
-const RM_FEET_MULTIPLIER = 1;
+/* ⭐ AND BACK TO 1.15 THE SAME DAY (2026-12-07, MR-53). Measured prices came out low
+   once the x1.15 and the grade rates were gone; told that the two changes together cut
+   a medium house by 13% and a hard one by 21%, the owner chose "Put back $2.30 and
+   grades": $2.30 a traced foot on medium, the invoice still saying $2/ft (MR-16 again).
+   MR-50's argument above is kept - it is exactly the trade she has now made the other way. */
+const RM_FEET_MULTIPLIER = 1.15;
 const RM_STATIC_MAX = 640;
 const RM_CAM_HEIGHT_M = 2.5;      /* Google's street camera sits about here */
 const RM_M_TO_FT = 3.280839895;
@@ -45800,7 +45805,10 @@ const RM_TWO_STOREY_FT = 17;
    "Keep $170 minimum"). The grade is still worked out, shown and saved - it is still
    what the crew is told about the roof. Was {Easy: 0.925, Medium: 1, Hard: 1.10}, her
    $1.85 / $2.00 / $2.20 of 2026-08-28; that ruling is superseded, its reasoning kept. */
-const RM_DIFFICULTY_RATE = {Easy: 1, Medium: 1, Hard: 1};
+/* ⭐ AND THE GRADES MOVE THE PRICE AGAIN (2026-12-07, MR-53, reversing QT-64 the same
+   day). Prices came out low; the owner chose "Put back $2.30 and grades". With the x1.15
+   that is $2.13 / $2.30 / $2.53 a traced foot, and the $170 minimum (QT-63) still stands. */
+const RM_DIFFICULTY_RATE = {Easy: 0.925, Medium: 1, Hard: 1.10};
 
 /* ⭐ ONE RULE FOR WHAT A QUOTE'S FOOTAGE IS WORTH (2026-08-25).
  *
