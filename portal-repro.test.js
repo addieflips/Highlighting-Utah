@@ -92,6 +92,9 @@ const REAL = [
      the call being stubbed. */
   'refreshReferralBanner',
   'readReferralToken',
+  /* and the closed-quotes notice ([[QT-66]]), which navigate() also runs on every route. */
+  'quotesClosedNow',
+  'applyQuotesClosed',
   'loadPortalByToken',
   'tryShowQuoteReview',
   'hideLoginPrompt',

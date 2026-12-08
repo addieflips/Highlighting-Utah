@@ -204,7 +204,7 @@ function runBanner() {
     let resolveCall;
     const pending = new Promise(function (r) { resolveCall = r; });
 
-    const fn = Function('document', 'callPortalFn', 'readReferralToken', 'NEW_MEMBER_FEE', 'console', `
+    const fn = Function('document', 'callPortalFn', 'readReferralToken', 'NEW_MEMBER_FEE', 'console', 'quotesClosedNow', `
       ${banner}
       return refreshReferralBanner;
     `)(
@@ -212,7 +212,12 @@ function runBanner() {
       function (name, payload) { calls.push({ name: name, payload: payload }); return pending; },
       function () { return o.token === undefined ? 'abc12345' : o.token; },
       30,
-      { error: function () {} }
+      { error: function () {} },
+      /* QT-66: the public form is closed until 1 October 2027 and quotesClosedNow reads the
+         real clock. These cases are about the banner once it has reopened, so the answer
+         is handed in: open, unless a case asks for closed. The real date rule is run in
+         run-all Suite 451; only its answer is chosen here. */
+      function () { return o.closed === true; }
     );
     return { fn: fn, el: el, calls: calls, answer: resolveCall };
   }
@@ -261,6 +266,15 @@ function runBanner() {
       return Promise.resolve().then(function () {
         check('a reply that lands after the visitor has moved on draws nothing',
           e.el.hidden === true, 'hidden=' + e.el.hidden);
+
+        /* QT-66: while quotes are closed there is no form to waive a fee on, so the
+           banner stays hidden and the server is not asked. */
+        const f = harness({ closed: true });
+        f.fn('/quote');
+        check('while quotes are closed the line is not drawn and nothing is asked',
+          f.el.hidden === true && f.calls.length === 0, JSON.stringify(f.calls));
+        check('and the banner really does ask the closed rule',
+          /\|\| quotesClosedNow\(\)\) return;/.test(banner));
         done();
       });
     });
