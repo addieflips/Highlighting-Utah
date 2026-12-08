@@ -40138,7 +40138,8 @@ suite('126. Measure Roof — sky view and Street View are one set of points');
      keeps the constant from moving by accident. */
   /* ⛔ 1 FOR AN HOUR ON 2026-12-07 (MR-50), then BACK TO 1.15 (MR-53): prices came out low and
      the owner chose 'Put back $2.30 and grades'. */
-  check('S126', 'the feet multiplier is the owner-set 1.15 (MR-53)', mult && mult[1] === '1.15',
+  /* ⛔ AND 1 AGAIN 2026-12-08 (MR-57): real feet x the grade rate, 140 ft easy = $280. */
+  check('S126', 'the feet multiplier is 1 - real feet are priced (MR-57)', mult && mult[1] === '1',
     'this multiplies the price, the bin count and the bulb order together; ' +
     'it is not a display setting');
   /* ⚠ sectionFrom takes an INDEX, not a string. Handed a string it coerces to
@@ -42256,9 +42257,11 @@ suite('129. Measure Roof — the guessed roofline, the grade, and the price');
     check('S129', 'but nothing goes past Hard',
       g({maxGrade: 95, peakCount: 9, eaveFt: 24}).level === 'Hard',
       'a fourth grade would appear that no rate multiplier knows about');
-    check('S129', 'Medium leaves the office rate alone',
-      g({maxGrade: 60, peakCount: 2}).rateMultiplier === 1,
-      'Medium must be x1 or the configured Per Foot Pricing stops meaning what it says');
+    /* ⛔ Medium was x1 until 2026-12-08. MR-56: the owner chose Medium $2.25 a shown foot,
+       so Medium is x1.125 on the $2 Per Foot Pricing and Easy is the x1 grade now. */
+    check('S129', 'Medium is the owner-set x1.125 (MR-56)',
+      g({maxGrade: 60, peakCount: 2}).rateMultiplier === 1.125,
+      'the grade rates are her ruling; a different number here is a price nobody chose');
     check('S129', 'and the grade says WHY, so a wrong one can be argued with',
       /grade/.test(g({maxGrade: 50, peakCount: 2}).why),
       'a difficulty with no reason attached is one nobody can check');
@@ -45999,12 +46002,13 @@ suite('170. Measure Roof - a peak is two dots and a grade');
   /* ⛔ SUPERSEDED 2026-12-07 (QT-64): "Remove it from price". Easy, Medium and Hard are
      all $2.00 a foot now; the grade is still worked out and saved, it just moves no money. */
   /* ⭐ AND BACK THE SAME DAY (MR-53): 'Put back $2.30 and grades' - her $1.85 / $2.00 / $2.20. */
-  check('S170', 'the three rates are $1.85, $2.00 and $2.20 on a $2 baseline (MR-53)',
+  /* ⭐ AND RAISED 2026-12-08 (MR-56): Easy $2, Medium $2.25, Hard $2.50 a shown foot. */
+  check('S170', 'the three rates are $2.00, $2.25 and $2.50 on a $2 baseline (MR-56)',
     (function(){
       const r = admin.match(/RM_DIFFICULTY_RATE = \{Easy: ([\d.]+), Medium: ([\d.]+), Hard: ([\d.]+)\}/);
       if(!r) return false;
       const f = n => Math.round(Number(r[n]) * 2 * 100) / 100;
-      return f(1) === 1.85 && f(2) === 2 && f(3) === 2.20;
+      return f(1) === 2 && f(2) === 2.25 && f(3) === 2.50;
     })(),
     'written as multipliers so Per Foot Pricing stays the one dial she changes');
   /* ⭐ IT RE-CUTS ITSELF AS SHE MEASURES, AND STOPS ONCE SHE HAS CHOSEN. */
@@ -46981,13 +46985,15 @@ suite('255. Measure Roof - the footage saved is the footage measured');
   /* ⛔ SUPERSEDED 2026-12-07 (MR-50, QT-64): "Drop the x 1.15" and "Remove it from price".
      Every house is now $2.00 for every real foot, whatever its grade. */
   /* ⭐ AND PUT BACK THE SAME DAY (MR-53): 'Put back $2.30 and grades'. */
-  check('S255', 'a medium house is charged $2.30 for every real foot, easy $2.13, hard $2.53 (MR-53)',
+  /* ⭐ AND RAISED 2026-12-08 (MR-56): easy $2.30, medium $2.59, hard $2.88 a traced foot. */
+  /* ⭐ AND 2026-12-08 (MR-57): the x1.15 is gone, so easy $2.00, medium $2.25, hard $2.50 a real foot. */
+  check('S255', 'a medium house is charged $2.25 for every real foot, easy $2.00, hard $2.50 (MR-57)',
     (function(){
       var m = admin.match(/const RM_FEET_MULTIPLIER = ([0-9.]+);/);
       var d = admin.match(/RM_DIFFICULTY_RATE = \{Easy: ([0-9.]+), Medium: ([0-9.]+), Hard: ([0-9.]+)\}/);
       if(!m || !d) return false;
       var per = function(mult){ return Math.round(Number(m[1]) * 2.00 * Number(mult) * 100) / 100; };
-      return per(d[2]) === 2.30 && per(d[1]) === 2.13 && per(d[3]) === 2.53;
+      return per(d[2]) === 2.25 && per(d[1]) === 2 && per(d[3]) === 2.5;
     })(),
     'if this ever moves without a ruling behind it, every quote, bin count ' +
     'and bulb order moves with it — and the invoice still says $2.00/ft');
@@ -70612,7 +70618,8 @@ suite('446. A house is never priced under the minimum, $170 unless the office ch
   check('S446', 'RUN: the quote card estimate for a 70 ft house is the minimum too', est({estimatedFeet: 70}) === 170, String(est({estimatedFeet: 70})));
   const rp = extractFn(admin, 'rmRenderPrice') || '';
   check('S446', 'Measure Roof prices through the same rule and says when the minimum raised it',
-    /housePriceFromFeet\(feet, mult\)/.test(rp) && /housePriceIsMinimum\(feet, mult\)/.test(rp) && /minimum/.test(rp));
+    /* MR-58: the panel prices through rmPriceWithPeaks, which is housePriceFromFeet plus $5 a peak. */
+    /rmPriceWithPeaks\(feet, mult, peaks\)/.test(rp) && /housePriceFromFeet\(feet, mult\)/.test(extractFn(admin, 'rmPriceWithPeaks') || '') && /housePriceIsMinimum\(feet, mult\)/.test(rp) && /minimum/.test(rp));
   const load = extractFn(admin, 'loadPerFootRate') || '';
   check('S446', 'the minimum is read from pricing/config, an unsaved one reading as the default',
     /snap\.data\(\)\.minimumPrice/.test(load) && /HOUSE_MIN_PRICE_DEFAULT/.test(load));
@@ -70700,23 +70707,36 @@ suite('448. Measure Roof - one footage, priced at feet x $2, drafted lines count
   /* ⭐ MR-53, the same day: prices came out low and she chose 'Put back $2.30 and grades'.
      The x1.15 and the grade rates are back; the $170 minimum and everything about drafted
      lines below are unchanged. */
-  check('S448', 'the feet are traced x 1.15 again (MR-53)', !!fm && Number(fm[1]) === 1.15, fm && fm[1]);
-  check('S448', 'and the grade moves the price again: 0.925 / 1 / 1.10 (MR-53)', !!dr && Number(dr[1]) === 0.925 && Number(dr[2]) === 1 && Number(dr[3]) === 1.10);
+  /* MR-57 (2026-12-08): the x1.15 is gone again - real feet x the grade rate. */
+  check('S448', 'the feet are the feet traced, no x1.15 (MR-57)', !!fm && Number(fm[1]) === 1, fm && fm[1]);
+  /* MR-56 (2026-12-08): Easy $2, Medium $2.25, Hard $2.50 a shown foot. */
+  check('S448', 'and the grade moves the price: 1 / 1.125 / 1.25 (MR-56)', !!dr && Number(dr[1]) === 1 && Number(dr[2]) === 1.125 && Number(dr[3]) === 1.25);
   /* RUN: her four examples, at every grade, through the one pricing rule. */
   const price = new Function('let perFootRate = 2, houseMinimumPrice = 170;' + LF_ +
     'const RM_DIFFICULTY_RATE = {Easy: ' + (dr ? dr[1] : 'NaN') + ', Medium: ' + (dr ? dr[2] : 'NaN') + ', Hard: ' + (dr ? dr[3] : 'NaN') + '};' + LF_ +
     'const RM_FEET_MULTIPLIER = ' + (fm ? fm[1] : 'NaN') + ';' + LF_ +
     pick('housePriceFromFeet') + LF_ +
     'return function(traced, grade){ return housePriceFromFeet(traced * RM_FEET_MULTIPLIER, RM_DIFFICULTY_RATE[grade] || 1); };')();
-  const ex = [[100, 230], [150, 345], [200, 460], [250, 575]];
+  const ex = [[100, 225], [150, 337.5], [200, 450], [250, 562.5]];
   const cents = v => Math.round(v * 100) / 100;
-  check('S448', 'RUN: 100 / 150 / 200 / 250 traced feet are $230 / $345 / $460 / $575 on a medium house (MR-53)',
+  check('S448', 'RUN: 100 / 150 / 200 / 250 traced feet are $225 / $337.50 / $450 / $562.50 on a medium house (MR-57)',
     ex.every(function(e){ return cents(price(e[0], 'Medium')) === e[1]; }),
     ex.map(function(e){ return e[0] + ':' + price(e[0], 'Medium'); }).join(' '));
-  check('S448', 'RUN: and 200 traced feet are $425.50 easy and $506 hard (MR-53)',
-    cents(price(200, 'Easy')) === 425.5 && cents(price(200, 'Hard')) === 506,
+  check('S448', 'RUN: and 200 traced feet are $400 easy and $500 hard, and her 140 ft easy house is $280 (MR-57)',
+    cents(price(200, 'Easy')) === 400 && cents(price(200, 'Hard')) === 500 && cents(price(140, 'Easy')) === 280,
     price(200, 'Easy') + ' / ' + price(200, 'Hard'));
   check('S448', 'RUN: and the $170 minimum is kept - 53 ft is $170, not $106', price(53, 'Medium') === 170, String(price(53, 'Medium')));
+  /* MR-58: $5 for every peak, on top of the feet price and after the minimum. */
+  const pf = admin.match(/const RM_PEAK_FEE = ([0-9.]+);/);
+  check('S448', 'a peak adds $5 (MR-58)', !!pf && Number(pf[1]) === 5, pf && pf[1]);
+  const withPeaks = new Function('let perFootRate = 2, houseMinimumPrice = 170;' + LF_ +
+    'const RM_PEAK_FEE = ' + (pf ? pf[1] : 'NaN') + ';' + LF_ +
+    pick('housePriceFromFeet') + LF_ + pick('rmPriceWithPeaks') + LF_ + 'return rmPriceWithPeaks;')();
+  check('S448', 'RUN: 115 ft medium with 2 peaks is $268.75, and 53 ft with 2 peaks is $180 (MR-58)',
+    cents(withPeaks(115, 1.125, 2)) === 268.75 && withPeaks(53, 1.125, 2) === 180,
+    withPeaks(115, 1.125, 2) + ' / ' + withPeaks(53, 1.125, 2));
+  check('S448', 'the price panel prices through the peak fee',
+    /const price = rmPriceWithPeaks\(feet, mult, peaks\);/.test(pick('rmRenderPrice') || ''));
   const rp = pick('rmRenderPrice') || '';
   check('S448', 'the price panel draws the grade row only where the grade moves the price',
     /\(mult !== 1 \? '<div class="rm-mini"><span>'\+esc\(grade\)/.test(rp));
@@ -70758,6 +70778,11 @@ suite('448. Measure Roof - one footage, priced at feet x $2, drafted lines count
     check('S448', 'RUN: and the total says how much it took off', (t2.dup || 0) > one * 0.9, String(t2.dup));
     const offDraft = {type: 'perimeter', suggested: true, on: false, path: [pt(0, 0), pt(12, 0)]};
     check('S448', 'RUN: a drafted line nobody switched on adds nothing', Math.abs(api.totals([eave, offDraft]).all - one) < 0.01);
+    /* MR-59: a short edge that only MEETS another at a corner is not drawn twice. */
+    const stub = {type: 'perimeter', path: [pt(12, 0), pt(12, 1.5)]};          /* about 5 ft, joined to the eave */
+    const stubFt = api.runFeet(stub);
+    check('S448', 'RUN: a 5 ft edge joined at a corner keeps all its feet (MR-59)',
+      Math.abs(api.totals([eave, stub]).all - (one + stubFt)) < 0.01, api.totals([eave, stub]).all.toFixed(2));
   }
   /* Saving uses the number on screen: the panel, the Save block and every save path read
      rmFeetToSave(), which is her typed feet when she gave some (MR-60) and otherwise
@@ -70892,11 +70917,11 @@ suite('451. Measure Roof - Save trace, Save peaks, Submit, and a drafted outline
   const missing = NAMES.filter(function(n){ return !pick(n); });
   check('S451', 'the step helpers are findable', missing.length === 0, missing.join(', '));
   if(!missing.length){
-    const BODY = 'let rmCorners = [], rmRuns = [], rmStepNow = 1, said = null, went = null;' + LF_ +
+    const BODY = 'let rmCorners = [], rmRuns = [], rmStreetDots = [], rmStepNow = 1, said = null, went = null;' + LF_ +
       'function rmStepSay(t){ said = t; }' + LF_ +
       'function rmGoStep(n){ went = n; rmStepNow = n; }' + LF_ +
       NAMES.map(pick).join(LF_) + LF_ +
-      'return function(cs, rs, step){ rmCorners = cs; rmRuns = rs; rmStepNow = step || 1; said = null; went = null;' +
+      'return function(cs, rs, step, sd){ rmCorners = cs; rmRuns = rs; rmStreetDots = sd || []; rmStepNow = step || 1; said = null; went = null;' +
       ' return {why: rmPeakBlockedWhy(), traced: rmTracedSomething(), pressed: rmStepNextPress(), said: said, went: went,' +
       ' l1: rmStepNextLabel(1), l2: rmStepNextLabel(2)}; };';
     assertSandbox('S451', 'step helpers', BODY, admin, ['rmStepSay', 'rmGoStep']);
@@ -70921,6 +70946,11 @@ suite('451. Measure Roof - Save trace, Save peaks, Submit, and a drafted outline
     check('S451', 'RUN: a side typed in by hand counts as traced', typed.traced && typed.pressed);
     const step2 = run([], [], 2);
     check('S451', 'RUN: Save peaks never refuses - peaks are optional', step2.pressed && step2.went === 3);
+    const street = run([], [], 1, [{e: 0, n: 1, u: 0, band: 0, pano: 'p'}, {e: 0.1, n: 1, u: 0, band: 0, pano: 'p'}]);
+    check('S451', 'RUN: marks on the street picture alone do not pass Save trace, and it says they measure no feet and where to trace instead (MR-55)',
+      !street.pressed && street.went === null && /street picture/.test(street.said || '') && /sky picture/.test(street.said || '') && !/Nothing is traced yet/.test(street.said || ''), street.said);
+    const both = run([dot(), dot()], [], 1, [{e: 0, n: 1, u: 0, band: 0, pano: 'p'}]);
+    check('S451', 'RUN: street marks beside a real sky trace do not block it', both.pressed && both.went === 2);
     check('S451', 'RUN: the gold button reads Save trace on step 1 and Save peaks on step 2', /^Save trace/.test(hand.l1) && /^Save peaks/.test(hand.l2));
   }
   check('S451', 'rmGoStep relabels the button and clears the note on every step change',
