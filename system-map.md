@@ -1026,14 +1026,15 @@ along the sloping edge, and it **asks** whether that reading was right before
 adding anything. Saying yes adds the extra feet — Pythagoras on that grade, both
 sides of the gable assumed the same. Saying try again changes nothing.
 
-⭐ **MOVE THE PICTURE FIRST, THEN TRACE (2026-12-08, [[MR-55]]).** Addie: *"At the begining when I
+⭐ **YOUR FEET BY EYE (2026-12-08, [[MR-60]]).** The Save block in Measure Roof has a box, **Your feet by eye — each piece**. Type each piece of roofline as you see it (5, 40, 40, 10, 20); the total **is the feet saved and the feet priced**, and the trace's own figure is kept beside it on the quote (`measurement.eyePieces`, `eyeFeet`, `tracedFeet` — the raw trace, before any pricing multiplier). Once three quotes have both, the box (when empty) says how far the trace usually runs from your eye — the median of eye ÷ trace, pairs outside ⅓×–3× ignored — and offers **Use N ft**; it never applies that by itself. The quote open now never counts towards its own correction. `rmFeetToSave` is the one answer every save path and the price panel ask. Run-all Suite 453.
+⭐ **MOVE THE PICTURE FIRST, THEN TRACE (2026-12-08, [[MR-61]]).** Addie: *"At the begining when I
 trace it out the picture says frozen however I need to adjust it first then trace."* A new house
 opens with both pictures free to pan and zoom, and each carries a gold **✓ Start tracing** button.
 Pressing it freezes both for placing dots (the old "Frozen while measuring" state); the button then
 reads **✥ Move picture**, which frees them again without touching any dot. Pressing Enter to start a
 run counts as Start tracing. A house reopened with a saved drawing opens frozen. The locks are
 decided in one place, `rmApplyPaneLocks`, which the Space key now calls too — before, Space changed
-the PLACING/PICKING label and left the pictures exactly as locked as they were. run-all Suite 453.
+the PLACING/PICKING label and left the pictures exactly as locked as they were. run-all Suite 454.
 
 ⭐ **SAVE TRACE, SAVE PEAKS, SUBMIT TO QUOTE (2026-12-08, [[MR-54]]).** The gold button in the Measure Roof step bar names the step it finishes: **Save trace →** on step 1, **Save peaks →** on step 2, and step 3's button is **Submit to Quote** (it was Attach to Quote; it does the same thing). Save trace refuses when nothing is traced and says why in the step bar: no dots and no switched-on lines, or Google's drafted lines all switched off. **Add a peak no longer says "Trace the roofline in step 1 first" to an outline from Draft outline.** Peaks sit between dots you clicked yourself; a drafted outline is Google's lines, and their sloped sides already count at full length, so the tool says there is no peak to add and to press Save peaks. Peaks are still optional, so Save peaks never refuses.
 
