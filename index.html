@@ -1762,7 +1762,7 @@
              Shown instead of the form by applyQuotesClosed, which hides it again by itself on that day. -->
         <div id="quoteClosedNote" style="display:none; text-align:center; padding:22px 18px; border-radius:14px; background:#fdf6e6; border:1px solid var(--gold); color:#4a3a14;">
           <h2 style="margin:0 0 8px; font-size:22px;">Quotes are closed for this season</h2>
-          <p style="margin:0 0 8px;">Thank you for thinking of us! We're fully booked, and free quotes open again on <strong>October 1</strong>.</p>
+          <p id="quoteClosedWhen" style="margin:0 0 8px;">Thank you for thinking of us! We're fully booked, and free quotes open again on <strong>October 1</strong>.</p>
           <p style="margin:0;">Already a customer? <a href="#/payment">Sign in to your account</a>. Questions? <a href="#/contact">Get in touch</a>.</p>
         </div>
         <!-- ⭐ THE REFERRAL WAIVER, AND NOTHING UNDER IT ([[REF-41]], Q-032 option 2).
@@ -3172,6 +3172,13 @@ onSnapshot(doc(db,'siteContent','main'), function(snap){
   var d = snap.data();
   PAYMENT_SETTINGS.provider = d.paymentProvider || 'venmo';
   PAYMENT_SETTINGS.paypalClientId = d.paypalClientId || '';
+  /* QT-67: the office's open/closed switch. Anything but a real boolean leaves the date in charge. */
+  var qOpen = (d.quotesOpen === true || d.quotesOpen === false) ? d.quotesOpen : undefined;
+  if(qOpen !== quotesClosedNow._open){
+    quotesClosedNow._open = qOpen;
+    applyQuotesClosed();
+    if(document.getElementById('referralWaiverNote') && quotesClosedNow()) document.getElementById('referralWaiverNote').hidden = true;
+  }
   updateTipBreakdown();
   setupPaypalButtonsIfNeeded();
   if(d.heroHeadline){ var h=document.getElementById('heroHeadline'); if(h) h.textContent = d.heroHeadline; }
@@ -3670,12 +3677,22 @@ function rememberReferralToken(token){
    the first navigate() runs from above this line, and in this module a var would still read
    undefined there. To move the date, change the number and run-all Suite 452 with it.
    ⚠ ONLY THIS FORM. A member's re-quote from their own portal is a different door and stays open. */
+/* ⭐ AND THE OFFICE HAS A SWITCH ([[QT-67]], 2026-12-08). Addie: "we should be able to close our
+   quotes on the admin page with just a switch and turn it back on." `quotesOpen` on the public
+   siteContent/main document, written by the Quotes tab switch in admin.html. ⛔ WHEN IT IS SET IT
+   WINS OVER THE DATE, both ways; only when nobody has ever touched it does the QT-66 date decide,
+   so shipping this changed nothing on the live site. The value is held ON THE FUNCTION, never in
+   a var beside it, for the same hoisting reason as the date above. */
 function quotesClosedNow(now){
+  var flag = quotesClosedNow._open;
+  if(flag === true) return false;
+  if(flag === false) return true;
   var d = now || new Date();
   return (d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate()) < 20271001;
 }
 function applyQuotesClosed(){
   var closed = quotesClosedNow();
+  var bySwitch = closed && quotesClosedNow._open === false;
   var form = document.getElementById('quoteForm');
   var note = document.getElementById('quoteClosedNote');
   var lead = document.getElementById('quotePageLead');
@@ -3683,14 +3700,22 @@ function applyQuotesClosed(){
   if(note) note.style.display = closed ? '' : 'none';
   if(lead){
     if(!lead.dataset.openText) lead.dataset.openText = lead.textContent;
-    lead.textContent = closed ? 'We\u2019re booked for this season. Free quotes open again on October 1.' : lead.dataset.openText;
+    lead.textContent = !closed ? lead.dataset.openText
+      : bySwitch ? 'We\u2019re not taking new quote requests right now. Please check back soon.'
+      : 'We\u2019re booked for this season. Free quotes open again on October 1.';
+  }
+  /* QT-67: closed by the office's switch there is no reopening date to promise. */
+  var when = document.getElementById('quoteClosedWhen');
+  if(when){
+    if(!when.dataset.dateHtml) when.dataset.dateHtml = when.innerHTML;
+    when.innerHTML = bySwitch ? 'Thank you for thinking of us! We\u2019re not taking new quote requests right now. Please check back soon.' : when.dataset.dateHtml;
   }
   /* Every "Get a Free Quote" BUTTON says so too, rather than leading somewhere that says no.
      ⚠ BUTTONS ONLY: the other links to #/quote sit inside sentences (and one is the share page's
      own), so their words are left alone; they still lead to this notice. */
   document.querySelectorAll('a.btn[href="#/quote"]').forEach(function(a){
     if(!a.dataset.openLabel) a.dataset.openLabel = a.textContent;
-    a.textContent = closed ? 'Quotes open Oct 1' : a.dataset.openLabel;
+    a.textContent = !closed ? a.dataset.openLabel : bySwitch ? 'Quotes closed' : 'Quotes open Oct 1';
   });
 }
 function refreshReferralBanner(hash){

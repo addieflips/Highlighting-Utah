@@ -4469,7 +4469,12 @@
       </div>
       </div>
     <div class="panel active" id="panel-quotes">
-      <div class="panel-head"><div><h2>Quote Requests</h2><p>Submitted from the homepage address checker and quote form. Click an address to preview it on the map.</p></div></div>
+      <div class="panel-head"><div><h2>Quote Requests</h2><p>Submitted from the homepage address checker and quote form. Click an address to preview it on the map.</p></div>
+        <!-- QT-67: one switch opens or closes the public website's quote form. -->
+        <label id="quotesOpenSwitchWrap" style="display:flex; align-items:center; gap:10px; cursor:pointer; border:1px solid var(--line); border-radius:10px; padding:8px 12px; background:var(--paper);">
+          <input type="checkbox" id="quotesOpenSwitch" disabled style="width:20px; height:20px; cursor:pointer;">
+          <span><strong id="quotesOpenSwitchLabel" style="font-size:13px;">Website quotes: loading&hellip;</strong><br><span id="quotesOpenSwitchHint" style="font-size:11.5px; color:var(--slate);"></span></span>
+        </label></div>
       <div id="quoteStageTabs" style="margin-bottom:16px; display:flex; gap:8px; flex-wrap:wrap; border-bottom:1px solid var(--line); padding-bottom:14px;">
         <button type="button" class="btn btn-sm" data-quotestage="new" style="font-weight:700;">Quotes<span id="quoteStageCountNew" class="folder-count"></span></button>
         <button type="button" class="btn btn-sm" data-quotestage="send" style="font-weight:700;">Awaiting Response<span id="quoteStageCountSend" class="folder-count"></span></button>
@@ -16701,6 +16706,55 @@ document.getElementById('qBuildTestBtn').addEventListener('click', async functio
   }
   btn.disabled = false;
 });
+/* ⭐ WEBSITE QUOTES ON/OFF ([[QT-67]], 2026-12-08). Addie: "we should be able to close our quotes on
+   the admin page with just a switch and turn it back on." Writes `quotesOpen` to siteContent/main,
+   the public document index.html already listens to, so a visitor's open page follows it live.
+   ⚠ UNSET MEANS THE QT-66 DATE STILL DECIDES (closed until 1 October 2027); `quotesSwitchState`
+   is the same rule as index.html's `quotesClosedNow`, and run-all Suite 454 runs the two together.
+   ⚠ ONLY THE PUBLIC FORM. Quotes added by hand here and members' portal re-quotes are untouched. */
+function quotesSwitchState(flag, now){
+  if(flag === true) return { open: true, bySwitch: true };
+  if(flag === false) return { open: false, bySwitch: true };
+  const d = now || new Date();
+  return { open: (d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate()) >= 20271001, bySwitch: false };
+}
+(function wireQuotesOpenSwitch(){
+  const box = document.getElementById('quotesOpenSwitch');
+  if(!box) return;
+  const label = document.getElementById('quotesOpenSwitchLabel');
+  const hint = document.getElementById('quotesOpenSwitchHint');
+  function draw(flag){
+    const st = quotesSwitchState(flag);
+    box.checked = st.open;
+    box.disabled = false;
+    label.textContent = st.open ? 'Website quotes: OPEN' : 'Website quotes: CLOSED';
+    label.style.color = st.open ? 'var(--green, #1f7a3a)' : '#b42318';
+    hint.textContent = st.bySwitch
+      ? (st.open ? 'Visitors can send a quote request. Untick to close.' : 'The website shows a closed notice. Tick to reopen.')
+      : (st.open ? 'Open since 1 October. Untick to close.' : 'Closed until 1 October by date. Tick to open now.');
+  }
+  onSnapshot(doc(db,'siteContent','main'), function(snap){
+    const d = snap.exists() ? snap.data() : {};
+    draw(d.quotesOpen);
+  }, function(err){
+    console.error('Could not read the website quote switch:', err);
+    label.textContent = 'Website quotes: could not load';
+  });
+  box.addEventListener('change', async function(){
+    const want = box.checked;
+    box.disabled = true;
+    try{
+      await setDoc(doc(db,'siteContent','main'), { quotesOpen: want }, {merge:true});
+      toast(want ? 'Website quotes are OPEN' : 'Website quotes are CLOSED');
+      logActivity(want ? 'Opened website quote requests' : 'Closed website quote requests', 'quotes', '');
+    }catch(err){
+      console.error('Could not change the website quote switch:', err);
+      box.checked = !want;
+      toast('Could not change it \u2014 ' + ((err && err.message) || err));
+    }
+    box.disabled = false;
+  });
+})();
 document.getElementById('qAddByHandBtn')?.addEventListener('click', async function(){
   const name = prompt('Name?');
   if(!name || !name.trim()) return;
