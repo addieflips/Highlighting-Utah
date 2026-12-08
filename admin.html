@@ -32686,6 +32686,8 @@ const RM_TYPES = {
      Easy    1.15 x 2.00 x 0.925 = $2.13 per real foot
      Medium  1.15 x 2.00 x 1.000 = $2.30
      Hard    1.15 x 2.00 x 1.100 = $2.53
+   ⭐ SINCE 2026-12-08 (MR-56) the grades are 1 / 1.125 / 1.25: $2.30 / $2.59 / $2.88 a real
+   foot, which is $2.00 / $2.25 / $2.50 on the feet the tool shows.
 
    ⚠ TO CHANGE THE REAL RATE AGAIN, MOVE THIS, NOT perFootRate. Raising the rate
    box instead would change the number PRINTED on the invoice, which is the one
@@ -32707,7 +32709,12 @@ const RM_TYPES = {
    a medium house by 13% and a hard one by 21%, the owner chose "Put back $2.30 and
    grades": $2.30 a traced foot on medium, the invoice still saying $2/ft (MR-16 again).
    MR-50's argument above is kept - it is exactly the trade she has now made the other way. */
-const RM_FEET_MULTIPLIER = 1.15;
+/* ⛔ AND 1 AGAIN (2026-12-08, MR-57). The owner measures a house in real feet and prices it at
+   the rate: "40 feet on both sides then 60 feet on the front" is $280 on an easy house. With
+   the x1.15 that house came out $322, so every quote over the minimum ran 15% high. The grade
+   rates (MR-56: Easy $2.00, Medium $2.25, Hard $2.50) now apply to the feet traced, and the
+   feet saved are the feet traced. MR-53's reasoning above is kept; this is the trade made back. */
+const RM_FEET_MULTIPLIER = 1;
 const RM_STATIC_MAX = 640;
 const RM_CAM_HEIGHT_M = 2.5;      /* Google's street camera sits about here */
 const RM_M_TO_FT = 3.280839895;
@@ -33196,7 +33203,7 @@ function rmStreetDotNote(){
   const el = document.getElementById('rmStreetNote');
   if(!el) return;
   const n = rmStreetDotsHere().length;
-  el.textContent = n ? (n + (n === 1 ? ' mark' : ' marks') + ' — enter ends the strand, backspace takes one back') : '';
+  el.textContent = n ? (n + (n === 1 ? ' mark' : ' marks') + ' on the picture only, no feet (trace the sky view for feet) — enter ends the strand, backspace takes one back') : '';
 }
 function rmPanoPov(){
   if(!rmPano) return {heading:0, pitch:0, zoom:1};
@@ -38508,7 +38515,13 @@ function rmRunOverlapFeet(a, b){
   if(pa.length < 2 || pb.length < 2) return 0;
   const feet = rmRunFeet(a);
   if(!feet) return 0;
-  let on = 0, total = 0;
+  /* ⭐ NOT WITHIN RM_OVERLAP_TOL_M OF A'S OWN ENDS (2026-12-08, MR-59). Two lines that only
+     MEET at a corner put every sample near that corner within 5 ft of each other, so a short
+     edge joined to the next one (the owner's 5 ft piece) read as drawn twice and its feet were
+     taken off. A line really drawn twice still matches along its middle. */
+  let planLen = 0;
+  for(let i = 1; i < pa.length; i++) planLen += Math.hypot(pa[i].e - pa[i-1].e, pa[i].n - pa[i-1].n);
+  let on = 0, total = 0, along = 0;
   for(let i = 1; i < pa.length; i++){
     const de = pa[i].e - pa[i-1].e, dn = pa[i].n - pa[i-1].n;
     const seg = Math.hypot(de, dn);
@@ -38519,11 +38532,14 @@ function rmRunOverlapFeet(a, b){
     for(let s = 0; s < steps; s++){
       const t = (s + 0.5) / steps;
       const p = {e: pa[i-1].e + de*t, n: pa[i-1].n + dn*t};
+      const at = along + seg*t;
+      if(at < RM_OVERLAP_TOL_M || at > planLen - RM_OVERLAP_TOL_M) continue;
       total++;
       for(let j = 1; j < pb.length; j++){
         if(rmDistToSegment(p, pb[j-1], pb[j]) < RM_OVERLAP_TOL_M){ on++; break; }
       }
     }
+    along += seg;
   }
   return total ? feet * (on / total) : 0;
 }
@@ -38830,7 +38846,7 @@ function rmRestoreMeasurement(m){
      the list on the next one — pointing at corner numbers that now mean somebody
      else's dots. Restoring is the moment that has to stop being true, including
      for a drawing saved before either was written down. */
-  rmCorners = []; rmPeaks = []; rmCurrentBand = 0;
+  rmPeakCountTyped = null; rmCorners = []; rmPeaks = []; rmCurrentBand = 0;
   /* ⭐ THE DOTS GO BACK BEFORE ANYTHING ELSE, because a peak is a pair of corner
      numbers and the run rebuild reads them too. */
   const hadCorners = Array.isArray(m.corners) && m.corners.length > 0;
@@ -39858,6 +39874,30 @@ function rmSetEyePieces(pieces){
  * thing that must not happen is a total appearing with no working behind it.
  * Anyone can read this and see which number to argue with.
  */
+/* ⭐ $5 FOR EVERY PEAK, ON TOP OF FEET x RATE (2026-12-08, MR-58). Owner: "Plus an extra 5
+   dollars for every peak. which I should already be able to add in." The count is the peaks
+   added in step 2; the box in the price panel can change it, because a drafted outline has
+   no dots to put a peak on. The fee is labour, not length: a peak's extra rake feet are
+   still counted as feet, and the $5 is added after the $170 minimum. */
+const RM_PEAK_FEE = 5;
+let rmPeakCountTyped = null;
+function rmPeakCountForPrice(){
+  if(rmPeakCountTyped !== null) return rmPeakCountTyped;
+  return (rmPeaks || []).length;
+}
+function rmPriceWithPeaks(feet, mult, peaks){
+  const p = housePriceFromFeet(feet, mult);
+  if(p === null) return null;
+  return p + Math.max(0, Math.floor(Number(peaks) || 0)) * RM_PEAK_FEE;
+}
+function rmPeakCountChanged(e){
+  const el = e && e.target;
+  if(!el || el.id !== 'rmPeakCountBox') return;
+  const v = String(el.value).trim();
+  rmPeakCountTyped = v === '' ? null : Math.max(0, Math.floor(Number(v) || 0));
+  rmRenderResults();
+}
+document.addEventListener('change', rmPeakCountChanged);
 function rmRenderPrice(feet){
   const box = document.getElementById('rmPrice');
   if(!box) return;
@@ -39871,12 +39911,14 @@ function rmRenderPrice(feet){
   const mult = (RM_DIFFICULTY_RATE[grade] || 1);
   const rate = perFootRate * mult;
   const atMin = housePriceIsMinimum(feet, mult);
-  const price = housePriceFromFeet(feet, mult);
+  const peaks = rmPeakCountForPrice();
+  const price = rmPriceWithPeaks(feet, mult, peaks);
   box.innerHTML =
     '<div class="rm-mini"><span>'+rmFmtFeet(feet)+' at '+fmtMoney(perFootRate)+'/ft</span><strong>'+fmtMoney(feet*perFootRate)+'</strong></div>'+
     /* The grade row is drawn only if a grade ever moves the price again (QT-64). */
     (mult !== 1 ? '<div class="rm-mini"><span>'+esc(grade)+' house &times;'+mult+'</span><strong>'+(mult > 1 ? '+' : '')+fmtMoney(feet*rate - feet*perFootRate)+'</strong></div>' : '')+
     (atMin ? '<div class="rm-mini"><span>Under the '+fmtMoney(houseMinimumPrice)+' minimum</span><strong>raised to '+fmtMoney(houseMinimumPrice)+'</strong></div>' : '')+
+    '<div class="rm-mini"><span>Peaks <input id="rmPeakCountBox" type="number" min="0" step="1" value="'+peaks+'" style="width:48px;"> &times; '+fmtMoney(RM_PEAK_FEE)+'</span><strong>'+(peaks ? '+'+fmtMoney(peaks*RM_PEAK_FEE) : fmtMoney(0))+'</strong></div>'+
     '<div class="rm-mini" style="border-top:1px solid var(--line); margin-top:5px; padding-top:6px; font-size:14px;"><span style="font-weight:700;">Suggested price</span><strong>'+fmtMoney(price)+'</strong></div>'+
     '<p style="font-size:11px; color:var(--slate); margin:8px 0 0;">A suggestion, not a decision &mdash; nothing is saved until you press Save below.</p>';
   /* ⚠ THE BUTTON IS NO LONGER MINTED HERE. It lives in the Save block and is
@@ -40309,7 +40351,7 @@ function rmForgetLastHouse(){
   /* ⚠ THE PEAKS GO WITH THE DOTS. A peak is a pair of corner numbers, so one
      left behind points at whatever dot later takes that number — on the next
      house. rmPeaks was cleared NOWHERE in this file before 2026-08-30. */
-  rmCorners = []; rmPeaks = []; rmPeakPicking = false; rmCurrentBand = 0; rmCandidates = [];
+  rmPeakCountTyped = null; rmCorners = []; rmPeaks = []; rmPeakPicking = false; rmCurrentBand = 0; rmCandidates = [];
   rmClearCornerMarkers();
   rmRenderCornerBar();
   /* the roof model and everything derived from it */
@@ -40372,7 +40414,7 @@ async function rmLoadAddress(){
   rmFramed = false; rmRoadDir = null;
   /* ⚠ AND HERE — see the note at the other clearing site. A peak cannot outlive
      the corners it names. */
-  rmCorners = []; rmPeaks = []; rmPeakPicking = false; rmCornerMode = 'dot'; rmSwapFrom = null; rmCurrentBand = 0;
+  rmPeakCountTyped = null; rmCorners = []; rmPeaks = []; rmPeakPicking = false; rmCornerMode = 'dot'; rmSwapFrom = null; rmCurrentBand = 0;
   rmMovingPicture = true;   /* [[MR-61]]: adjust the picture first, then Start tracing */
   /* A BOUNDED wait. If the road photo has not settled in ten seconds it is not
      coming in time to be useful, and a blank panel helps nobody - draw from the
@@ -41488,6 +41530,15 @@ function rmTracedSomething(){
    step 2 ended up saying "trace the roofline first" to somebody who thought they had. */
 function rmStepNextPress(){
   if(rmStepNow === 1 && !rmTracedSomething()){
+    /* ⭐ MARKS ON THE STREET PICTURE ARE NOT A TRACE, AND SAYING "NOTHING IS TRACED" TO
+       SOMEBODY LOOKING AT THIRTEEN OF THEM IS UNTRUE (2026-12-08, MR-55). Owner, with the
+       roofline marked on Street View: "its saying nothing is traced." A street mark is a
+       direction with no depth, so it measures nothing (see rmStreetDots) - the feet come
+       only from the sky picture. So it names what she did and where the feet come from. */
+    if(rmStreetDots.length){
+      rmStepSay('Marks on the street picture don\u2019t measure feet. Trace the roofline on the sky picture (top view, left) or press Draft outline, then Save trace.');
+      return false;
+    }
     rmStepSay(rmRuns.some(function(r){ return r && r.suggested; })
       ? 'Google\u2019s drafted lines are all switched off, so nothing is traced yet. Press Front, or click each line you want, then Save trace.'
       : 'Nothing is traced yet. Press Start Measuring and click the corners of the roof, then Save trace.');
@@ -42606,7 +42657,7 @@ function openRoofMeasure(quoteId){
     rmClearDrawing();
     /* ⚠ CLEAR TAKES THE PEAKS TOO. Leaving them turns "start this house again"
        into a list of gables between dots that are no longer on the screen. */
-    rmCorners = []; rmPeaks = []; rmCurrentBand = 0; rmSwapFrom = null;
+    rmPeakCountTyped = null; rmCorners = []; rmPeaks = []; rmCurrentBand = 0; rmSwapFrom = null;
     rmSetDrawing(false);
     rmCornersChanged();
     rmRenderResults();
@@ -46024,7 +46075,11 @@ const RM_TWO_STOREY_FT = 17;
 /* ⭐ AND THE GRADES MOVE THE PRICE AGAIN (2026-12-07, MR-53, reversing QT-64 the same
    day). Prices came out low; the owner chose "Put back $2.30 and grades". With the x1.15
    that is $2.13 / $2.30 / $2.53 a traced foot, and the $170 minimum (QT-63) still stands. */
-const RM_DIFFICULTY_RATE = {Easy: 0.925, Medium: 1, Hard: 1.10};
+/* ⭐ AND EASY IS $2 A FOOT (2026-12-08, MR-56). A small Hard house came out $181 where the
+   owner expected about $200; she said "for easy houses they should be charged 2 dollars per
+   foot" and chose Easy $2.00, Medium $2.25, Hard $2.50 a SHOWN foot (traced x1.15). On the
+   $2 Per Foot Pricing that is 1 / 1.125 / 1.25 - $2.30 / $2.59 / $2.88 a traced foot. */
+const RM_DIFFICULTY_RATE = {Easy: 1, Medium: 1.125, Hard: 1.25};
 
 /* ⭐ ONE RULE FOR WHAT A QUOTE'S FOOTAGE IS WORTH (2026-08-25).
  *
