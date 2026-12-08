@@ -59518,7 +59518,9 @@ suite('308. Sharing the referral link, not opening it');
        promised a $30 waiver the office then charges. */
     const routeMetaFns = ['normalisePathRoute', 'routePathFromLocation',
       'applyRouteMeta', 'syncFaqSchema', 'refreshReferralBanner',
-      'readReferralToken'].map(n => extractFn(idx308, n) || '');
+      'readReferralToken',
+      /* and the closed-quotes notice ([[QT-66]]), which navigate() also runs on every route */
+      'quotesClosedNow', 'applyQuotesClosed'].map(n => extractFn(idx308, n) || '');
     const metaSrc = pathRoutesSrc + '\n' + canonBaseSrc + '\n' + routeMetaSrc + '\n' +
       "var HOME_TITLE = '', HOME_DESC = '', FAQS = [];\n" + routeMetaFns.join('\n');
     check('S308', 'the router and its page map are findable',
@@ -70911,3 +70913,39 @@ suite('451. Measure Roof - Save trace, Save peaks, Submit, and a drafted outline
   check('S451', 'the finish button says Submit to Quote, and the note sits in the step bar',
     /id="rmAttachBtn" disabled>Submit to Quote</.test(admin) && /'Submit to Quote';/.test(admin) && /id="rmStepNote"/.test(admin));
 }
+/* =====================================================================
+ * 452. THE PUBLIC QUOTE FORM IS CLOSED UNTIL 1 OCTOBER 2027 ([[QT-66]], 2026-12-07)
+ * Addie: "Can you cancel quoting on highlightingutah main website as well. And we'll
+ * open it again on October 1". A date, not a switch, so it reopens by itself.
+ * The rule is RUN on both sides of the day; the guards are read where they must sit.
+ * test/quotes-closed.spec.js drives the real page.
+ * ===================================================================== */
+suite('452. Public site - the quote form is closed until 1 October 2027 and opens again by itself (QT-66)');
+{
+  const idx451 = read('index.html');
+  const fn = extractFn(idx451, 'quotesClosedNow') || '';
+  check('S452', 'the date rule is findable', !!fn);
+  if (fn) {
+    const closed = new Function(fn + '\nreturn quotesClosedNow;')();
+    check('S452', 'RUN: closed on the day it was closed', closed(new Date(2026, 11, 7, 10)) === true);
+    check('S452', 'RUN: still closed on 30 September 2027, to the last minute', closed(new Date(2027, 8, 30, 23, 59)) === true);
+    check('S452', 'RUN: open on 1 October 2027 from midnight', closed(new Date(2027, 9, 1, 0, 0)) === false);
+    check('S452', 'RUN: and stays open after it', closed(new Date(2027, 11, 25)) === false && closed(new Date(2028, 0, 2)) === false);
+    check('S452', 'the date is written INSIDE the function, not in a var a first navigate() would read as undefined',
+      /< 20271001;/.test(fn) && !/var\s+\w+\s*=\s*20271001/.test(idx451));
+  }
+  const apply = extractFn(idx451, 'applyQuotesClosed') || '';
+  check('S452', 'closed hides the form and shows the notice, open does the reverse',
+    /form\.style\.display = closed \? 'none' : '';/.test(apply) && /note\.style\.display = closed \? '' : 'none';/.test(apply));
+  check('S452', 'the notice exists, says October 1, and starts hidden for a script that never runs',
+    /<div id="quoteClosedNote" style="display:none;[^"]*">[\s\S]{0,600}?October 1/.test(idx451));
+  check('S452', 'every route change re-applies it', /refreshReferralBanner\(hash\);\s*applyQuotesClosed\(\);/.test(idx451));
+  const sub = (function(){ const i = idx451.indexOf("quoteFormEl.addEventListener('submit'"); return i < 0 ? '' : idx451.slice(i, idx451.indexOf('new FormData(quoteFormEl)', i)); })();
+  check('S452', 'a submit while closed returns before the form is even read',
+    /if\(quotesClosedNow\(\)\)\{ applyQuotesClosed\(\); return; \}/.test(sub));
+  check('S452', 'no fee-waiver line is drawn over a closed form',
+    /if\(hash !== '\/quote' \|\| quotesClosedNow\(\)\) return;/.test(extractFn(idx451, 'refreshReferralBanner') || ''));
+  check('S452', 'only buttons are relabelled - links inside sentences keep their words',
+    /document\.querySelectorAll\('a\.btn\[href="#\/quote"\]'\)/.test(apply));
+}
+
