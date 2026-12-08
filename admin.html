@@ -17780,6 +17780,133 @@ _tpBtn.addEventListener('click', async function(){
    ⚠ AND IT IS NOT A confirm(). A dialog box has two buttons and nowhere to type, which
    is what this replaced. Resolves {raise, note}; backing out means "just change it", the
    same as Cancel did — it is the option that sends nothing and raises nothing. */
+/* ⭐ MEASURE ROOF: AUTOMATIC OR MANUAL (2026-12-08, [[MR-66]]). Addie: "So when push measure roof
+   you have an option for automatic or manual." Automatic is the tracing tool, unchanged. Manual
+   opens no picture at all: type the feet, pick Easy / Medium / Hard, type the peaks, and the
+   price is worked out by the same rules the tracing tool uses (housePriceFromFeet, the
+   difficulty rate, $5 a peak after the minimum). */
+function manualMeasurePrice(feet, grade, peaks){
+  const f = Number(feet) || 0;
+  if(!(f > 0) || !perFootRate) return null;
+  const mult = RM_DIFFICULTY_RATE[grade] || 1;
+  const p = housePriceFromFeet(f, mult);
+  if(p === null) return null;
+  return Math.round(p + Math.max(0, Math.floor(Number(peaks) || 0)) * RM_PEAK_FEE);
+}
+/* What Save writes: the feet, the price, the grade and the peaks, in ONE update, so the
+   card never holds a price without the feet it came from (the 2026-08-25 rule). */
+function manualMeasurePayload(feet, grade, peaks, price){
+  return {
+    estimatedFeet: Math.round(Number(feet) || 0),
+    quotedPrice: price,
+    'measurement.difficulty': grade,
+    quotePeaks: Math.max(0, Math.floor(Number(peaks) || 0)),
+    manualMeasuredAt: new Date().toISOString()
+  };
+}
+function askMeasureMode(quoteId){
+  const overlay = document.createElement('div');
+  overlay.className = 'needsfix-popup-overlay';
+  overlay.innerHTML = '<div class="needsfix-popup" style="max-width:460px;">'+
+    '<h3 style="color:var(--dusk);">Measure Roof</h3>'+
+    '<div style="display:flex; flex-direction:column; gap:9px; margin-top:6px;">'+
+      '<button type="button" class="btn btn-outline" id="mmAuto" style="text-align:left;">Automatic'+
+        '<span style="display:block; font-weight:500; font-size:12px; opacity:.85; margin-top:2px;">Trace the roof on the satellite and street pictures.</span></button>'+
+      '<button type="button" class="btn btn-gold" id="mmManual" style="text-align:left;">Manual'+
+        '<span style="display:block; font-weight:500; font-size:12px; opacity:.85; margin-top:2px;">Type the feet, pick Easy / Medium / Hard and the peaks. No pictures.</span></button>'+
+      '<button type="button" class="btn btn-outline" id="mmCancel">Cancel</button>'+
+    '</div></div>';
+  document.body.appendChild(overlay);
+  function close(){ overlay.remove(); }
+  overlay.addEventListener('click', function(e){ if(e.target === overlay) close(); });
+  overlay.querySelector('#mmCancel').addEventListener('click', close);
+  overlay.querySelector('#mmAuto').addEventListener('click', function(){ close(); openRoofMeasure(quoteId); });
+  overlay.querySelector('#mmManual').addEventListener('click', function(){ close(); openManualMeasure(quoteId); });
+}
+function openManualMeasure(quoteId){
+  const item = quotesCache.find(function(q){ return q.id === quoteId; });
+  if(!item) return toast('That quote is no longer on file.');
+  const d = item.data || {};
+  const grade0 = quoteDifficultyGrade(d) || 'Medium';
+  const overlay = document.createElement('div');
+  overlay.className = 'needsfix-popup-overlay';
+  const locked = quotePriceClearRefusal(d);
+  overlay.innerHTML = '<div class="needsfix-popup" style="max-width:480px;">'+
+    '<h3 style="color:var(--dusk);">Manual — '+esc(d.name || 'this quote')+'</h3>'+
+    '<div class="form-row"><label style="font-size:11.5px;">Feet — one number, or each piece (e.g. 5, 40, 40, 10, 20)</label>'+
+      '<input type="text" id="mmFeet" inputmode="decimal" autocomplete="off" value="'+(Number(d.estimatedFeet) > 0 ? Number(d.estimatedFeet) : '')+'"></div>'+
+    '<div class="form-row" style="margin-top:8px;"><label style="font-size:11.5px;">Difficulty</label>'+
+      '<select id="mmGrade">'+['Easy', 'Medium', 'Hard'].map(function(k){
+        return '<option value="'+k+'"'+(k === grade0 ? ' selected' : '')+'>'+k+' ('+fmtMoney((perFootRate || 0) * RM_DIFFICULTY_RATE[k])+'/ft)</option>';
+      }).join('')+'</select></div>'+
+    '<div class="form-row" style="margin-top:8px;"><label style="font-size:11.5px;">Peaks (+'+fmtMoney(RM_PEAK_FEE)+' each)</label>'+
+      '<input type="number" id="mmPeaks" min="0" step="1" value="'+(quotePeakCount(d) || '')+'" placeholder="0"></div>'+
+    '<div id="mmWorking" style="background:var(--paper); border-radius:10px; padding:10px 13px; font-size:13px; margin-top:10px;"></div>'+
+    (locked ? '<div style="font-size:12px; color:#8A6100; margin-top:8px;">'+esc(locked)+' Saving here still changes it.</div>' : '')+
+    '<div style="display:flex; gap:8px; margin-top:14px;">'+
+      '<button type="button" class="btn btn-gold" id="mmSave" disabled>Save to the quote</button>'+
+      '<button type="button" class="btn btn-outline" id="mmSaveTrace" disabled title="Saves these numbers, then opens the picture with your feet already typed in, so you can draw the lights on the house">Save, then trace it too</button>'+
+      '<button type="button" class="btn btn-outline" id="mmClose">Cancel</button>'+
+    '</div></div>';
+  document.body.appendChild(overlay);
+  const $ = function(id){ return overlay.querySelector('#' + id); };
+  function read(){
+    const feet = rmEyeTotal(rmParseEyePieces($('mmFeet').value));
+    const grade = $('mmGrade').value;
+    const peaks = Math.max(0, Math.floor(Number($('mmPeaks').value) || 0));
+    return {feet: feet, grade: grade, peaks: peaks, price: manualMeasurePrice(feet, grade, peaks)};
+  }
+  function paint(){
+    const r = read();
+    const box = $('mmWorking');
+    if(!perFootRate){ box.textContent = 'Set a rate under Finance → Per Foot Pricing first.'; $('mmSave').disabled = $('mmSaveTrace').disabled = true; return; }
+    if(!(r.feet > 0)){ box.textContent = 'Type the feet and the price appears here.'; $('mmSave').disabled = $('mmSaveTrace').disabled = true; return; }
+    const mult = RM_DIFFICULTY_RATE[r.grade] || 1;
+    const base = r.feet * perFootRate * mult;
+    box.innerHTML = rmFmtFeet(r.feet) + ' &times; ' + fmtMoney(perFootRate * mult) + '/ft (' + esc(r.grade) + ') = ' + fmtMoney(base) +
+      (housePriceIsMinimum(r.feet, mult) ? '<br>Under the ' + fmtMoney(houseMinimumPrice) + ' minimum, raised to ' + fmtMoney(houseMinimumPrice) : '') +
+      (r.peaks ? '<br>+ ' + r.peaks + (r.peaks === 1 ? ' peak' : ' peaks') + ' &times; ' + fmtMoney(RM_PEAK_FEE) + ' = ' + fmtMoney(r.peaks * RM_PEAK_FEE) : '') +
+      '<div style="font-weight:700; margin-top:6px; font-size:15px;">Price ' + fmtMoney(r.price) + '</div>';
+    $('mmSave').disabled = $('mmSaveTrace').disabled = false;
+  }
+  ['mmFeet', 'mmGrade', 'mmPeaks'].forEach(function(id){
+    $(id).addEventListener('input', paint);
+    $(id).addEventListener('change', paint);
+  });
+  paint();
+  function close(){ overlay.remove(); }
+  $('mmClose').addEventListener('click', close);
+  overlay.addEventListener('click', function(e){ if(e.target === overlay) close(); });
+  /* MR-67: "while able to trace it so it saves for costumer to see". Tracing after a manual
+     save hands the typed pieces, grade and peaks to the tool (rmManualHandoff), so the
+     typed feet stay the price (MR-64) and the drawing is added on top. */
+  $('mmSave').addEventListener('click', function(){ saveManual.call(this, false); });
+  $('mmSaveTrace').addEventListener('click', function(){ saveManual.call(this, true); });
+  async function saveManual(thenTrace){
+    const r = read();
+    if(!(r.feet > 0) || r.price === null) return;
+    this.disabled = true;
+    const payload = manualMeasurePayload(r.feet, r.grade, r.peaks, r.price);
+    try{
+      await updateDoc(doc(db, 'quotes', quoteId), payload);
+      item.data.estimatedFeet = payload.estimatedFeet;
+      item.data.quotedPrice = payload.quotedPrice;
+      item.data.quotePeaks = payload.quotePeaks;
+      item.data.measurement = Object.assign({}, item.data.measurement || {}, {difficulty: r.grade});
+      close();
+      toast('Saved — ' + payload.estimatedFeet + ' ft, ' + r.grade + ', ' + fmtMoney(r.price) + '.');
+      renderQuotesList();
+      if(thenTrace){
+        rmManualHandoff = {pieces: rmParseEyePieces($('mmFeet').value), grade: r.grade, peaks: r.peaks};
+        openRoofMeasure(quoteId);
+      }
+    }catch(err){
+      this.disabled = false;
+      console.error('Could not save the manual measure:', err);
+      toast('Could not save — ' + ((err && err.message) || err));
+    }
+  }
+}
 function askPriceRequote(who, oldPrice, newPrice){
   return new Promise(function(resolve){
     const overlay = document.createElement('div');
@@ -19406,7 +19533,7 @@ function renderQuoteRows(filtered){
     });
   });
   list.querySelectorAll('[data-measureroof]').forEach(function(btn){
-    btn.addEventListener('click', function(){ openRoofMeasure(btn.dataset.measureroof); });
+    btn.addEventListener('click', function(){ askMeasureMode(btn.dataset.measureroof); });
   });
   list.querySelectorAll('[data-markupphoto]').forEach(function(btn){
     btn.addEventListener('click', function(){
@@ -32771,6 +32898,8 @@ let rmQuoteId = null;
    Consumed ONCE — pressing Load again re-frames the same house, and restoring
    on every load would stack a second copy of every line on top of the first. */
 let rmPendingMeasurement = null;
+/* MR-67: what Manual typed, handed to the tracing tool once, after its own restore. */
+let rmManualHandoff = null;
 /* A scale check in progress, and the last one's answer. Kept apart from rmRuns
    on purpose — see rmFinishRun: a known object traced to test the tool is not
    part of the house and must never be billed as roofline. */
@@ -39996,6 +40125,22 @@ function rmPriceWithPeaks(feet, mult, peaks){
   if(p === null) return null;
   return p + Math.max(0, Math.floor(Number(peaks) || 0)) * RM_PEAK_FEE;
 }
+/* MR-67: Manual's numbers go into the tool AFTER the restore and the clear, and never over
+   anything the saved drawing already carries. */
+function rmApplyManualHandoff(){
+  const h = rmManualHandoff;
+  rmManualHandoff = null;
+  if(!h) return false;
+  if(!(rmEyeTotal(rmEyePieces) > 0) && h.pieces && h.pieces.length) rmSetEyePieces(h.pieces);
+  if(h.peaks > 0 && rmPeakCountTyped === null && !(rmPeaks || []).length){
+    rmPeakCountTyped = h.peaks;
+    const pb = document.getElementById('rmPeakCountBox');
+    if(pb) pb.value = h.peaks;
+  }
+  const sel = document.getElementById('rmDifficulty');
+  if(sel && h.grade) sel.value = h.grade;
+  return true;
+}
 function rmPeakCountChanged(e){
   const el = e && e.target;
   if(!el || el.id !== 'rmPeakCountBox') return;
@@ -40555,6 +40700,7 @@ async function rmLoadAddress(){
   /* ⚠ AFTER THE RESTORE, NEVER BEFORE. A quote that was measured carries the
      offset it was traced under, and inheriting a neighbour's over the top of it
      would move every restored line off the house it was drawn on. */
+  rmApplyManualHandoff();
   rmSetDrawing(false);   /* [[MR-61]]: the locks and hint follow whatever the restore decided */
   rmRenderResults();
   status.textContent = restoredCount
@@ -46270,7 +46416,7 @@ function quoteEstimatedPrice(d){
   if(!feet || !perFootRate) return null;
   const p = housePriceFromFeet(feet, quoteDifficultyMult(d));
   /* MR-65: peaks typed on the card add $5 each, after the minimum, exactly as Measure Roof does. */
-  const peaks = quotePeakCount(d);
+  const peaks = Math.max(0, Math.floor(Number(d && d.quotePeaks) || 0));   /* = quotePeakCount(d), inline so sandboxes lifting this alone still run */
   return (p === null || !peaks) ? p : p + peaks * RM_PEAK_FEE;
 }
 /* MR-65: the peaks typed on the quote card. A whole number, never negative. */
