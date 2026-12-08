@@ -2085,6 +2085,8 @@ if (JSDOM) {
   eval(extractFn(admin, 'housePriceFromFeet') + '\nglobal.housePriceFromFeet = housePriceFromFeet;');
   eval(extractFn(admin, 'quoteEstimatedPrice') + '\nglobal.quoteEstimatedPrice = quoteEstimatedPrice;');
   eval(extractFn(admin, 'quoteDifficultyNote') + '\nglobal.quoteDifficultyNote = quoteDifficultyNote;');
+  /* MR-63: the card draws a Difficulty picker. Lifted, never stubbed. */
+  eval(extractFn(admin, 'quoteGradeOptionsHtml') + '\nglobal.quoteGradeOptionsHtml = quoteGradeOptionsHtml;');
   /* ⚠ AND WHAT A RE-QUOTED HOUSE ALREADY HAS (added 2026-08-30). The "On file" strip
      used to read the four `existing*` fields straight off the quote; it asks
      `requoteOnFile`, which prefers the LIVE customer record, because the portal's writer
@@ -71149,4 +71151,47 @@ suite('455. Measure Roof - the feet show while you stretch the line (MR-62)');
     /getElementById\('rmMapLock'\)\.addEventListener\('mousemove'/.test(admin) &&
     /getElementById\('rmMapLock'\)\.addEventListener\('mouseleave', rmStretchHide\)/.test(admin));
   check('S455', 'and closing the tool takes the line and the tag away', /rmSetDrawing\(false\);\s*rmStretchHide\(\);/.test(admin));
+}
+
+suite('456. Quotes - Easy / Medium / Hard on the quote card, and always in Measure Roof step 2 (MR-63)');
+{
+  /* Owner: "on quotes how can I mark the house easy, hard. medium", then "This is all I see"
+     (step 2 with no Difficulty picker - the price panel waited for Google's roof data). */
+  const LF_ = String.fromCharCode(10);
+  check('S456', 'the Measure Roof price panel starts on screen',
+    admin.indexOf('<div class="rm-part" id="rmPricePanel" style="display:flex;">') !== -1);
+  check('S456', 'and a reset no longer hides it',
+    !/getElementById\('rmPricePanel'\)\.style\.display = 'none'/.test(admin));
+  check('S456', 'the quote card draws a Difficulty picker',
+    /class="quoteGradeSelect" data-id="'\+item\.id\+'">'\+quoteGradeOptionsHtml\(quoteDifficultyGrade\(d\)\)/.test(admin));
+  check('S456', 'and the picker is listened to', /querySelectorAll\('\.quoteGradeSelect'\)\.forEach/.test(admin) &&
+    /quoteGradeUpdates\(item \? item\.data : null, sel\.value\)/.test(admin));
+  const dr = admin.match(/const RM_DIFFICULTY_RATE = \{Easy: ([0-9.]+), Medium: ([0-9.]+), Hard: ([0-9.]+)\}/);
+  const NAMES = ['housePriceFromFeet', 'quoteDifficultyGrade', 'quoteDifficultyMult', 'quoteEstimatedPrice',
+    'quotePriceClearRefusal', 'quoteGradeUpdates', 'quoteGradeOptionsHtml'];
+  const missing = NAMES.filter(function(n){ return !extractFn(admin, n); });
+  check('S456', 'the grade rules are findable', missing.length === 0 && !!dr, missing.join(', '));
+  if(!missing.length && dr){
+    const api = new Function('let perFootRate = 2, houseMinimumPrice = 170;' + LF_ +
+      'const RM_DIFFICULTY_RATE = {Easy: ' + dr[1] + ', Medium: ' + dr[2] + ', Hard: ' + dr[3] + '};' + LF_ +
+      'function fmtMoney(v){ return "$" + Number(v).toFixed(2); }' + LF_ +
+      NAMES.map(function(n){ return extractFn(admin, n); }).join(LF_) + LF_ +
+      'return {up: quoteGradeUpdates, opts: quoteGradeOptionsHtml};')();
+    const priced = {estimatedFeet: 100, quotedPrice: 230, measurement: {difficulty: 'Medium'}};   /* $225 + $5 peak */
+    const r1 = api.up(priced, 'Hard');
+    check('S456', 'RUN: Medium to Hard on an unsent 100 ft quote moves $230 to $255, keeping the $5 peak',
+      !!r1 && r1.price === 255 && r1.updates.quotedPrice === 255 && r1.updates['measurement.difficulty'] === 'Hard', JSON.stringify(r1));
+    const sent = Object.assign({}, priced, {quoteSentAt: 1});
+    const r2 = api.up(sent, 'Hard');
+    check('S456', 'RUN: a sent quote saves the grade and keeps its price',
+      !!r2 && r2.price === null && !('quotedPrice' in r2.updates) && !!r2.locked, JSON.stringify(r2));
+    const r3 = api.up({estimatedFeet: 100}, 'Easy');
+    check('S456', 'RUN: an unpriced quote saves the grade only (its estimate follows by itself)',
+      !!r3 && r3.price === null && !('quotedPrice' in r3.updates));
+    check('S456', 'RUN: a made-up grade writes nothing', api.up(priced, 'Extreme') === null);
+    const o = api.opts('Hard');
+    check('S456', 'RUN: the picker offers all three with their rates and marks the saved one',
+      /value="Easy"[^>]*>Easy \(\$2\.00\/ft\)/.test(o) && /value="Medium"[^>]*>Medium \(\$2\.25\/ft\)/.test(o) &&
+      /value="Hard" selected>Hard \(\$2\.50\/ft\)/.test(o), o);
+  }
 }
