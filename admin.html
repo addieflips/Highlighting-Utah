@@ -6464,6 +6464,7 @@
             #roofMeasureOverlay .rm-steppill.on{background:var(--ink); color:#fff; border-color:var(--ink);}
             #roofMeasureOverlay .rm-steppill.on .rm-stepnum{background:var(--gold); color:var(--ink);}
             #roofMeasureOverlay .rm-stepbtns{display:flex; gap:6px; flex:0 0 auto;}
+            #roofMeasureOverlay .rm-stepnote{flex:1 1 160px; min-width:0; font-size:11.5px; line-height:1.25; color:#9a3412; font-weight:600;}
             #roofMeasureOverlay .rm-step{display:none;}
             #roofMeasureOverlay .rm-step.rm-on{display:flex; flex-wrap:wrap; align-items:center; align-content:flex-start; gap:6px 14px; flex:1 1 auto; min-height:0; width:100%; overflow-y:auto; overscroll-behavior:contain;}
             /* the pill already says the number and the title, so the head shows the sentence */
@@ -6546,12 +6547,13 @@
                   <div class="rm-steppills">
                     <button type="button" class="rm-steppill on" data-rmstep="1" aria-current="step"><span class="rm-stepnum">1</span>Trace the roofline</button>
                     <button type="button" class="rm-steppill" data-rmstep="2"><span class="rm-stepnum">2</span>Peaks and grade</button>
-                    <button type="button" class="rm-steppill" data-rmstep="3"><span class="rm-stepnum">3</span>Attach to the quote</button>
+                    <button type="button" class="rm-steppill" data-rmstep="3"><span class="rm-stepnum">3</span>Submit to the quote</button>
                   </div>
                   <div class="rm-stepbtns">
                     <button type="button" class="btn btn-outline btn-sm" id="rmStepBack" disabled>&#8592; Back</button>
-                    <button type="button" class="btn btn-gold btn-sm" id="rmStepNext">Next &#8594;</button>
+                    <button type="button" class="btn btn-gold btn-sm" id="rmStepNext">Save trace &#8594;</button>
                   </div>
+                  <span id="rmStepNote" class="rm-stepnote" role="status" style="display:none;"></span>
                 </div>
                 <div class="rm-step rm-on" id="rmStepTrace">
                 <div class="rm-stephead"><span class="rm-stepnum">1</span><span>Trace the roofline</span><span class="rm-stepsub">Click each corner of the roof on the satellite picture, going round the gutter line. Press Enter when a side is done and Backspace to undo a dot. Hold the right mouse button to move the map. Then press Next.</span></div>
@@ -6657,7 +6659,7 @@
                               </div><!-- /step 1 -->
 
                 <div class="rm-step" id="rmStepPeaks">
-                <div class="rm-stephead"><span class="rm-stepnum">2</span><span>Peaks and grade</span><span class="rm-stepsub">If the roof has gables, press Add a peak and click the edge under the gable on the sky picture. Then drag along its slope in the street photo, or type its pitch. No peaks? Just press Next.</span></div>
+                <div class="rm-stephead"><span class="rm-stepnum">2</span><span>Peaks and grade</span><span class="rm-stepsub">If the roof has gables, press Add a peak and click the edge under the gable on the sky picture. Then drag along its slope in the street photo, or type its pitch. No peaks, or Google drafted the outline? Just press Save peaks.</span></div>
                 <!-- ⭐ PEAKS, NAMED BY THE TWO DOTS THEY SIT BETWEEN. Owner:
                      ⭐ AT THE TOP OF STEP 2, ADD ROW FIRST (2026-12-07). Owner: "why can I only add one
                      peak?" The second one WAS added - but this step is a 172px box that scrolls inside
@@ -6722,7 +6724,7 @@
                 </div><!-- /step 2 -->
 
                 <div class="rm-step rm-finish" id="rmStepFinish">
-                <div class="rm-stephead"><span class="rm-stepnum">3</span><span>Attach to the quote</span><span class="rm-stepsub">Check the feet and the price, then press Attach to Quote. That puts the feet, the price and the street photo on the quote and closes this tool.</span></div>
+                <div class="rm-stephead"><span class="rm-stepnum">3</span><span>Submit to the quote</span><span class="rm-stepsub">Check the feet and the price, then press Submit to Quote. That puts the feet, the price and the street photo on the quote and closes this tool.</span></div>
 <!-- ⭐ ONE PRESS WRITES BOTH (2026-08-25).
                    ⚠ THE HOLE THIS CLOSES. The footage and the price were two
                    buttons in two panels, and only one of them was gold — so the
@@ -6773,7 +6775,7 @@
                      first thing on the screen and the tracing tools came after it. It is the
                      third step, so it sits third. Same ids, same handlers, same Close. -->
 <div class="rm-attachbar">
-            <button type="button" class="btn btn-gold" id="rmAttachBtn" disabled>Attach to Quote</button>
+            <button type="button" class="btn btn-gold" id="rmAttachBtn" disabled>Submit to Quote</button>
             <!-- ⭐ STRAIGHT INTO MARKING IT UP (2026-08-25). Owner: "I can't
                  mark it up after measuring it." The Mark Up tool existed and
                  could already do this — but only from the quote card, so you
@@ -32682,7 +32684,12 @@ const RM_TYPES = {
    says what the 1.15 bought - about 13% on every measured price - and that cost was
    put to her before she chose. The constant stays, at 1, so every reader is unchanged
    and the "x1.15 for pricing" row simply stops drawing. Saved quotes keep their feet. */
-const RM_FEET_MULTIPLIER = 1;
+/* ⭐ AND BACK TO 1.15 THE SAME DAY (2026-12-07, MR-53). Measured prices came out low
+   once the x1.15 and the grade rates were gone; told that the two changes together cut
+   a medium house by 13% and a hard one by 21%, the owner chose "Put back $2.30 and
+   grades": $2.30 a traced foot on medium, the invoice still saying $2/ft (MR-16 again).
+   MR-50's argument above is kept - it is exactly the trade she has now made the other way. */
+const RM_FEET_MULTIPLIER = 1.15;
 const RM_STATIC_MAX = 640;
 const RM_CAM_HEIGHT_M = 2.5;      /* Google's street camera sits about here */
 const RM_M_TO_FT = 3.280839895;
@@ -38161,6 +38168,22 @@ function rmPeakEdgeAt(pt){
   });
   return best;
 }
+/* ⭐ WHY ADD A PEAK CANNOT START, IN WORDS THAT FIT WHAT IS ON SCREEN (2026-12-08, MR-54).
+   Owner, with the outline drawn: "it said this" - "Trace the roofline in step 1 first".
+   ⚠ SHE HAD TRACED. Peaks sit between two of HER dots (rmPeakEdgeAt reads rmCorners
+   only), and an outline from Draft outline is Google's LINES, not dots - so the tool
+   told somebody looking at a finished outline that there was none. A drafted sloped
+   edge already counts at its real length (its ends carry the roof's own heights), so a
+   drafted outline has nothing for a peak to add: it says so and sends her on.
+   '' means a peak can be added. */
+function rmPeakBlockedWhy(){
+  if(rmCorners.filter(function(c){ return c && c.on; }).length >= 2) return '';
+  if(rmRuns.some(function(r){ return r && r.suggested && rmRunIsOn(r); }))
+    return 'This outline is Google\u2019s drafted lines, and their sloped sides are already measured at full length, so there is no peak to add. Press Save peaks.';
+  if(rmRuns.some(function(r){ return rmRunIsOn(r); }))
+    return 'Peaks go on corners you clicked yourself. Sides typed in by hand already carry their full footage, so press Save peaks.';
+  return 'Nothing is traced yet. Go back to step 1 and trace the roofline, then press Save trace.';
+}
 function rmPeakSpanFeet(pk){
   const a = rmCorners[pk && pk.a], b = rmCorners[pk && pk.b];
   if(!a || !b || !rmOrigin) return 0;
@@ -41254,7 +41277,7 @@ function rmRenderStaged(){
   attach.disabled = false;
   const attachMark = document.getElementById('rmAttachMarkBtn');
   if(attachMark) attachMark.disabled = false;
-  attach.textContent = rmShots.length ? 'Attach ' + rmShots.length + ' to Quote' : 'Attach to Quote';
+  attach.textContent = rmShots.length ? 'Submit ' + rmShots.length + ' to Quote' : 'Submit to Quote';
   attach.title = rmShots.length
     ? 'Put the captured picture' + (rmShots.length === 1 ? '' : 's') + ' on this quote, with the feet and the price.'
     : (canCapture
@@ -41294,6 +41317,37 @@ function rmGoStep(n){
   const next = document.getElementById('rmStepNext');
   if(back) back.disabled = n === 1;
   if(next) next.style.display = n === 3 ? 'none' : '';
+  /* ⭐ SAVE TRACE, SAVE PEAKS, SUBMIT (2026-12-08, MR-54). Owner: "Is there a way to say
+     save trace or something then save peaks then submit?" Next said nothing about what
+     it kept, so the gold button now names the step it finishes. */
+  if(next) next.innerHTML = rmStepNextLabel(n);
+  rmStepSay('');
+}
+function rmStepNextLabel(n){ return n === 1 ? 'Save trace &#8594;' : 'Save peaks &#8594;'; }
+function rmStepSay(t){
+  const el = document.getElementById('rmStepNote');
+  if(!el) return;
+  el.textContent = t || '';
+  el.style.display = t ? '' : 'none';
+}
+/* ⭐ WHAT COUNTS AS TRACED: a dot of her own that is switched on, or any line that is
+   switched on - a drafted one she turned on, or a side typed in by hand. Drafted
+   lines start OFF (MR-51), so a drafted outline nobody switched on is NOT traced. */
+function rmTracedSomething(){
+  return rmCorners.some(function(c){ return c && c.on; }) ||
+         rmRuns.some(function(r){ return rmRunIsOn(r); });
+}
+/* ⭐ SAVE TRACE REFUSES AN EMPTY ROOF, OUT LOUD. Stepping on with nothing traced is how
+   step 2 ended up saying "trace the roofline first" to somebody who thought they had. */
+function rmStepNextPress(){
+  if(rmStepNow === 1 && !rmTracedSomething()){
+    rmStepSay(rmRuns.some(function(r){ return r && r.suggested; })
+      ? 'Google\u2019s drafted lines are all switched off, so nothing is traced yet. Press Front, or click each line you want, then Save trace.'
+      : 'Nothing is traced yet. Press Start Measuring and click the corners of the roof, then Save trace.');
+    return false;
+  }
+  rmGoStep(rmStepNow + 1);
+  return true;
 }
 function rmReset(){
   rmClearDrawing();
@@ -41565,7 +41619,7 @@ function openRoofMeasure(quoteId){
     b.addEventListener('click', function(){ rmGoStep(this.dataset.rmstep); });
   });
   document.getElementById('rmStepBack').addEventListener('click', function(){ rmGoStep(rmStepNow - 1); });
-  document.getElementById('rmStepNext').addEventListener('click', function(){ rmGoStep(rmStepNow + 1); });
+  document.getElementById('rmStepNext').addEventListener('click', rmStepNextPress);
   document.getElementById('rmMoreToolsBtn').addEventListener('click', function(){
     const box = document.getElementById('rmMoreTools');
     const open = box.style.display !== 'none';
@@ -42080,8 +42134,9 @@ function openRoofMeasure(quoteId){
   document.getElementById('rmPeakAddBtn').addEventListener('click', function(){
     if(rmPeakPicking){ rmSetPeakPicking(false); return; }
     /* ⚠ REFUSED RATHER THAN WAITING FOR NOTHING: a peak sits on a traced edge. */
-    if(rmCorners.filter(function(c){ return c && c.on; }).length < 2){
-      document.getElementById('rmPeakNote').textContent = 'Trace the roofline in step 1 first — a peak sits on one of its edges.';
+    const why = rmPeakBlockedWhy();
+    if(why){
+      document.getElementById('rmPeakNote').textContent = why;
       return;
     }
     rmSetPeakPicking(true);
@@ -45800,7 +45855,10 @@ const RM_TWO_STOREY_FT = 17;
    "Keep $170 minimum"). The grade is still worked out, shown and saved - it is still
    what the crew is told about the roof. Was {Easy: 0.925, Medium: 1, Hard: 1.10}, her
    $1.85 / $2.00 / $2.20 of 2026-08-28; that ruling is superseded, its reasoning kept. */
-const RM_DIFFICULTY_RATE = {Easy: 1, Medium: 1, Hard: 1};
+/* ⭐ AND THE GRADES MOVE THE PRICE AGAIN (2026-12-07, MR-53, reversing QT-64 the same
+   day). Prices came out low; the owner chose "Put back $2.30 and grades". With the x1.15
+   that is $2.13 / $2.30 / $2.53 a traced foot, and the $170 minimum (QT-63) still stands. */
+const RM_DIFFICULTY_RATE = {Easy: 0.925, Medium: 1, Hard: 1.10};
 
 /* ⭐ ONE RULE FOR WHAT A QUOTE'S FOOTAGE IS WORTH (2026-08-25).
  *

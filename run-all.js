@@ -40136,8 +40136,9 @@ suite('126. Measure Roof — sky view and Street View are one set of points');
      real foot on medium", with the label held at $2 a foot. So 1.15 is not a
      chosen number, it is 2.30 / 2.00 — S255 pins that arithmetic; this one only
      keeps the constant from moving by accident. */
-  /* ⛔ 1 SINCE 2026-12-07 (MR-50): the owner chose 'Drop the x 1.15' - the feet shown are the feet traced. */
-  check('S126', 'the feet multiplier is the owner-set 1 (MR-50)', mult && mult[1] === '1',
+  /* ⛔ 1 FOR AN HOUR ON 2026-12-07 (MR-50), then BACK TO 1.15 (MR-53): prices came out low and
+     the owner chose 'Put back $2.30 and grades'. */
+  check('S126', 'the feet multiplier is the owner-set 1.15 (MR-53)', mult && mult[1] === '1.15',
     'this multiplies the price, the bin count and the bulb order together; ' +
     'it is not a display setting');
   /* ⚠ sectionFrom takes an INDEX, not a string. Handed a string it coerces to
@@ -45238,7 +45239,7 @@ suite('170. Measure Roof - a peak is two dots and a grade');
     'the capture buttons were the last row of the PICTURE area and Attach sat below the crop panel - both are bottom-of-page buttons she asked to have moved up');
 
   /* ⭐ THREE STEPS, IN THE ORDER THE JOB IS DONE (2026-12-06). */
-  check('S170', 'the bar is three numbered steps: trace, peaks and grade, attach — in that order',
+  check('S170', 'the bar is three numbered steps: trace, peaks and grade, submit — in that order',
     (function(){
       if(!rmStage.ok) return false;
       const t = admin.indexOf('id="rmStepTrace"', rmStage.open);
@@ -45247,7 +45248,7 @@ suite('170. Measure Roof - a peak is two dots and a grade');
       return t > rmStage.open && p > t && f > p && f < rmStage.ribbonEnd &&
              /rm-stepnum">1<\/span><span>Trace/.test(admin) &&
              /rm-stepnum">2<\/span><span>Peaks/.test(admin) &&
-             /rm-stepnum">3<\/span><span>Attach/.test(admin);
+             /rm-stepnum">3<\/span><span>Submit/.test(admin);   /* named Submit since MR-54 */
     })(),
     'the finishing button used to be the first thing on the screen and the tracing tools came after it');
   check('S170', 'and each step holds its own controls',
@@ -45307,7 +45308,9 @@ suite('170. Measure Roof - a peak is two dots and a grade');
       return !!go && go.indexOf("classList.toggle('rm-on', i + 1 === n)") !== -1 &&
              go.indexOf("next.style.display = n === 3 ? 'none' : ''") !== -1 &&
              admin.indexOf("getElementById('rmStepBack').addEventListener('click', function(){ rmGoStep(rmStepNow - 1); })") !== -1 &&
-             admin.indexOf("getElementById('rmStepNext').addEventListener('click', function(){ rmGoStep(rmStepNow + 1); })") !== -1 &&
+             /* MR-54: Next goes through rmStepNextPress, which refuses an empty step 1 and otherwise steps on */
+             admin.indexOf("getElementById('rmStepNext').addEventListener('click', rmStepNextPress);") !== -1 &&
+             (extractFn(admin, 'rmStepNextPress') || '').indexOf('rmGoStep(rmStepNow + 1);') !== -1 &&
              admin.indexOf("b.addEventListener('click', function(){ rmGoStep(this.dataset.rmstep); })") !== -1 &&
              (admin.match(/data-rmstep="[123]"/g) || []).length === 3;
     })(),
@@ -45317,7 +45320,7 @@ suite('170. Measure Roof - a peak is two dots and a grade');
     'the last house\'s step is not an answer about this one');
   check('S170', 'and each step says in one plain sentence what to do',
     /rm-stepsub">Click each corner of the roof/.test(admin) && /rm-stepsub">If the roof has gables/.test(admin) &&
-    /rm-stepsub">Check the feet and the price, then press Attach to Quote/.test(admin) &&
+    /rm-stepsub">Check the feet and the price, then press Submit to Quote/.test(admin) &&
     !/white-space:nowrap;\}\s*$/m.test((admin.split('#roofMeasureOverlay .rm-stepsub{')[1] || '').split('\n')[0]),
     'a sentence held to one line with an ellipsis is the cut-off instruction the screenshot complained about');
   check('S170', 'and rmReset folds More tools away for the next house',
@@ -45988,12 +45991,13 @@ suite('170. Measure Roof - a peak is two dots and a grade');
   /* ⭐ AND THE RATES ARE HERS. */
   /* ⛔ SUPERSEDED 2026-12-07 (QT-64): "Remove it from price". Easy, Medium and Hard are
      all $2.00 a foot now; the grade is still worked out and saved, it just moves no money. */
-  check('S170', 'the three rates are all $2.00 on a $2 baseline - the grade no longer moves the price (QT-64)',
+  /* ⭐ AND BACK THE SAME DAY (MR-53): 'Put back $2.30 and grades' - her $1.85 / $2.00 / $2.20. */
+  check('S170', 'the three rates are $1.85, $2.00 and $2.20 on a $2 baseline (MR-53)',
     (function(){
       const r = admin.match(/RM_DIFFICULTY_RATE = \{Easy: ([\d.]+), Medium: ([\d.]+), Hard: ([\d.]+)\}/);
       if(!r) return false;
       const f = n => Math.round(Number(r[n]) * 2 * 100) / 100;
-      return f(1) === 2 && f(2) === 2 && f(3) === 2;
+      return f(1) === 1.85 && f(2) === 2 && f(3) === 2.20;
     })(),
     'written as multipliers so Per Foot Pricing stays the one dial she changes');
   /* ⭐ IT RE-CUTS ITSELF AS SHE MEASURES, AND STOPS ONCE SHE HAS CHOSEN. */
@@ -46969,13 +46973,14 @@ suite('255. Measure Roof - the footage saved is the footage measured');
      fails if ANY of the three drifts, and the failure names the real-foot price. */
   /* ⛔ SUPERSEDED 2026-12-07 (MR-50, QT-64): "Drop the x 1.15" and "Remove it from price".
      Every house is now $2.00 for every real foot, whatever its grade. */
-  check('S255', 'every house is charged $2.00 for every real foot (MR-50, QT-64)',
+  /* ⭐ AND PUT BACK THE SAME DAY (MR-53): 'Put back $2.30 and grades'. */
+  check('S255', 'a medium house is charged $2.30 for every real foot, easy $2.13, hard $2.53 (MR-53)',
     (function(){
       var m = admin.match(/const RM_FEET_MULTIPLIER = ([0-9.]+);/);
       var d = admin.match(/RM_DIFFICULTY_RATE = \{Easy: ([0-9.]+), Medium: ([0-9.]+), Hard: ([0-9.]+)\}/);
       if(!m || !d) return false;
       var per = function(mult){ return Math.round(Number(m[1]) * 2.00 * Number(mult) * 100) / 100; };
-      return per(d[2]) === 2.00 && per(d[1]) === 2.00 && per(d[3]) === 2.00;
+      return per(d[2]) === 2.30 && per(d[1]) === 2.13 && per(d[3]) === 2.53;
     })(),
     'if this ever moves without a ruling behind it, every quote, bin count ' +
     'and bulb order moves with it — and the invoice still says $2.00/ft');
@@ -70681,21 +70686,28 @@ suite('448. Measure Roof - one footage, priced at feet x $2, drafted lines count
   const pick = n => extractFn(admin, n);
   const fm = admin.match(/const RM_FEET_MULTIPLIER = ([0-9.]+);/);
   const dr = admin.match(/const RM_DIFFICULTY_RATE = \{Easy: ([0-9.]+), Medium: ([0-9.]+), Hard: ([0-9.]+)\}/);
-  check('S448', 'the feet saved are the feet traced - no x1.15 (MR-50)', !!fm && Number(fm[1]) === 1, fm && fm[1]);
-  check('S448', 'and no grade moves the price (QT-64)', !!dr && Number(dr[1]) === 1 && Number(dr[2]) === 1 && Number(dr[3]) === 1);
+  /* ⭐ MR-53, the same day: prices came out low and she chose 'Put back $2.30 and grades'.
+     The x1.15 and the grade rates are back; the $170 minimum and everything about drafted
+     lines below are unchanged. */
+  check('S448', 'the feet are traced x 1.15 again (MR-53)', !!fm && Number(fm[1]) === 1.15, fm && fm[1]);
+  check('S448', 'and the grade moves the price again: 0.925 / 1 / 1.10 (MR-53)', !!dr && Number(dr[1]) === 0.925 && Number(dr[2]) === 1 && Number(dr[3]) === 1.10);
   /* RUN: her four examples, at every grade, through the one pricing rule. */
   const price = new Function('let perFootRate = 2, houseMinimumPrice = 170;' + LF_ +
     'const RM_DIFFICULTY_RATE = {Easy: ' + (dr ? dr[1] : 'NaN') + ', Medium: ' + (dr ? dr[2] : 'NaN') + ', Hard: ' + (dr ? dr[3] : 'NaN') + '};' + LF_ +
     'const RM_FEET_MULTIPLIER = ' + (fm ? fm[1] : 'NaN') + ';' + LF_ +
     pick('housePriceFromFeet') + LF_ +
     'return function(traced, grade){ return housePriceFromFeet(traced * RM_FEET_MULTIPLIER, RM_DIFFICULTY_RATE[grade] || 1); };')();
-  const ex = [[100, 200], [150, 300], [200, 400], [250, 500]];
-  check('S448', 'RUN: 100 / 150 / 200 / 250 traced feet are $200 / $300 / $400 / $500 at Easy, Medium and Hard',
-    ex.every(function(e){ return ['Easy', 'Medium', 'Hard'].every(function(g){ return price(e[0], g) === e[1]; }); }),
-    ex.map(function(e){ return e[0] + ':' + price(e[0], 'Hard'); }).join(' '));
+  const ex = [[100, 230], [150, 345], [200, 460], [250, 575]];
+  const cents = v => Math.round(v * 100) / 100;
+  check('S448', 'RUN: 100 / 150 / 200 / 250 traced feet are $230 / $345 / $460 / $575 on a medium house (MR-53)',
+    ex.every(function(e){ return cents(price(e[0], 'Medium')) === e[1]; }),
+    ex.map(function(e){ return e[0] + ':' + price(e[0], 'Medium'); }).join(' '));
+  check('S448', 'RUN: and 200 traced feet are $425.50 easy and $506 hard (MR-53)',
+    cents(price(200, 'Easy')) === 425.5 && cents(price(200, 'Hard')) === 506,
+    price(200, 'Easy') + ' / ' + price(200, 'Hard'));
   check('S448', 'RUN: and the $170 minimum is kept - 53 ft is $170, not $106', price(53, 'Medium') === 170, String(price(53, 'Medium')));
   const rp = pick('rmRenderPrice') || '';
-  check('S448', 'the price panel draws no grade row while the grade moves nothing',
+  check('S448', 'the price panel draws the grade row only where the grade moves the price',
     /\(mult !== 1 \? '<div class="rm-mini"><span>'\+esc\(grade\)/.test(rp));
 
   /* Drafted lines start off, in both builders, and nothing switches them on by itself. */
@@ -70852,39 +70864,88 @@ suite('450. Quotes - re-quotes for customers already installed or Back Next Year
   check('S450', 'nothing is written to a quote to file it here - the rule is derived',
     !/notUrgent\w*\s*:/.test(stripComments(pick('quoteNotUrgent') || '')) && !/updateDoc|setDoc/.test(pick('quoteNotUrgent') || ''));
 }
+
+suite('451. Measure Roof - Save trace, Save peaks, Submit, and a drafted outline is never told it is untraced (MR-54)');
+{
+  /* Addie, on "Trace the roofline in step 1 first" with an outline on screen: "Is there a way to
+     say save trace or something then save peaks then submit?" */
+  const LF_ = String.fromCharCode(10);
+  const pick = n => extractFn(admin, n);
+  const NAMES = ['rmRunIsOn', 'rmPeakBlockedWhy', 'rmTracedSomething', 'rmStepNextLabel', 'rmStepNextPress'];
+  const missing = NAMES.filter(function(n){ return !pick(n); });
+  check('S451', 'the step helpers are findable', missing.length === 0, missing.join(', '));
+  if(!missing.length){
+    const BODY = 'let rmCorners = [], rmRuns = [], rmStepNow = 1, said = null, went = null;' + LF_ +
+      'function rmStepSay(t){ said = t; }' + LF_ +
+      'function rmGoStep(n){ went = n; rmStepNow = n; }' + LF_ +
+      NAMES.map(pick).join(LF_) + LF_ +
+      'return function(cs, rs, step){ rmCorners = cs; rmRuns = rs; rmStepNow = step || 1; said = null; went = null;' +
+      ' return {why: rmPeakBlockedWhy(), traced: rmTracedSomething(), pressed: rmStepNextPress(), said: said, went: went,' +
+      ' l1: rmStepNextLabel(1), l2: rmStepNextLabel(2)}; };';
+    assertSandbox('S451', 'step helpers', BODY, admin, ['rmStepSay', 'rmGoStep']);
+    const run = new Function(BODY)();
+    const dot = function(on){ return {lat: 40, lng: -111, on: on !== false}; };
+    const drafted = function(on){ return {suggested: true, on: !!on, path: []}; };
+    const hand = run([dot(), dot(), dot()], []);
+    check('S451', 'RUN: with two of her own dots on, a peak can be added', hand.why === '');
+    const dr = run([], [drafted(true), drafted(false)]);
+    check('S451', 'RUN: a drafted outline is NOT told to trace first - it is told its slopes already count',
+      /already measured at full length/.test(dr.why) && !/Trace the roofline/.test(dr.why), dr.why);
+    check('S451', 'RUN: and Save trace lets a switched-on drafted outline through to step 2', dr.traced && dr.pressed && dr.went === 2);
+    const off = run([], [drafted(false), drafted(false)]);
+    check('S451', 'RUN: drafted lines all switched off are not traced, and Save trace stays on step 1 and says why',
+      !off.traced && !off.pressed && off.went === null && /switched off/.test(off.said || ''), off.said);
+    const none = run([], []);
+    check('S451', 'RUN: an empty roof stays on step 1 with a sentence, never in silence',
+      !none.pressed && none.went === null && /Nothing is traced yet/.test(none.said || '') && /Nothing is traced yet/.test(none.why));
+    const offDots = run([dot(false), dot(false)], []);
+    check('S451', 'RUN: switched-off dots are not a trace', !offDots.traced && offDots.why !== '');
+    const typed = run([], [{surface: 'manual', manualFeet: 40, on: true}]);
+    check('S451', 'RUN: a side typed in by hand counts as traced', typed.traced && typed.pressed);
+    const step2 = run([], [], 2);
+    check('S451', 'RUN: Save peaks never refuses - peaks are optional', step2.pressed && step2.went === 3);
+    check('S451', 'RUN: the gold button reads Save trace on step 1 and Save peaks on step 2', /^Save trace/.test(hand.l1) && /^Save peaks/.test(hand.l2));
+  }
+  check('S451', 'rmGoStep relabels the button and clears the note on every step change',
+    /next\.innerHTML = rmStepNextLabel\(n\);/.test(pick('rmGoStep') || '') && /rmStepSay\(''\);/.test(pick('rmGoStep') || ''));
+  check('S451', 'Add a peak takes its refusal from rmPeakBlockedWhy, and the old untrue sentence is gone',
+    admin.indexOf('const why = rmPeakBlockedWhy();') !== -1 && admin.indexOf("'Trace the roofline in step 1 first") === -1);
+  check('S451', 'the finish button says Submit to Quote, and the note sits in the step bar',
+    /id="rmAttachBtn" disabled>Submit to Quote</.test(admin) && /'Submit to Quote';/.test(admin) && /id="rmStepNote"/.test(admin));
+}
 /* =====================================================================
- * 451. THE PUBLIC QUOTE FORM IS CLOSED UNTIL 1 OCTOBER 2027 ([[QT-66]], 2026-12-07)
+ * 452. THE PUBLIC QUOTE FORM IS CLOSED UNTIL 1 OCTOBER 2027 ([[QT-66]], 2026-12-07)
  * Addie: "Can you cancel quoting on highlightingutah main website as well. And we'll
  * open it again on October 1". A date, not a switch, so it reopens by itself.
  * The rule is RUN on both sides of the day; the guards are read where they must sit.
  * test/quotes-closed.spec.js drives the real page.
  * ===================================================================== */
-suite('451. Public site - the quote form is closed until 1 October 2027 and opens again by itself (QT-66)');
+suite('452. Public site - the quote form is closed until 1 October 2027 and opens again by itself (QT-66)');
 {
   const idx451 = read('index.html');
   const fn = extractFn(idx451, 'quotesClosedNow') || '';
-  check('S451', 'the date rule is findable', !!fn);
+  check('S452', 'the date rule is findable', !!fn);
   if (fn) {
     const closed = new Function(fn + '\nreturn quotesClosedNow;')();
-    check('S451', 'RUN: closed on the day it was closed', closed(new Date(2026, 11, 7, 10)) === true);
-    check('S451', 'RUN: still closed on 30 September 2027, to the last minute', closed(new Date(2027, 8, 30, 23, 59)) === true);
-    check('S451', 'RUN: open on 1 October 2027 from midnight', closed(new Date(2027, 9, 1, 0, 0)) === false);
-    check('S451', 'RUN: and stays open after it', closed(new Date(2027, 11, 25)) === false && closed(new Date(2028, 0, 2)) === false);
-    check('S451', 'the date is written INSIDE the function, not in a var a first navigate() would read as undefined',
+    check('S452', 'RUN: closed on the day it was closed', closed(new Date(2026, 11, 7, 10)) === true);
+    check('S452', 'RUN: still closed on 30 September 2027, to the last minute', closed(new Date(2027, 8, 30, 23, 59)) === true);
+    check('S452', 'RUN: open on 1 October 2027 from midnight', closed(new Date(2027, 9, 1, 0, 0)) === false);
+    check('S452', 'RUN: and stays open after it', closed(new Date(2027, 11, 25)) === false && closed(new Date(2028, 0, 2)) === false);
+    check('S452', 'the date is written INSIDE the function, not in a var a first navigate() would read as undefined',
       /< 20271001;/.test(fn) && !/var\s+\w+\s*=\s*20271001/.test(idx451));
   }
   const apply = extractFn(idx451, 'applyQuotesClosed') || '';
-  check('S451', 'closed hides the form and shows the notice, open does the reverse',
+  check('S452', 'closed hides the form and shows the notice, open does the reverse',
     /form\.style\.display = closed \? 'none' : '';/.test(apply) && /note\.style\.display = closed \? '' : 'none';/.test(apply));
-  check('S451', 'the notice exists, says October 1, and starts hidden for a script that never runs',
+  check('S452', 'the notice exists, says October 1, and starts hidden for a script that never runs',
     /<div id="quoteClosedNote" style="display:none;[^"]*">[\s\S]{0,600}?October 1/.test(idx451));
-  check('S451', 'every route change re-applies it', /refreshReferralBanner\(hash\);\s*applyQuotesClosed\(\);/.test(idx451));
+  check('S452', 'every route change re-applies it', /refreshReferralBanner\(hash\);\s*applyQuotesClosed\(\);/.test(idx451));
   const sub = (function(){ const i = idx451.indexOf("quoteFormEl.addEventListener('submit'"); return i < 0 ? '' : idx451.slice(i, idx451.indexOf('new FormData(quoteFormEl)', i)); })();
-  check('S451', 'a submit while closed returns before the form is even read',
+  check('S452', 'a submit while closed returns before the form is even read',
     /if\(quotesClosedNow\(\)\)\{ applyQuotesClosed\(\); return; \}/.test(sub));
-  check('S451', 'no fee-waiver line is drawn over a closed form',
+  check('S452', 'no fee-waiver line is drawn over a closed form',
     /if\(hash !== '\/quote' \|\| quotesClosedNow\(\)\) return;/.test(extractFn(idx451, 'refreshReferralBanner') || ''));
-  check('S451', 'only buttons are relabelled - links inside sentences keep their words',
+  check('S452', 'only buttons are relabelled - links inside sentences keep their words',
     /document\.querySelectorAll\('a\.btn\[href="#\/quote"\]'\)/.test(apply));
 }
 

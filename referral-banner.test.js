@@ -216,7 +216,7 @@ function runBanner() {
       /* QT-66: the public form is closed until 1 October 2027 and quotesClosedNow reads the
          real clock. These cases are about the banner once it has reopened, so the answer
          is handed in: open, unless a case asks for closed. The real date rule is run in
-         run-all Suite 451; only its answer is chosen here. */
+         run-all Suite 452; only its answer is chosen here. */
       function () { return o.closed === true; }
     );
     return { fn: fn, el: el, calls: calls, answer: resolveCall };

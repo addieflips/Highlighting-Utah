@@ -1026,6 +1026,10 @@ along the sloping edge, and it **asks** whether that reading was right before
 adding anything. Saying yes adds the extra feet — Pythagoras on that grade, both
 sides of the gable assumed the same. Saying try again changes nothing.
 
+⭐ **SAVE TRACE, SAVE PEAKS, SUBMIT TO QUOTE (2026-12-08, [[MR-54]]).** The gold button in the Measure Roof step bar names the step it finishes: **Save trace →** on step 1, **Save peaks →** on step 2, and step 3's button is **Submit to Quote** (it was Attach to Quote; it does the same thing). Save trace refuses when nothing is traced and says why in the step bar: no dots and no switched-on lines, or Google's drafted lines all switched off. **Add a peak no longer says "Trace the roofline in step 1 first" to an outline from Draft outline.** Peaks sit between dots you clicked yourself; a drafted outline is Google's lines, and their sloped sides already count at full length, so the tool says there is no peak to add and to press Save peaks. Peaks are still optional, so Save peaks never refuses.
+
+⭐ **AND THE PRICE IS BACK TO $2.30 A TRACED FOOT, WITH THE GRADES (2026-12-07, later the same day, [[MR-53]]).** Prices came out low; told the paragraph below had cut a medium house by 13% and a hard one by 21%, Addie chose *"Put back $2.30 and grades"*. `RM_FEET_MULTIPLIER` is **1.15** again and `RM_DIFFICULTY_RATE` is **0.925 / 1 / 1.10**, so a traced foot is $2.13 easy, $2.30 medium, $2.53 hard (200 ft medium is $460), the invoice still says $2/ft, and the saved footage is the traced feet x 1.15 again. The $170 minimum and everything about drafted lines and edges counted once below still stand. The paragraph below is the state for that one afternoon, kept for its reasoning.
+
 ⭐ **ONE FOOTAGE, PRICED AT FEET x $2 (2026-12-07, [[MR-50]], [[QT-64]], [[MR-51]]).** Addie sent a spec
 asking for exactly this - *"Total linear footage x $2 = quoted price"* - and, asked, chose *"Drop the
 x 1.15"*, *"Remove it from price"* (Easy / Medium / Hard), *"Keep $170 minimum"* and *"Drafted lines start
@@ -1162,7 +1166,7 @@ beside the rate as `minimumPrice` in `pricing/config`; never saved reads as 170,
 hand, and every price already saved on a quote or customer, are left alone (*"but keep everyone that already
 has a price"*). `housePriceFromFeet`; run-all Suite 446.
 
-**What Easy, Medium and Hard cost.** ⛔ **Nothing different, since 2026-12-07 ([[QT-64]]): "Remove it from
+**What Easy, Medium and Hard cost.** ⭐ **$1.85, $2.00 and $2.20 a foot again (x1.15 on the traced feet), since later on 2026-12-07 ([[MR-53]]).** For one afternoon: ⛔ **Nothing different, since 2026-12-07 ([[QT-64]]): "Remove it from
 price".** Every grade is $2.00 a foot; the grade is still scored, shown and saved for the crew. Until then it was
 $1.85, $2.00 and $2.20 a foot — set as
 multipliers of whatever Per Foot Pricing says, so that box stays the one number
@@ -4796,10 +4800,10 @@ or a form somebody un-hid) saves nothing.
 
 - **It reopens by itself.** `quotesClosedNow` in index.html is a date — closed before
   2027-10-01 on the visitor's own calendar — not a switch anybody has to remember. To move the
-  day, change the number in that function and run-all Suite 451 with it.
+  day, change the number in that function and run-all Suite 452 with it.
 - **Only this form.** A member's re-quote from their own portal, and quotes the office raises,
   are untouched. A referral link still opens the page; it is not held until October (a remembered one lapses after 90 days).
-- Gates: run-all Suite 451 runs the date rule; `test/quotes-closed.spec.js` drives the real page
+- Gates: run-all Suite 452 runs the date rule; `test/quotes-closed.spec.js` drives the real page
   on the closing day, 30 September 2027 and 1 October 2027. `test/referral-token.spec.js` runs
   with its clock set to 2 October 2027, since it submits the form.
 
