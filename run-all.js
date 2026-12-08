@@ -48223,15 +48223,35 @@ suite('263. Priced is not sent - the card stays in Quotes');
        is not a send, so it files nothing and stamps nothing. If a real send path is ever
        added back, this number goes up with it. */
     check('S263', 'and so do the other two ways of sending it',
-      (rows.match(/followQuoteToItsStage\(id, \{quoteSentAt: quoteSentNowStamp\(\), quoteManuallySent: true\}\)/g) || []).length === 2,
+      (rows.match(/followQuoteToItsStage\(id, \{quoteSentAt: quoteSentNowStamp\(\), quoteManuallySent: true\}, \{stayOnTab:true\}\)/g) || []).length === 2,
       'sendQuoteEmailNow and the email preview box - a new send path ' +
       'that skips this is a card that vanishes');
     check('S263', 'saying you sent it yourself files it too, and undoing files it back',
-      /followQuoteToItsStage\(id, \{quoteManuallySent: true\}\)/.test(rows) &&
+      /followQuoteToItsStage\(id, \{quoteManuallySent: true\}, \{stayOnTab:true\}\)/.test(rows) &&
       /followQuoteToItsStage\(id, \{quoteManuallySent: false\}\)/.test(rows));
     check('S263', 'and the local stamp is shaped like the Timestamp it stands in for',
       /function quoteSentNowStamp\(\)\{[\s\S]{0,200}toDate/.test(rows),
       'daysSince and fmtDate both call .toDate() on it');
+    /* ⭐ [[QT-67]] — THE CARD MOVES, THE OFFICE STAYS. RUN, not matched: the function is lifted
+       and called against a fake cache, and the tab she is on must not change on a send. */
+    {
+      const fSrc = extractFn(rows, 'followQuoteToItsStage') || '';
+      const tSrc = extractFn(rows, 'quoteMovedToText') || '';
+      let out = null;
+      try{
+        out = new Function('quoteFolder', fSrc + '\n' + tSrc + '\n' +
+          'var quotesCache=[{id:"a",data:{}}], quoteStageFilter="new", renders=0; function renderQuotesList(){ renders++; }' +
+          'followQuoteToItsStage("a", {quoteManuallySent:true}, {stayOnTab:true}); var stayed = quoteStageFilter, msg = quoteMovedToText("a"), r1 = renders;' +
+          'followQuoteToItsStage("a", {quoteManuallySent:true}); return {stayed:stayed, msg:msg, r1:r1, followed:quoteStageFilter};'
+        )(function(d){ return d.quoteManuallySent ? 'send' : 'new'; });
+      } catch(e){ out = {err: String(e)}; }
+      check('S263', 'QT-67: a send files the card but leaves the office on its own tab',
+        !!out && out.stayed === 'new' && out.r1 === 1, JSON.stringify(out));
+      check('S263', 'QT-67: and the toast says where the card went',
+        !!out && out.msg === ' Moved to Awaiting Response.', JSON.stringify(out));
+      check('S263', 'QT-67: without stayOnTab the tab still follows the card (pricing, approving)',
+        !!out && out.followed === 'send', JSON.stringify(out));
+    }
   }
 
   /* ⚠ THE ADD-ON BLOCK MUST NOT HAVE BEEN QUIETLY NARROWED BY THIS. The RSVP email is
