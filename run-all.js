@@ -45239,7 +45239,7 @@ suite('170. Measure Roof - a peak is two dots and a grade');
     'the capture buttons were the last row of the PICTURE area and Attach sat below the crop panel - both are bottom-of-page buttons she asked to have moved up');
 
   /* ⭐ THREE STEPS, IN THE ORDER THE JOB IS DONE (2026-12-06). */
-  check('S170', 'the bar is three numbered steps: trace, peaks and grade, attach — in that order',
+  check('S170', 'the bar is three numbered steps: trace, peaks and grade, submit — in that order',
     (function(){
       if(!rmStage.ok) return false;
       const t = admin.indexOf('id="rmStepTrace"', rmStage.open);
@@ -45248,7 +45248,7 @@ suite('170. Measure Roof - a peak is two dots and a grade');
       return t > rmStage.open && p > t && f > p && f < rmStage.ribbonEnd &&
              /rm-stepnum">1<\/span><span>Trace/.test(admin) &&
              /rm-stepnum">2<\/span><span>Peaks/.test(admin) &&
-             /rm-stepnum">3<\/span><span>Attach/.test(admin);
+             /rm-stepnum">3<\/span><span>Submit/.test(admin);   /* named Submit since MR-54 */
     })(),
     'the finishing button used to be the first thing on the screen and the tracing tools came after it');
   check('S170', 'and each step holds its own controls',
@@ -45308,7 +45308,9 @@ suite('170. Measure Roof - a peak is two dots and a grade');
       return !!go && go.indexOf("classList.toggle('rm-on', i + 1 === n)") !== -1 &&
              go.indexOf("next.style.display = n === 3 ? 'none' : ''") !== -1 &&
              admin.indexOf("getElementById('rmStepBack').addEventListener('click', function(){ rmGoStep(rmStepNow - 1); })") !== -1 &&
-             admin.indexOf("getElementById('rmStepNext').addEventListener('click', function(){ rmGoStep(rmStepNow + 1); })") !== -1 &&
+             /* MR-54: Next goes through rmStepNextPress, which refuses an empty step 1 and otherwise steps on */
+             admin.indexOf("getElementById('rmStepNext').addEventListener('click', rmStepNextPress);") !== -1 &&
+             (extractFn(admin, 'rmStepNextPress') || '').indexOf('rmGoStep(rmStepNow + 1);') !== -1 &&
              admin.indexOf("b.addEventListener('click', function(){ rmGoStep(this.dataset.rmstep); })") !== -1 &&
              (admin.match(/data-rmstep="[123]"/g) || []).length === 3;
     })(),
@@ -45318,7 +45320,7 @@ suite('170. Measure Roof - a peak is two dots and a grade');
     'the last house\'s step is not an answer about this one');
   check('S170', 'and each step says in one plain sentence what to do',
     /rm-stepsub">Click each corner of the roof/.test(admin) && /rm-stepsub">If the roof has gables/.test(admin) &&
-    /rm-stepsub">Check the feet and the price, then press Attach to Quote/.test(admin) &&
+    /rm-stepsub">Check the feet and the price, then press Submit to Quote/.test(admin) &&
     !/white-space:nowrap;\}\s*$/m.test((admin.split('#roofMeasureOverlay .rm-stepsub{')[1] || '').split('\n')[0]),
     'a sentence held to one line with an ellipsis is the cut-off instruction the screenshot complained about');
   check('S170', 'and rmReset folds More tools away for the next house',
@@ -70859,4 +70861,53 @@ suite('450. Quotes - re-quotes for customers already installed or Back Next Year
     /quoteNewSub === 'noturgent'\s*\r?\n\s*\? quoteNotUrgent\(item\.data\)/.test(admin) && /&& !quoteNotUrgent\(item\.data\)\);/.test(admin));
   check('S450', 'nothing is written to a quote to file it here - the rule is derived',
     !/notUrgent\w*\s*:/.test(stripComments(pick('quoteNotUrgent') || '')) && !/updateDoc|setDoc/.test(pick('quoteNotUrgent') || ''));
+}
+
+suite('451. Measure Roof - Save trace, Save peaks, Submit, and a drafted outline is never told it is untraced (MR-54)');
+{
+  /* Addie, on "Trace the roofline in step 1 first" with an outline on screen: "Is there a way to
+     say save trace or something then save peaks then submit?" */
+  const LF_ = String.fromCharCode(10);
+  const pick = n => extractFn(admin, n);
+  const NAMES = ['rmRunIsOn', 'rmPeakBlockedWhy', 'rmTracedSomething', 'rmStepNextLabel', 'rmStepNextPress'];
+  const missing = NAMES.filter(function(n){ return !pick(n); });
+  check('S451', 'the step helpers are findable', missing.length === 0, missing.join(', '));
+  if(!missing.length){
+    const BODY = 'let rmCorners = [], rmRuns = [], rmStepNow = 1, said = null, went = null;' + LF_ +
+      'function rmStepSay(t){ said = t; }' + LF_ +
+      'function rmGoStep(n){ went = n; rmStepNow = n; }' + LF_ +
+      NAMES.map(pick).join(LF_) + LF_ +
+      'return function(cs, rs, step){ rmCorners = cs; rmRuns = rs; rmStepNow = step || 1; said = null; went = null;' +
+      ' return {why: rmPeakBlockedWhy(), traced: rmTracedSomething(), pressed: rmStepNextPress(), said: said, went: went,' +
+      ' l1: rmStepNextLabel(1), l2: rmStepNextLabel(2)}; };';
+    assertSandbox('S451', 'step helpers', BODY, admin, ['rmStepSay', 'rmGoStep']);
+    const run = new Function(BODY)();
+    const dot = function(on){ return {lat: 40, lng: -111, on: on !== false}; };
+    const drafted = function(on){ return {suggested: true, on: !!on, path: []}; };
+    const hand = run([dot(), dot(), dot()], []);
+    check('S451', 'RUN: with two of her own dots on, a peak can be added', hand.why === '');
+    const dr = run([], [drafted(true), drafted(false)]);
+    check('S451', 'RUN: a drafted outline is NOT told to trace first - it is told its slopes already count',
+      /already measured at full length/.test(dr.why) && !/Trace the roofline/.test(dr.why), dr.why);
+    check('S451', 'RUN: and Save trace lets a switched-on drafted outline through to step 2', dr.traced && dr.pressed && dr.went === 2);
+    const off = run([], [drafted(false), drafted(false)]);
+    check('S451', 'RUN: drafted lines all switched off are not traced, and Save trace stays on step 1 and says why',
+      !off.traced && !off.pressed && off.went === null && /switched off/.test(off.said || ''), off.said);
+    const none = run([], []);
+    check('S451', 'RUN: an empty roof stays on step 1 with a sentence, never in silence',
+      !none.pressed && none.went === null && /Nothing is traced yet/.test(none.said || '') && /Nothing is traced yet/.test(none.why));
+    const offDots = run([dot(false), dot(false)], []);
+    check('S451', 'RUN: switched-off dots are not a trace', !offDots.traced && offDots.why !== '');
+    const typed = run([], [{surface: 'manual', manualFeet: 40, on: true}]);
+    check('S451', 'RUN: a side typed in by hand counts as traced', typed.traced && typed.pressed);
+    const step2 = run([], [], 2);
+    check('S451', 'RUN: Save peaks never refuses - peaks are optional', step2.pressed && step2.went === 3);
+    check('S451', 'RUN: the gold button reads Save trace on step 1 and Save peaks on step 2', /^Save trace/.test(hand.l1) && /^Save peaks/.test(hand.l2));
+  }
+  check('S451', 'rmGoStep relabels the button and clears the note on every step change',
+    /next\.innerHTML = rmStepNextLabel\(n\);/.test(pick('rmGoStep') || '') && /rmStepSay\(''\);/.test(pick('rmGoStep') || ''));
+  check('S451', 'Add a peak takes its refusal from rmPeakBlockedWhy, and the old untrue sentence is gone',
+    admin.indexOf('const why = rmPeakBlockedWhy();') !== -1 && admin.indexOf("'Trace the roofline in step 1 first") === -1);
+  check('S451', 'the finish button says Submit to Quote, and the note sits in the step bar',
+    /id="rmAttachBtn" disabled>Submit to Quote</.test(admin) && /'Submit to Quote';/.test(admin) && /id="rmStepNote"/.test(admin));
 }
