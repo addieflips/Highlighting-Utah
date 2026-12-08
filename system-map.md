@@ -1026,6 +1026,15 @@ along the sloping edge, and it **asks** whether that reading was right before
 adding anything. Saying yes adds the extra feet — Pythagoras on that grade, both
 sides of the gable assumed the same. Saying try again changes nothing.
 
+⭐ **MOVE THE PICTURE FIRST, THEN TRACE (2026-12-08, [[MR-55]]).** Addie: *"At the begining when I
+trace it out the picture says frozen however I need to adjust it first then trace."* A new house
+opens with both pictures free to pan and zoom, and each carries a gold **✓ Start tracing** button.
+Pressing it freezes both for placing dots (the old "Frozen while measuring" state); the button then
+reads **✥ Move picture**, which frees them again without touching any dot. Pressing Enter to start a
+run counts as Start tracing. A house reopened with a saved drawing opens frozen. The locks are
+decided in one place, `rmApplyPaneLocks`, which the Space key now calls too — before, Space changed
+the PLACING/PICKING label and left the pictures exactly as locked as they were. run-all Suite 453.
+
 ⭐ **SAVE TRACE, SAVE PEAKS, SUBMIT TO QUOTE (2026-12-08, [[MR-54]]).** The gold button in the Measure Roof step bar names the step it finishes: **Save trace →** on step 1, **Save peaks →** on step 2, and step 3's button is **Submit to Quote** (it was Attach to Quote; it does the same thing). Save trace refuses when nothing is traced and says why in the step bar: no dots and no switched-on lines, or Google's drafted lines all switched off. **Add a peak no longer says "Trace the roofline in step 1 first" to an outline from Draft outline.** Peaks sit between dots you clicked yourself; a drafted outline is Google's lines, and their sloped sides already count at full length, so the tool says there is no peak to add and to press Save peaks. Peaks are still optional, so Save peaks never refuses.
 
 ⭐ **AND THE PRICE IS BACK TO $2.30 A TRACED FOOT, WITH THE GRADES (2026-12-07, later the same day, [[MR-53]]).** Prices came out low; told the paragraph below had cut a medium house by 13% and a hard one by 21%, Addie chose *"Put back $2.30 and grades"*. `RM_FEET_MULTIPLIER` is **1.15** again and `RM_DIFFICULTY_RATE` is **0.925 / 1 / 1.10**, so a traced foot is $2.13 easy, $2.30 medium, $2.53 hard (200 ft medium is $460), the invoice still says $2/ft, and the saved footage is the traced feet x 1.15 again. The $170 minimum and everything about drafted lines and edges counted once below still stand. The paragraph below is the state for that one afternoon, kept for its reasoning.
