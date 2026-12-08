@@ -34311,6 +34311,65 @@ function rmAddCorner(pt){
   rmCornersChanged();
   return true;
 }
+/* ⭐ THE FEET WHILE YOU STRETCH THE LINE (2026-12-08, [[MR-61]]). Addie: "When I stretch the
+   line I want it to tell me the footage while I trace it." From the last dot of the strand
+   being traced to wherever the pointer is, a dashed line and a tag beside the pointer:
+   this piece, and what the house comes to if you click here.
+   ⚠ THE SAME RULER THE TOTAL USES. The piece is rmFeetBetween, the one distance every saved
+   foot is measured with, so the number she reads while stretching is the number the line
+   adds when she clicks — a second ruler here is how the tag and the total disagree by a foot.
+   ⚠ IT WRITES NOTHING. A preview that moved a dot or saved a foot would change the quote by
+   the pointer passing over it. */
+function rmStretchAnchor(){
+  for(let i = rmCorners.length - 1; i >= 0; i--){
+    const c = rmCorners[i];
+    if((c.band || 0) === rmCurrentBand && c.on !== false) return c;
+  }
+  return null;
+}
+/* Its own function so a test can run it: what the tag says. */
+function rmStretchText(pieceFeet, totalFeet){
+  const piece = Math.round(Number(pieceFeet) || 0);
+  const total = Math.round(Number(totalFeet) || 0);
+  return piece + ' ft' + (total > piece ? '  \u00b7  ' + total + ' ft total' : '');
+}
+let rmStretchLine = null, rmStretchBase = null, rmStretchFrame = 0;
+function rmStretchHide(){
+  if(rmStretchLine) rmStretchLine.setMap(null);
+  rmStretchLine = null;
+  const tip = document.getElementById('rmStretchTip');
+  if(tip) tip.style.display = 'none';
+}
+function rmStretchShow(clientX, clientY, rect){
+  const a = (rmCornerMode === 'dot' && !rmPeakPicking) ? rmStretchAnchor() : null;
+  const w = a && rmMap ? rmMapPixelToWorld(clientX, clientY, rect) : null;
+  if(!w){ rmStretchHide(); return; }
+  const piece = rmFeetBetween(a, w);
+  /* The total is re-read only when a dot or a line changes, not on every pixel. */
+  const key = rmCorners.length + '|' + rmRuns.length + '|' + rmCurrentBand;
+  if(!rmStretchBase || rmStretchBase.key !== key) rmStretchBase = {key: key, feet: rmTotals().all};
+  const path = [{lat: a.lat, lng: a.lng}, {lat: w.lat, lng: w.lng}];
+  if(!rmStretchLine){
+    rmStretchLine = new google.maps.Polyline({map: rmMap, path: path, clickable: false,
+      strokeOpacity: 0, zIndex: 5,
+      icons: [{icon: {path: 'M 0,-1 0,1', strokeOpacity: 0.95, strokeColor: '#FFD54F', scale: 3}, offset: '0', repeat: '12px'}]});
+  } else {
+    rmStretchLine.setPath(path);
+  }
+  let tip = document.getElementById('rmStretchTip');
+  if(!tip){
+    tip = document.createElement('div');
+    tip.id = 'rmStretchTip';
+    tip.style.cssText = 'position:fixed; z-index:100000; pointer-events:none; background:rgba(20,24,38,.88); color:#fff;' +
+      ' font:600 13px/1.2 system-ui,sans-serif; padding:4px 8px; border-radius:7px; white-space:pre; display:none;';
+    /* Inside the tool, so it goes when the tool closes, however it closes. */
+    (document.getElementById('roofMeasureOverlay') || document.body).appendChild(tip);
+  }
+  tip.textContent = rmStretchText(piece, rmStretchBase.feet + piece);
+  tip.style.left = (clientX + 16) + 'px';
+  tip.style.top = (clientY + 14) + 'px';
+  tip.style.display = 'block';
+}
 /* Finish this run of string. The next dot begins a new one. */
 function rmEndStrand(){
   const used = rmCorners.some(function(c){ return (c.band || 0) === rmCurrentBand; });
@@ -41893,6 +41952,18 @@ function openRoofMeasure(quoteId){
      (MR-45), so there is nothing on it to click. */
   /* Clicks are read off the lock layers, which is what lets the views
      underneath be completely inert while a line is being drawn. */
+  /* MR-61: the feet while the line is stretched. One frame at a time, because reading the
+     roof height under the pointer is not free and a mouse reports far faster than a screen. */
+  document.getElementById('rmMapLock').addEventListener('mousemove', function(e){
+    const x = e.clientX, y = e.clientY, el = this;
+    if(rmStretchFrame) return;
+    rmStretchFrame = requestAnimationFrame(function(){
+      rmStretchFrame = 0;
+      try{ rmStretchShow(x, y, el.getBoundingClientRect()); }
+      catch(err){ console.warn('Measure Roof: the stretch preview failed', err); rmStretchHide(); }
+    });
+  });
+  document.getElementById('rmMapLock').addEventListener('mouseleave', rmStretchHide);
   document.getElementById('rmMapLock').addEventListener('click', function(e){
     if(!rmMap) return;
     /* A shift-click is the end of a drag, not a placement — same rule as the
@@ -43068,6 +43139,7 @@ function openRoofMeasure(quoteId){
     if(rmShots.length && !confirm('Close without attaching?\n\n' + rmShots.length + ' captured picture' + (rmShots.length === 1 ? '' : 's') + ' will be thrown away.')) return;
     overlay.style.display = 'none';
     rmSetDrawing(false);
+    rmStretchHide();
   });
 })();
 /* ---------------- DASHBOARD & EXPENSES ---------------- */
