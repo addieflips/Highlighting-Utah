@@ -1028,6 +1028,8 @@ sides of the gable assumed the same. Saying try again changes nothing.
 
 ⭐ **THE FEET WHILE YOU STRETCH THE LINE (2026-12-08, [[MR-62]]).** While tracing dots on the sky picture, a dashed yellow line runs from the strand's last dot to the pointer, and a tag beside the pointer reads that piece's feet and what the house totals if you click there. Same ruler as the total (`rmFeetBetween`); nothing is saved until you click. `rmStretchShow`; run-all Suite 455.
 
+⭐ **FEET BY EYE, NO TRACE NEEDED (2026-12-08, [[MR-64]]).** The "Your feet by eye" box is the first thing in Measure Roof step 1. Type the pieces (5, 40, 40, 10, 20), press Save trace, and step 2 shows the Difficulty picker and the price from those feet; nothing has to be traced.
+
 ⭐ **EASY / MEDIUM / HARD ON THE QUOTE CARD (2026-12-08, [[MR-63]]).** Each quote card has a Difficulty picker under Estimated Feet; it saves `measurement.difficulty`, and on a priced quote not yet sent or answered it moves `quotedPrice` by the change in the estimate. Measure Roof's price panel (with its own Difficulty picker) is always shown in step 2 now.
 
 ⭐ **$5 A PEAK, AND A CORNER IS NOT A DUPLICATE (2026-12-08, [[MR-58]], [[MR-59]]).** Measure Roof adds $5 for every peak on top of feet × rate (after the minimum); the Peaks box in the price panel starts at the peaks added in step 2 and can be changed. Two lines that only meet at a corner no longer have feet taken off as "drawn twice"; only overlap along a line's middle counts.
