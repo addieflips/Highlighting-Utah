@@ -4785,6 +4785,24 @@ applied to a plan that already exists.
 *Proved in* run-all.js **Suite 295**, red-checked by deleting the floor line: the two
 checks that reproduce her exact season bar go red and nothing else does.
 
+### The free quote form is closed until 1 October 2027
+
+Addie, 2026-12-07: *"Can you cancel quoting on highlightingutah main website as well. And we'll
+open it again on October 1"* ([[QT-66]]). The public quote page shows a **Quotes are closed for
+this season** notice in place of the form, with a sign-in link for customers and a contact link;
+every **Get a Free Quote** button reads **Quotes open Oct 1**; and the fee-waiver line a referral
+link would draw is not shown. A submit that somehow gets through (a page left open since before,
+or a form somebody un-hid) saves nothing.
+
+- **It reopens by itself.** `quotesClosedNow` in index.html is a date — closed before
+  2027-10-01 on the visitor's own calendar — not a switch anybody has to remember. To move the
+  day, change the number in that function and run-all Suite 451 with it.
+- **Only this form.** A member's re-quote from their own portal, and quotes the office raises,
+  are untouched. A referral link still opens the page; it is not held until October (a remembered one lapses after 90 days).
+- Gates: run-all Suite 451 runs the date rule; `test/quotes-closed.spec.js` drives the real page
+  on the closing day, 30 September 2027 and 1 October 2027. `test/referral-token.spec.js` runs
+  with its clock set to 2 October 2027, since it submits the form.
+
 ### The free quote asks less, and a property list that outlives it
 
 Addie, 2026-09-03, across three messages: *"a lot of info in the free quote shouldnt be

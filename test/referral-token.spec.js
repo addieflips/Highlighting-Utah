@@ -50,6 +50,11 @@ async function serveRewrites(page) {
 }
 
 async function open(page) {
+  /* QT-66: the public quote form is closed until 1 October 2027 and opens again on
+     its own. These specs are about what a SUBMITTED quote carries, so they run as if
+     it were the day after it reopened. The token-age specs read Date.now() inside the
+     page, which follows this clock, so their arithmetic is unchanged. */
+  await page.clock.setFixedTime(new Date('2027-10-02T12:00:00'));
   const stub = await installFirebaseStub(page);
   await serveRewrites(page);
   const errs = [];

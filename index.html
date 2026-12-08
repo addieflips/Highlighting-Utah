@@ -1751,12 +1751,20 @@
     <div class="wrap">
       <div class="eyebrow" style="color:var(--gold); justify-content:center;">Free Quote</div>
       <h1>Request Your Free Estimate</h1>
-      <p>Tell us a little about your home and we'll follow up with a custom quote &mdash; usually within one business day.</p>
+      <p id="quotePageLead">Tell us a little about your home and we'll follow up with a custom quote &mdash; usually within one business day.</p>
     </div>
   </div>
   <section class="page-block">
     <div class="wrap">
       <div class="form-shell">
+        <!-- ⭐ QUOTES CLOSED UNTIL 1 OCTOBER 2027 ([[QT-66]], 2026-12-07). Addie: "Can you cancel
+             quoting on highlightingutah main website as well. And we'll open it again on October 1".
+             Shown instead of the form by applyQuotesClosed, which hides it again by itself on that day. -->
+        <div id="quoteClosedNote" style="display:none; text-align:center; padding:22px 18px; border-radius:14px; background:#fdf6e6; border:1px solid var(--gold); color:#4a3a14;">
+          <h2 style="margin:0 0 8px; font-size:22px;">Quotes are closed for this season</h2>
+          <p style="margin:0 0 8px;">Thank you for thinking of us! We're fully booked, and free quotes open again on <strong>October 1</strong>.</p>
+          <p style="margin:0;">Already a customer? <a href="#/payment">Sign in to your account</a>. Questions? <a href="#/contact">Get in touch</a>.</p>
+        </div>
         <!-- ⭐ THE REFERRAL WAIVER, AND NOTHING UNDER IT ([[REF-41]], Q-032 option 2).
              Addie, 2026-09-09, on a draft that carried a second explanatory line: "lets just
              do your 30 dollar installation fee is waived. Nothing more to add under that."
@@ -3434,6 +3442,7 @@ function navigate(){
      `hash === '…'` tests and fails on a repeat, and the function has to run on the way OUT
      of the quote page as well to hide the line again. It decides internally. */
   refreshReferralBanner(hash);
+  applyQuotesClosed();
   document.querySelectorAll('.nav-links a').forEach(function(a){
     a.classList.toggle('active', a.getAttribute('data-route')===hash);
   });
@@ -3654,13 +3663,44 @@ function rememberReferralToken(token){
    ⚠ A REFUSAL DRAWS NOTHING AND SAYS NOTHING. Q-032: the two errors are not symmetric — a
    banner that fails to appear costs nothing, because the quote card waives the fee either
    way, and an error on screen costs a customer. */
+/* ⭐ THE PUBLIC QUOTE FORM IS CLOSED UNTIL 1 OCTOBER 2027 ([[QT-66]], 2026-12-07). Addie: "Can you
+   cancel quoting on highlightingutah main website as well. And we'll open it again on October 1".
+   ⚠ A DATE, NOT A SWITCH SOMEBODY HAS TO REMEMBER: it reopens by itself on that day, on the
+   visitor's own calendar. The date is written out INSIDE the function, never in a var beside it:
+   the first navigate() runs from above this line, and in this module a var would still read
+   undefined there. To move the date, change the number and run-all Suite 451 with it.
+   ⚠ ONLY THIS FORM. A member's re-quote from their own portal is a different door and stays open. */
+function quotesClosedNow(now){
+  var d = now || new Date();
+  return (d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate()) < 20271001;
+}
+function applyQuotesClosed(){
+  var closed = quotesClosedNow();
+  var form = document.getElementById('quoteForm');
+  var note = document.getElementById('quoteClosedNote');
+  var lead = document.getElementById('quotePageLead');
+  if(form) form.style.display = closed ? 'none' : '';
+  if(note) note.style.display = closed ? '' : 'none';
+  if(lead){
+    if(!lead.dataset.openText) lead.dataset.openText = lead.textContent;
+    lead.textContent = closed ? 'We\u2019re booked for this season. Free quotes open again on October 1.' : lead.dataset.openText;
+  }
+  /* Every "Get a Free Quote" BUTTON says so too, rather than leading somewhere that says no.
+     ⚠ BUTTONS ONLY: the other links to #/quote sit inside sentences (and one is the share page's
+     own), so their words are left alone; they still lead to this notice. */
+  document.querySelectorAll('a.btn[href="#/quote"]').forEach(function(a){
+    if(!a.dataset.openLabel) a.dataset.openLabel = a.textContent;
+    a.textContent = closed ? 'Quotes open Oct 1' : a.dataset.openLabel;
+  });
+}
 function refreshReferralBanner(hash){
   var el = document.getElementById('referralWaiverNote');
   if(!el) return;
   el.hidden = true;
   refreshReferralBanner._seq = (refreshReferralBanner._seq || 0) + 1;
   var mine = refreshReferralBanner._seq;
-  if(hash !== '/quote') return;
+  /* QT-66: no fee-waiver line over a form that is closed. */
+  if(hash !== '/quote' || quotesClosedNow()) return;
   var token = readReferralToken();
   if(!token) return;
   callPortalFn('referralWaiverCheck', {token: token}).then(function(res){
@@ -4355,6 +4395,8 @@ var QUOTE_MAIN_BUILDING_NAME = 'Main house';
 
 quoteFormEl.addEventListener('submit', async function(e){
   e.preventDefault();
+  /* QT-66: a page left open since before the close, or a form somebody un-hid, saves nothing. */
+  if(quotesClosedNow()){ applyQuotesClosed(); return; }
   var fd = new FormData(quoteFormEl);
   /* ⭐ TWO BOXES, BOTH REQUIRED ([[QT-45]]) — stored exactly as typed, the same as the
      one-box version stored them, so every reader downstream sees the shape it always has. */
