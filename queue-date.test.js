@@ -83,6 +83,9 @@ const QUEUE_SITES = [
      built a test customer and queued it; the Re-quotes tab is gone and so is the branch.
      Written down rather than silently dropped, per the NAMED-NOT-COUNTED rule above. */
   { file: 'admin.html', fn: 'buildTestPerson' },
+  /* [[WH-51]] Start New Season putting a change saved for next season onto the customer. It
+     dates the queue itself (a real Date, so the same object can mirror into the cache). */
+  { file: 'admin.html', fn: 'nextSeasonApplyUpdates' },
   { file: 'admin.html', fn: 'routeAddressForm handler' },
   { file: 'admin.html', fn: 'rbApplyTickedAdds' },
   { file: 'admin.html', fn: 'rbImportBtn handler' },

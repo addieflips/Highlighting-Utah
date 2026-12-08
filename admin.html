@@ -2794,6 +2794,15 @@
           <div style="border-top:1px solid var(--line); margin:16px 0; padding-top:16px;">
             <div class="form-row" style="max-width:220px;"><label>Outlet Timer</label><select id="editCustOutletTimer"><option value="">&mdash;</option><option value="Yes">Yes</option><option value="No">No</option></select></div>
             <p style="font-size:12px; color:var(--slate); margin:4px 0 0;">Answering Yes puts this house on the crew&rsquo;s Timers list.</p>
+            <!-- ⭐ [[WH-51]] A CHANGE FOR NEXT SEASON. Addie: "we should be able to add 2027 when changing
+                 light colors, wire, timer etc." Ticked, the colour, wire and timer changes above are held
+                 for next season and this season's record is left as it is. -->
+            <label style="display:flex; gap:8px; align-items:flex-start; margin-top:12px; font-size:13px; font-weight:600;">
+              <input type="checkbox" id="editCustNextSeason" style="margin-top:3px;">
+              <span>These colour, wire and timer changes are for <span id="editCustNextSeasonYear">next season</span>, not this one
+                <span style="display:block; font-weight:400; font-size:12px; color:var(--slate);">This season stays as it is. They show on Warehouse &rsaquo; next season and go onto the customer when Start New Season runs.</span></span>
+            </label>
+            <div id="editCustNextSeasonSaved" style="font-size:12.5px; color:var(--dusk); margin-top:4px;"></div>
             <div class="form-row" style="max-width:220px; margin-top:12px;"><label>Use Eaves</label><select id="editCustEaves"><option value="">&mdash;</option><option value="Yes">Yes</option><option value="No">No</option></select></div>
             <div class="form-row" style="max-width:220px; margin-top:12px;"><label>Specific Outlet</label><select id="editCustSpecificOutlet"><option value="">&mdash;</option><option value="Yes">Yes</option><option value="No">No</option></select></div>
             <div id="editCustSpecificOutletNotesWrap" style="display:none;">
@@ -5327,6 +5336,7 @@
         <button class="route-tab-btn" data-whtab="recycle" draggable="true">Recycle</button>
         <button class="route-tab-btn" data-whtab="colorchange" draggable="true">Color Change</button>
         <button class="route-tab-btn" data-whtab="tools" draggable="true">Tools</button>
+        <button class="route-tab-btn" data-whtab="nextseason" draggable="true" id="whNextSeasonTabBtn">Next season</button>
       </div>
       <div class="gen-subtab-panel active" id="whtab-build">
         <div class="card" style="margin-bottom:20px;">
@@ -5403,6 +5413,17 @@
           <button type="button" class="btn btn-outline btn-sm" id="whPrintColorChangeBtn" style="flex:0 0 auto;">Print Color Change Sheet</button>
         </div>
         <div id="warehouseColorChangeQueueList" class="row-list"><div class="empty-note">Loading&hellip;</div></div>
+      </div>
+      <!-- ⭐ [[WH-51]] NEXT SEASON (2026-12-08). Addie: "I need a 2027 place were we will make changes
+           for 2027." Colour, wire and timer changes saved for next season from Edit Customer (the "for
+           next season" tick). Nothing here touches this season; Start New Season writes them onto the
+           customer and queues the warehouse. The tab names the year itself (nextSeasonYear). -->
+      <div class="gen-subtab-panel" id="whtab-nextseason">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
+          <p class="form-note" style="margin:0;" id="whNextSeasonNote">Changes saved for next season. To add one, open the customer, change their colours, wire or timer and tick &ldquo;for next season&rdquo; before saving. Start New Season puts every change here onto the customer and sends it to Build or Color Change.</p>
+          <button type="button" class="btn btn-outline btn-sm" id="whPrintNextSeasonBtn" style="flex:0 0 auto;">Print This List</button>
+        </div>
+        <div id="warehouseNextSeasonList" class="row-list"><div class="empty-note">Loading&hellip;</div></div>
       </div>
       <div class="gen-subtab-panel" id="whtab-tools">
         <div class="card" style="margin-bottom:20px;">
@@ -9583,6 +9604,8 @@ const CUSTOMER_FIELD_LABELS = {
    list of field names, and the census cannot tell them apart either. */
 const CUSTOMER_FIELD_QUIET = {
   updatedAt: 'the entry carries its own time',
+  /* [[WH-51]] a change saved for NEXT season; it does not touch this season's record, and Start New Season logs what it puts on. */
+  nextSeasonChanges: 'held for next season; the Next season tab lists it and Start New Season logs it when applied',
   /* [[SCH-155]] the split copies of the address line, rewritten from it on a move. `address` IS labelled and is the line the history shows; these would report one move three times. */
   street: 'rewritten from address, which is labelled',
   zip: 'rewritten from address, which is labelled',
@@ -12182,6 +12205,13 @@ document.getElementById('ssnCheckBtn')?.addEventListener('click', function(){
         'Until that carried amount is paid in full they are <b>not scheduled</b> \u2014 no crew, no bundle, '+
         'no route. They are listed under Schedule &rarr; Owes from last year.</div>'
       : '')+
+    /* ⭐ [[WH-51]] NAMED BEFORE IT HAPPENS, like the lines around it: these customers' lights,
+       wire or timer change in this press and they go onto the warehouse lists. */
+    (nextSeasonHouses().length
+      ? '<div style="font-size:13px; margin-bottom:8px; color:var(--dusk);">'+nextSeasonHouses().length+
+        ' customer'+(nextSeasonHouses().length===1?' has':'s have')+' changes saved for next season (Warehouse \u203a '+
+        nextSeasonYear()+' tab). They are written onto the customer and queued for Build or Color Change.</div>'
+      : '')+
     (plan.noLongerNew.length
       ? '<div style="font-size:13px; margin-bottom:8px; color:var(--dusk);">'+plan.noLongerNew.length+
         ' customer'+(plan.noLongerNew.length===1?'':'s')+' stop'+(plan.noLongerNew.length===1?'s':'')+
@@ -12207,7 +12237,8 @@ document.getElementById('ssnRunBtn')?.addEventListener('click', async function()
       ' is carried onto this year\u2019s bills as its own line rather than written off, and ' +
       'they will NOT be scheduled until they pay it in full.'
     : '';
-  if(!confirm('Start a new season for ' + plan.houses.length + ' customers?\n\nThis banks ' + fmtMoney(plan.totalArchive) + ' of last year’s payments to the Dashboard, resets everyone’s paid amount to $0 so they owe this year’s charge, drops the one-time $30 join fee, clears old invoice discounts, and marks them not-yet-installed.\n\nIt also gives EVERY customer a brand-new referral link. Their old link still credits them the $25 if a friend uses it, but it no longer waives that friend’s set-up fee.\n\nCredit already on file for a customer is kept.\n\nBefore anything is changed, a full snapshot of this season’s books — who paid, how much, when, and how — is saved under Snapshots for ' + new Date().getFullYear() + '. If that snapshot cannot be saved, nothing is reset.\n\nThe invoices themselves still cannot be un-reset.' + carryLine)) return;
+  if(!confirm('Start a new season for ' + plan.houses.length + ' customers?\n\nThis banks ' + fmtMoney(plan.totalArchive) + ' of last year’s payments to the Dashboard, resets everyone’s paid amount to $0 so they owe this year’s charge, drops the one-time $30 join fee, clears old invoice discounts, and marks them not-yet-installed.\n\nIt also gives EVERY customer a brand-new referral link. Their old link still credits them the $25 if a friend uses it, but it no longer waives that friend’s set-up fee.\n\nCredit already on file for a customer is kept.\n\nBefore anything is changed, a full snapshot of this season’s books — who paid, how much, when, and how — is saved under Snapshots for ' + new Date().getFullYear() + '. If that snapshot cannot be saved, nothing is reset.\n\nThe invoices themselves still cannot be un-reset.' + carryLine +
+    (nextSeasonHouses().length ? '\n\n' + nextSeasonHouses().length + ' customer(s) have colour, wire or timer changes saved for next season. They go onto their record now and are queued for the warehouse.' : ''))) return;
   const btn = this; btn.disabled = true;
   status.textContent = 'Working…';
   try{
@@ -12413,6 +12444,33 @@ document.getElementById('ssnRunBtn')?.addEventListener('click', async function()
       hdone += chunk.length;
       status.textContent = 'Reopening customers… ' + hdone + '/' + plan.houses.length;
     }
+    /* ⭐ [[WH-51]] THE CHANGES SAVED FOR NEXT SEASON GO ON NOW. Addie chose changes that apply
+       themselves. After the customer reset, because that write does not touch these fields and a
+       half-finished reset must not leave a change applied to a house that was never reopened.
+       ⚠ EVERY CUSTOMER WITH ONE, NOT plan.houses: a change is about their lights, not their answer
+       — same reasoning as the referral links below. ⚠ Each house is its own write and a failure is
+       counted and named, never swallowed; pressing again finishes the rest, because an applied
+       change clears itself and cannot be applied twice. */
+    let nsApplied = 0, nsFailed = 0;
+    for(const chunk of ssnChunk(nextSeasonHouses(), 25)){
+      await Promise.all(chunk.map(async function(a){
+        const upd = nextSeasonApplyUpdates(a.data, Date.now());
+        if(!upd) return;
+        try{
+          await updateDoc(doc(db,'jobAddresses', a.id), upd);
+          Object.assign(a.data, upd);
+          nsApplied++;
+        }catch(err){
+          console.error('A change saved for next season could not be applied:', err);
+          nsFailed++;
+        }
+      }));
+      status.textContent = 'Applying changes saved for next season\u2026 ' + (nsApplied + nsFailed);
+    }
+    const nsLine = (nsApplied || nsFailed)
+      ? nsApplied + ' change' + (nsApplied === 1 ? '' : 's') + ' saved for this season put on the customer' +
+        (nsFailed ? ' (' + nsFailed + ' could not be saved \u2014 run Start New Season again to finish them)' : '') + '; '
+      : '';
     /* ⭐ A NEW REFERRAL LINK FOR EVERYBODY (2026-09-07, REF-28). Addie: "Can we just have
        a button we can push that says start new season and it will update everything?"
        This is that — one press now hands out the new season's links too, rather than a
@@ -12460,7 +12518,7 @@ document.getElementById('ssnRunBtn')?.addEventListener('click', async function()
     }
     const rotateLine = rotated + ' new referral link' + (rotated === 1 ? '' : 's') +
       (rotateFailed ? ' (' + rotateFailed + ' could not be saved — run Start New Season again to finish them)' : '') + '; ';
-    status.textContent = '✓ New season started — ' + rotateLine + plan.houses.length + ' customers now owe this year’s charge; ' +
+    status.textContent = '✓ New season started — ' + nsLine + rotateLine + plan.houses.length + ' customers now owe this year’s charge; ' +
       fmtMoney(plan.totalArchive) + ' banked to the Dashboard. Last season’s payment record for ' + snapRows.length +
       ' invoice(s) is saved under Snapshots ' + seasonYear + '. Each bills again the night their lights go back up.';
     document.getElementById('ssnReport').innerHTML = '';
@@ -55970,6 +56028,7 @@ const RENDER_PANEL = {
   memberExportCount: 'memberexport',
   warehouseQueue: 'warehouse',
   warehouseRecycleQueue: 'warehouse',
+  warehouseNextSeason: 'warehouse',
   whCustomerList: 'warehouse',
   customerNumbers: 'customer-numbers',
   dashRsvp: 'dashboard',
@@ -56153,6 +56212,7 @@ function renderJobAddressPanels(){
     safeRender('rsvpDrip', typeof rsvpDripRender === 'function' ? rsvpDripRender : null);
     safeRender('warehouseRecycleQueue', typeof renderWarehouseRecycleQueue === 'function' ? renderWarehouseRecycleQueue : null);
     safeRender('warehouseColorChangeQueue', typeof renderWarehouseColorChangeQueue === 'function' ? renderWarehouseColorChangeQueue : null);
+    safeRender('warehouseNextSeason', typeof renderWarehouseNextSeason === 'function' ? renderWarehouseNextSeason : null);
     safeRender('customerNumbers', typeof renderCustomerNumbersPanel === 'function' ? renderCustomerNumbersPanel : null);
     safeRender('dashRsvp', typeof renderDashRsvpPanel === 'function' ? renderDashRsvpPanel : null);
     safeRender('etMemberSelect', typeof etPopulateMemberSelect === 'function' ? etPopulateMemberSelect : null);
@@ -59028,6 +59088,171 @@ function whTimerRemovalQueue(oldData, updates, changedFields, newLightsDescripti
   if(newLightsDescription) return false;
   return true;
 }
+/* ⭐ CHANGES SAVED FOR 2027 ([[WH-51]], 2026-12-08). Addie: "on admin warehouse. I need a 2027
+   place were we will make changes for 2027", then "we should be able to add 2027 when changing
+   light colors, wire, timer etc.", and on the card she was shown: changes that APPLY THEMSELVES.
+
+   ⭐ ONE FIELD, `nextSeasonChanges`, ON THE CUSTOMER: whatever of {lightsDescription, lightColors,
+   wireColor, outletTimer} the office picked for next season, plus `savedAt`. Edit Customer writes it
+   (the "for next season" tick), Warehouse › next-season tab lists and prints it, and Start New Season
+   writes it onto the record and clears it (`nextSeasonApplyUpdates`).
+
+   ⛔ NOTHING ABOUT THIS SEASON MOVES WHEN IT IS SAVED. The tick takes the new values out of the form
+   and puts the record's own values back BEFORE the save reads them, so the rest of the save sees no
+   light change at all: no $30 fee, no 48-hour lock, no build, no colour-change row. A season that is
+   finishing must not have its bundles remade for a choice about next year.
+
+   ⚠ THE YEAR IS DERIVED, NEVER TYPED. From October (installs start, so Start New Season has run) the
+   season running is this year's and "next" is the year after; from January to September the season
+   being prepared IS this year's, so a change saved in December still reads as that year until it is applied. The field itself
+   carries no year: it is "the next Start New Season", which is the only moment it is ever applied. */
+const NEXT_SEASON_FIELDS = ['lightsDescription', 'lightColors', 'wireColor', 'outletTimer'];
+function nextSeasonYear(nowMs){
+  const t = new Date(typeof nowMs === 'number' ? nowMs : Date.now());
+  return t.getMonth() >= 9 ? t.getFullYear() + 1 : t.getFullYear();
+}
+/* Does a stored change actually hold anything? A map with only `savedAt` is nothing to do. */
+function nextSeasonHasChanges(ch){
+  if(!ch || typeof ch !== 'object') return false;
+  return NEXT_SEASON_FIELDS.some(function(k){ return Object.prototype.hasOwnProperty.call(ch, k); });
+}
+/* ⭐ WHAT THE FORM SAYS THAT THE RECORD DOES NOT — pure, so a test can run it. `picked` is what the
+   boxes hold now; `ticked` is the set of colour boxes ticked when the form opened (editCustLightsTicked).
+   ⚠ THE COLOURS ARE COMPARED AS THE SET THE FORM OPENED ON, never against the stored words: a house
+   whose wording the boxes cannot spell would otherwise read as a change on every save. Same rule as
+   the Edit Customer save's own lightsUnchanged. */
+function nextSeasonFormPick(d, picked, ticked){
+  const o = d || {}, p = picked || {};
+  const out = {};
+  const colors = Array.isArray(p.colors) ? p.colors : [];
+  const sameSet = Array.isArray(ticked) && colors.length === ticked.length &&
+    colors.every(function(c){ return ticked.indexOf(c) !== -1; });
+  if(!sameSet){
+    out.lightsDescription = String(p.lightsDescription || '');
+    out.lightColors = colors.slice();
+  }
+  const wire = function(v){ return String(v == null ? '' : v).trim().toLowerCase(); };
+  if(wire(p.wireColor) !== wire(o.wireColor)) out.wireColor = String(p.wireColor || '');
+  /* A blank timer is No, exactly as warehouseRebuildFields reads it. */
+  const timer = function(v){ return String(v == null ? '' : v).trim().toLowerCase() === 'yes' ? 'yes' : 'no'; };
+  if(timer(p.outletTimer) !== timer(o.outletTimer)) out.outletTimer = String(p.outletTimer || '');
+  return Object.keys(out).length ? out : null;
+}
+/* A later save for next season ADDS to an earlier one: a wire picked today must not drop the colours
+   picked last week. A field picked again simply takes the newer answer. */
+function nextSeasonMerge(existing, pick, savedAtIso){
+  const base = {};
+  if(existing && typeof existing === 'object'){
+    NEXT_SEASON_FIELDS.forEach(function(k){
+      if(Object.prototype.hasOwnProperty.call(existing, k)) base[k] = existing[k];
+    });
+  }
+  return Object.assign(base, pick || {}, {savedAt: savedAtIso || new Date().toISOString()});
+}
+/* One line of words for a screen or a sheet. */
+function nextSeasonSummary(ch){
+  if(!nextSeasonHasChanges(ch)) return '';
+  const bits = [];
+  if(Object.prototype.hasOwnProperty.call(ch, 'lightsDescription') || Object.prototype.hasOwnProperty.call(ch, 'lightColors')){
+    const words = String(ch.lightsDescription || '').trim() ||
+      (Array.isArray(ch.lightColors) ? ch.lightColors.join(', ') : '');
+    bits.push('Lights: ' + (words || 'none'));
+  }
+  if(Object.prototype.hasOwnProperty.call(ch, 'wireColor')) bits.push('Wire: ' + whWireLabel(ch.wireColor));
+  if(Object.prototype.hasOwnProperty.call(ch, 'outletTimer')) bits.push('Timer: ' + (String(ch.outletTimer || '').trim() === 'Yes' ? 'Yes' : 'No'));
+  return bits.join(' · ');
+}
+/* What the same three things read as on the record today, for the "now" half of a row. */
+function nextSeasonNowSummary(d){
+  const o = d || {};
+  return 'Lights: ' + (houseLightsText(o) || 'none') +
+    ' · Wire: ' + whWireLabel(o.wireColor) +
+    ' · Timer: ' + (String(o.outletTimer || '').trim() === 'Yes' ? 'Yes' : 'No');
+}
+function nextSeasonHouses(list){
+  const src = Array.isArray(list) ? list : ((typeof jobAddresses !== 'undefined' && jobAddresses) || []);
+  return src.filter(function(item){ return item && item.data && nextSeasonHasChanges(item.data.nextSeasonChanges); })
+    .sort(function(a, b){ return String(a.data.name || '').localeCompare(String(b.data.name || '')); });
+}
+/* ⭐ WHAT START NEW SEASON WRITES FOR ONE HOUSE — pure, so the gate RUNS it. Returns null when there
+   is nothing saved.
+   ⛔ IT QUEUES THE WAREHOUSE THE SAME WAY THE EDIT CUSTOMER SAVE DOES, read through the same rules:
+   new colours are a build and a colour-change row; a wire change is a build (warehouseRebuildFields);
+   a timer on its own goes to the timer list or the Remove Timer list, never a build (WH-27, WH-34).
+   ⚠ NO FEE, EVER. The $30 is for changing lights after a season's set is planned; this change was
+   made before the season it is for had begun, which is exactly when changes are free.
+   ⚠ `nowMs` STAMPS REAL DATES, not server sentinels, so the same object can mirror into the cache. */
+function nextSeasonApplyUpdates(d, nowMs){
+  const o = d || {};
+  const ch = o.nextSeasonChanges;
+  if(!nextSeasonHasChanges(ch)) return null;
+  const now = new Date(typeof nowMs === 'number' ? nowMs : Date.now());
+  const has = function(k){ return Object.prototype.hasOwnProperty.call(ch, k); };
+  const u = {};
+  NEXT_SEASON_FIELDS.forEach(function(k){ if(has(k)) u[k] = ch[k]; });
+  const oldLights = String(houseLightsText(o) || '').trim();
+  const newLights = has('lightsDescription') ? String(u.lightsDescription || '').trim() : oldLights;
+  const lightsMoved = has('lightsDescription') && newLights !== oldLights;
+  const changed = warehouseRebuildFields(o, u);
+  if(lightsMoved && newLights){
+    u.needsLightBuild = true;
+    /* A colour change only when there WERE colours: a first-time fill is not a change (applyLightChange's rule). */
+    if(oldLights){
+      u.lightsChangedAt = now;
+      u.lightsChangedVia = 'office';
+      u.needsColorChange = true;
+      u.colorChangeColors = newLights;
+      u.colorChangeRequestedAt = now;
+    }
+  }
+  if(whTimerCameOff(o, u, changed)) u.needsTimerRemoved = true;
+  /* The same three branches, in the same order, as the Edit Customer save. */
+  if(!u.needsLightBuild){
+    if(whTimerOnlyQueue(o, u, changed, newLights)) u.needsTimerOnly = true;
+    else if(whTimerRemovalQueue(o, u, changed, newLights)) u.needsTimerRemoved = true;
+    else if(changed.length) u.needsLightBuild = true;
+  }
+  if(u.needsLightBuild === true && !o.needsLightBuild) u.lightsQueuedAt = now;
+  u.nextSeasonChanges = null;
+  u.nextSeasonAppliedAt = now;
+  return u;
+}
+/* ⭐ THE FORM HALF OF THE NEXT-SEASON TICK ([[WH-51]]). Takes the colours, wire and timer the
+   boxes hold now, then PUTS THE BOXES BACK the way the form opened, so the rest of the Edit Customer
+   save reads no light change at all. ⚠ IT NEEDS THE SET THE FORM OPENED ON: without it there is no
+   telling a real change from the boxes' own limits, so it refuses rather than guesses. */
+function editCustTakeNextSeason(d){
+  const o = d || {};
+  const ticked = Array.isArray(editCustLightsTicked) ? editCustLightsTicked : null;
+  if(!ticked) return {refused: true};
+  const colors = Array.from(document.querySelectorAll('.editcust-color-check:checked')).map(function(el){ return el.value; });
+  const wireEl = document.getElementById('editCustWireColor');
+  const timerEl = document.getElementById('editCustOutletTimer');
+  const pick = nextSeasonFormPick(o, {
+    colors: colors,
+    lightsDescription: compileLightsDescription(colors.join(', '), ''),
+    wireColor: wireEl ? wireEl.value : '',
+    outletTimer: timerEl ? timerEl.value : ''
+  }, ticked);
+  document.querySelectorAll('.editcust-color-check').forEach(function(el){ el.checked = ticked.indexOf(el.value) !== -1; });
+  if(wireEl) wireEl.value = o.wireColor || '';
+  if(timerEl) timerEl.value = o.outletTimer || '';
+  return {pick: pick};
+}
+/* What is already saved for next season, shown on Edit Customer when it opens. */
+function editCustShowNextSeason(d){
+  const box = document.getElementById('editCustNextSeason');
+  if(box) box.checked = false;
+  const yr = nextSeasonYear();
+  const lab = document.getElementById('editCustNextSeasonYear');
+  if(lab) lab.textContent = String(yr);
+  const el = document.getElementById('editCustNextSeasonSaved');
+  if(!el) return;
+  const ch = d && d.nextSeasonChanges;
+  el.textContent = nextSeasonHasChanges(ch)
+    ? 'Already saved for ' + yr + ': ' + nextSeasonSummary(ch) + '. Ticking again adds to it. Remove it on Warehouse › ' + yr + '.'
+    : '';
+}
 const WAREHOUSE_BUILD_FIELDS = ['lightsDescription', 'wireColor', 'outletTimer'];
 function warehouseRebuildFields(oldData, newData) {
   const o = oldData || {}, n = newData || {};
@@ -59532,6 +59757,84 @@ function whColorChangeVia(d){
   if(via === 'office') return 'Request';
   return '';
 }
+/* ⭐ WAREHOUSE › NEXT SEASON ([[WH-51]]). One row per customer with a change saved for next season:
+   what they have now, what they will have, when it was saved. Edit opens the customer; Remove takes
+   the saved change away (after asking) — nothing on this season's record is touched either way. */
+function renderWarehouseNextSeason(){
+  const yr = nextSeasonYear();
+  const tabBtn = document.getElementById('whNextSeasonTabBtn');
+  if(tabBtn) tabBtn.textContent = String(yr);
+  const list = document.getElementById('warehouseNextSeasonList');
+  if(!list) return;
+  const houses = nextSeasonHouses();
+  if(!houses.length){
+    list.innerHTML = '<div class="empty-note">Nothing saved for ' + yr + ' yet. Open a customer, change their colours, wire or timer, and tick &ldquo;for next season&rdquo; before saving.</div>';
+    return;
+  }
+  let html = '<div class="row-item" style="display:block;">'+
+    '<div><strong style="font-size:15px;">'+houses.length+' change'+(houses.length===1?'':'s')+' saved for '+yr+'</strong>'+
+      '<div style="font-size:12.5px; color:var(--slate);">Nothing here changes this season. Start New Season puts them on the customer and queues the warehouse.</div></div>'+
+    '<div style="margin-top:10px; padding-top:10px; border-top:1px solid var(--line);">';
+  houses.forEach(function(h){
+    const d = h.data || {};
+    const ch = d.nextSeasonChanges;
+    const when = ch && ch.savedAt ? new Date(ch.savedAt) : null;
+    html += '<div style="display:flex; justify-content:space-between; align-items:flex-start; padding:7px 0; gap:10px;">'+
+      '<span style="font-size:13.5px;">'+
+        '<strong>'+esc(d.name||'(no name)')+'</strong>'+custNumChip(d)+propLabelChip(d)+
+        '<span style="display:block; font-size:12.5px; color:var(--slate);">Now: '+esc(nextSeasonNowSummary(d))+'</span>'+
+        '<span style="display:block; font-size:12.5px; font-weight:600;">'+yr+': '+esc(nextSeasonSummary(ch))+
+          (when && !isNaN(when) ? ' <span style="opacity:.7; font-weight:400;">\u2014 saved '+esc(when.toLocaleDateString())+'</span>' : '')+'</span>'+
+      '</span>'+
+      '<span style="display:flex; gap:6px; flex:0 0 auto; align-items:center;">'+
+        '<button type="button" class="btn btn-outline btn-sm" data-whnsedit="'+h.id+'">Edit</button>'+
+        '<button type="button" class="btn btn-outline btn-sm" data-whnsremove="'+h.id+'">Remove</button>'+
+      '</span>'+
+    '</div>';
+  });
+  html += '</div></div>';
+  list.innerHTML = html;
+  list.querySelectorAll('[data-whnsedit]').forEach(function(btn){
+    btn.addEventListener('click', function(e){ e.stopPropagation(); openEditCustomerModal(btn.dataset.whnsedit); });
+  });
+  list.querySelectorAll('[data-whnsremove]').forEach(function(btn){
+    btn.addEventListener('click', async function(e){
+      e.stopPropagation();
+      const custId = btn.dataset.whnsremove;
+      const item = (jobAddresses || []).find(function(a){ return a.id === custId; });
+      const who = ((item && item.data) || {}).name || 'this customer';
+      if(!confirm('Remove the change saved for ' + yr + ' for ' + who + '?\n\n' +
+                  nextSeasonSummary(item && item.data && item.data.nextSeasonChanges) +
+                  '\n\nTheir record for this season is not touched.')) return;
+      btn.disabled = true;
+      try{
+        await updateDoc(doc(db,'jobAddresses', custId), {nextSeasonChanges: null});
+        if(item && item.data) item.data.nextSeasonChanges = null;
+        toast('Removed the ' + yr + ' change for ' + who + '.');
+        logActivity('Removed the change saved for ' + yr + ' for ' + who, 'customers', custId);
+        renderWarehouseNextSeason();
+      }catch(err){
+        btn.disabled = false;
+        console.error('Could not remove the next-season change:', err);
+        toast('Could not save that \u2014 check your connection and try again.');
+      }
+    });
+  });
+}
+document.getElementById('whPrintNextSeasonBtn')?.addEventListener('click', function(){
+  const yr = nextSeasonYear();
+  const houses = nextSeasonHouses();
+  const rows = houses.map(function(h, n){
+    const d = h.data || {};
+    return '<tr><td class="num">'+(n+1)+'</td><td>'+esc(d.customerNumber == null ? '' : String(d.customerNumber))+'</td><td>'+esc(d.name||'')+'</td>'+
+      '<td>'+esc(nextSeasonNowSummary(d))+'</td><td>'+esc(nextSeasonSummary(d.nextSeasonChanges))+'</td><td class="tick"></td></tr>';
+  }).join('');
+  whOpenPrintWindow('Changes for ' + yr, houses.length ? [{
+    title: 'Changes for ' + yr,
+    summary: houses.length + ' customer' + (houses.length===1?'':'s') + ' \u00b7 nothing here changes this season',
+    tableHtml: '<table><thead><tr><th class="num">#</th><th>Cust #</th><th>Name</th><th>Now</th><th>' + yr + '</th><th class="tick"></th></tr></thead><tbody>'+rows+'</tbody></table>'
+  }] : [], 'Nothing is saved for ' + yr + '.');
+});
 function renderWarehouseColorChangeQueue(){
   const list = document.getElementById('warehouseColorChangeQueueList');
   if(!list) return;
@@ -64432,6 +64735,8 @@ function openEditCustomerModal(id){
     (Array.isArray(d.lightColors) ? d.lightColors.filter(Boolean).join(', ') : '');
   editCustLightsTicked = Array.from(document.querySelectorAll('.editcust-color-check:checked'))
     .map(function(cb){ return cb.value; });
+  /* [[WH-51]] the next-season tick opens unticked, with whatever is already saved named under it. */
+  if(typeof editCustShowNextSeason === 'function') editCustShowNextSeason(d);
   /* Which sides. An ABSENT list and an empty one are the same thing here:
      nobody has been asked. That is why nothing is ticked by default rather
      than front. */
@@ -65903,6 +66208,25 @@ document.getElementById('editCustSaveBtn').addEventListener('click', async funct
   const item = jobAddresses.find(a => a.id === savingCustomerId);
   if(!item) return;
   const d = item.data;
+  /* ⭐ [[WH-51]] THE CHANGE IS FOR NEXT SEASON. Taken out of the form and the boxes put back
+     BEFORE anything below reads them, so this season's save sees no light change: no fee, no lock,
+     no build. Guarded with typeof because several suites run this handler sliced out on its own. */
+  let nextSeasonPick = null;
+  {
+    const nsBox = document.getElementById('editCustNextSeason');
+    if(nsBox && nsBox.checked === true && typeof editCustTakeNextSeason === 'function'){
+      const taken = editCustTakeNextSeason(d);
+      if(taken.refused){
+        statusEl.textContent = 'Could not tell what changed for next season \u2014 close this customer, open them again and retry.';
+        return;
+      }
+      if(!taken.pick){
+        statusEl.textContent = 'Nothing to save for ' + nextSeasonYear() + ' \u2014 the colours, wire and timer match what is on file. Untick the box to save other changes.';
+        return;
+      }
+      nextSeasonPick = taken.pick;
+    }
+  }
   const newName = document.getElementById('editCustName').value.trim();
   const newPropertyLabel = document.getElementById('editCustPropertyLabel').value.trim();
   const newPhone = document.getElementById('editCustPhone').value.replace(/\D/g,'');
@@ -66956,6 +67280,7 @@ document.getElementById('editCustSaveBtn').addEventListener('click', async funct
       addrUpdates.scheduleHoldUntil = new Date(scheduleHoldUntil(Date.now()));
       addrUpdates.scheduleHeldReason = 'Sent to the warehouse';
     }
+    if(nextSeasonPick) addrUpdates.nextSeasonChanges = nextSeasonMerge(item.data.nextSeasonChanges, nextSeasonPick);
     const custChanges = describeCustomerChanges(item.data, addrUpdates);
     await updateDoc(doc(db,'jobAddresses', savingCustomerId), addrUpdates);
     /* ⚠ NOT AWAITED, like every other logActivity call: a note about a change must
@@ -67540,6 +67865,10 @@ document.getElementById('editCustSaveBtn').addEventListener('click', async funct
        indistinguishable from the colours having been saved — which is the whole of
        "nothing should fail quietly". It names the wording that was kept, so the
        office can see WHY the boxes were blank and correct it if it is wrong. */
+    if(nextSeasonPick){
+      toast('Saved for ' + nextSeasonYear() + ' \u2014 ' + nextSeasonSummary(addrUpdates.nextSeasonChanges) +
+            '. This season is unchanged; Start New Season puts it on their record.');
+    }
     if(cannotShowLights){
       toast('Saved. Light colours left as they are — "' + editCustLightsRaw +
             '" is not something the tick boxes can show, so they were not overwritten. ' +

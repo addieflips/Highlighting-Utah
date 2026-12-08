@@ -8874,6 +8874,10 @@ one line.
 gateCode"*. "Merged with a duplicate" beside a date leaves the actual question, which of these
 fields is not theirs, exactly where it was.
 
+### Changes saved for next season (2026-12-08, [[WH-51]])
+
+Addie: *"I need a 2027 place were we will make changes for 2027"* and *"we should be able to add 2027 when changing light colors, wire, timer etc."* **Edit Customer** has a tick under Outlet Timer: *These colour, wire and timer changes are for next season*. With it ticked, whatever the colour boxes, Wire Color and Outlet Timer now say differently from the record is saved as `nextSeasonChanges` on the customer, and the boxes are put back before the rest of the save reads them — so **this season is untouched**: no $30 fee, no 48-hour lock, no build, no colour-change row. A second save adds to the first. **Warehouse › 2027** (the tab names the year itself: from October it is next year, January to September it is this year) lists every customer with one — what they have now and what they will have — with Edit, Remove and a printed list. **Start New Season** names how many there are in its dry run and confirmation, then after the customer reset writes each one onto the record through the same rules the Edit Customer save uses: new colours queue a Build and a Color Change row (`lightsChangedVia: office`), a wire change queues a Build, a timer on its own goes to Timers or Remove Timer. No fee. The saved change is cleared in the same write (`nextSeasonAppliedAt` stamped), so pressing again cannot apply it twice. ⚠ Every customer with a change, not only the ones in the reset scope — like the referral links. Gate: `next-season-changes.test.js` (`npm run test:nextseason`).
+
 ### Where one season ends and the next begins
 
 Start New Season clears the **flags** and keeps every **date** — `completedAt`,
