@@ -7998,7 +7998,21 @@ function quoteHasBeenSent(d){
    owner's ruling on 2026-08-19 was that a re-quote IS awaiting a response,
    because the new price still needs approving. isRequote is checked first. */
 function quoteMatchAddress(a){
-  return String(a == null ? '' : a).toLowerCase().replace(/[.,#]/g, ' ').replace(/\s+/g, ' ').trim();
+  /* ⭐ ONE HOUSE, HOWEVER IT WAS TYPED (2026-12-09, [[QT-71]]). Lowercase, punctuation out,
+     the compass words to one letter (south / so / s are all "s"), and the state dropped —
+     so "2112 w 12190 so, Riverton, UT 84065" and "2112 W 12190 S, Riverton 84065" are the
+     same house. Before this they were not, and a member asking again about the house they
+     already have was read as a member who MOVED ("It's them — address change").
+     ⚠ It only ever makes two spellings of one house agree; the house number, the street
+     numbers, the town and the zip still have to match. ⚠ Kept identical in admin.html and
+     functions/index.js; run-all.js S70 compares them. */
+  var words = String(a == null ? '' : a).toLowerCase().replace(/[.,#]/g, ' ').split(/\s+/).filter(Boolean);
+  var dir = {north: 'n', no: 'n', south: 's', so: 's', east: 'e', west: 'w'};
+  return words.filter(function(w, i){
+    if(w === 'ut') return false;
+    if(w === 'utah' && (i === words.length - 1 || /^\d{5}(-\d{4})?$/.test(words[i + 1] || ''))) return false;
+    return true;
+  }).map(function(w){ return Object.prototype.hasOwnProperty.call(dir, w) ? dir[w] : w; }).join(' ');
 }
 let quoteCustKeyCache = null, quoteCustKeyCacheFor = null;
 function quoteCustomerKeys(){
@@ -8090,6 +8104,37 @@ function quoteLinkToCustomerUpdates(c){
     changed: {what: 'address', oldAddress: d.address || '', oldPrice: Number(d.housePrice) || 0},
     linkedToCustomerAt: Date.now()
   };
+}
+/* ⭐ AN "ADDRESS CHANGE" TO THE HOUSE THEY ALREADY HAVE IS NOT A MOVE (2026-12-09, [[QT-71]]).
+   Addie, on Lorean Schroeder #641, whose card read Address change from "2112 w 12190 so,
+   Riverton, UT 84065" to "2112 W 12190 S, Riverton 84065": the same house, typed two ways.
+   Before quoteMatchAddress learned that "so" is "s" and that the state is not part of the
+   house, a member quoting their own house again failed the address match, was offered as
+   "did they move?", and "It's them" made it an address-change re-quote with no price.
+   Read, never stored: a card already written that way says so the moment this ships.
+   The old address the link recorded is asked first, then the live record. */
+function requoteSameHouse(d){
+  const q = d || {};
+  if(!q.existingCustomerId) return false;
+  if(!(q.existingCustomerAddressChange || (q.changed && q.changed.what === 'address'))) return false;
+  const here = quoteMatchAddress(q.address);
+  if(!here) return false;
+  const live = (typeof custById !== 'undefined' && custById && custById.has(q.existingCustomerId))
+    ? (custById.get(q.existingCustomerId) || {}).data : null;
+  const was = (q.changed && q.changed.oldAddress) || (live && live.address) || '';
+  return !!was && quoteMatchAddress(was) === here;
+}
+/* The price a re-quote starts from. The last quote's price when it was re-quoted from the
+   card (requoteFrom), and for a same-house "address change" the price on their record —
+   [[QT-69]]: they keep their price as is if they already have one. 0 when there is none. */
+function quoteLastPrice(d){
+  const q = d || {};
+  const last = Number((q.requoteFrom || {}).price) || 0;
+  if(last) return last;
+  if(!requoteSameHouse(q)) return 0;
+  const live = (typeof custById !== 'undefined' && custById && custById.has(q.existingCustomerId))
+    ? (custById.get(q.existingCustomerId) || {}).data : null;
+  return Number(live && live.housePrice) || Number(q.changed && q.changed.oldPrice) || 0;
 }
 /* ⭐ RE-QUOTING A HOUSE THAT IS ALREADY A CUSTOMER LINKS IT TO THEM (2026-10-29). "Re-quote this
    house" on a converted quote kept convertedToCustomerAt and never set existingCustomerId,
@@ -18102,9 +18147,40 @@ const MO_W = 640, MO_H = 420;
 const MO_LINE_COLOUR = '#E53935';
 /* MR-72: how close a learned line must be. Addie: "if it is only off by 3 feet then it's not a big deal and just add it." */
 const MO_MATCH_FT = 3;
+/* MR-84: her own photo of the house, uploaded or taken on her phone. Only a picture on our own
+   Cloudinary account is kept, so an outline can never point the customer's email at somebody else's address. */
+function manualOutlinePhotoUrl(u){
+  const v = String(u || '').trim();
+  return /^https:\/\/res\.cloudinary\.com\/[^\s"'<>\\]+$/.test(v) ? v : '';
+}
+/* Where a photo of w x h sits inside the 640 x 420 tracing frame (twice the size, so it stays sharp):
+   the whole photo, never stretched, never cropped, centred, with dark bars filling the rest. Lines
+   are fractions of the frame, so the frame is what the feet are worked out on (MR-74) - a stretched
+   photo would make a wall and a roof edge of the same length read differently. */
+const MO_PHOTO_W = MO_W * 2, MO_PHOTO_H = MO_H * 2;
+function manualOutlineFitBox(w, h){
+  if(!(w > 0) || !(h > 0)) return null;
+  const k = Math.min(MO_PHOTO_W / w, MO_PHOTO_H / h);
+  const dw = Math.round(w * k), dh = Math.round(h * k);
+  return {dx: Math.round((MO_PHOTO_W - dw) / 2), dy: Math.round((MO_PHOTO_H - dh) / 2), dw: dw, dh: dh};
+}
+async function manualOutlineFitPhoto(file){
+  const bmp = await createImageBitmap(file, {imageOrientation: 'from-image'});
+  const box = manualOutlineFitBox(bmp.width, bmp.height);
+  if(!box) throw new Error('that file is not a picture');
+  const canvas = document.createElement('canvas');
+  canvas.width = MO_PHOTO_W; canvas.height = MO_PHOTO_H;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#1B1B1B'; ctx.fillRect(0, 0, MO_PHOTO_W, MO_PHOTO_H);
+  ctx.drawImage(bmp, box.dx, box.dy, box.dw, box.dh);
+  const blob = await new Promise(function(res){ canvas.toBlob(res, 'image/jpeg', .9); });
+  if(!blob) throw new Error('the picture could not be made');
+  return blob;
+}
 function manualOutlineClean(o){
-  const views = {street: 1, sky: 1};
   const src = o && typeof o === 'object' ? o : {};
+  const photo = manualOutlinePhotoUrl(src.photo);
+  const views = {street: 1, sky: 1, photo: photo ? 1 : 0};
   const lines = [];
   (Array.isArray(src.lines) ? src.lines : []).forEach(function(ln){
     const pts = (Array.isArray(ln && ln.pts) ? ln.pts : []).filter(function(p){
@@ -18120,6 +18196,7 @@ function manualOutlineClean(o){
     lines.push(out);
   });
   const out = {view: views[src.view] ? src.view : 'street', zoom: MM_SKY_ZOOMS.indexOf(Number(src.zoom)) !== -1 ? Number(src.zoom) : 20, lines: lines};
+  if(photo) out.photo = photo;
   const cam = typeof manualOutlineCamClean === 'function' ? manualOutlineCamClean(src.cam) : null;
   if(cam) out.cam = cam;
   return out;
@@ -18137,6 +18214,9 @@ function manualOutlineLinePx(pts){
    (street with street; from above at the same zoom), because the two are different scales. */
 function manualOutlineRefs(quotes, view, zoom, skipQuoteId){
   const refs = [];
+  /* MR-84: every photo of hers is its own camera and distance, so another quote's photo says nothing
+     about this one - only a line typed on THIS photo sets its feet (MR-74). */
+  if(view === 'photo') return refs;
   (quotes || []).forEach(function(q){
     if(!q || q.id === skipQuoteId || !q.data || !q.data.manualOutline) return;
     const o = manualOutlineClean(q.data.manualOutline);
@@ -18221,9 +18301,16 @@ function manualOutlinePhotos(photos, url){
 }
 async function manualOutlinePicture(address, out){
   if(!out || !out.lines || !out.lines.length || !String(address || '').trim()) return {error: 'nothing'};
-  const urls = manualMeasureHouseUrls(address, out.zoom, out.view === 'street' ? out.cam : null);
-  const r = await rmFetchStatic(urls[out.view === 'sky' ? 'sky' : 'street']);
-  if(!r.blob) return {error: r.error === 'nokey' ? 'no maps key is set' : 'Google has no picture for this address'};
+  let r;
+  if(out.view === 'photo'){
+    /* MR-84: her own photo, already fitted to the frame when it was uploaded. */
+    try{ const res = await fetch(out.photo); r = res.ok ? {blob: await res.blob()} : {}; }catch(err){ r = {}; }
+    if(!r.blob) return {error: 'your photo could not be loaded again'};
+  } else {
+    const urls = manualMeasureHouseUrls(address, out.zoom, out.view === 'street' ? out.cam : null);
+    r = await rmFetchStatic(urls[out.view === 'sky' ? 'sky' : 'street']);
+    if(!r.blob) return {error: r.error === 'nokey' ? 'no maps key is set' : 'Google has no picture for this address'};
+  }
   const bmp = await createImageBitmap(r.blob);
   const canvas = document.createElement('canvas');
   canvas.width = bmp.width; canvas.height = bmp.height;
@@ -18247,7 +18334,7 @@ async function manualOutlineSendPicture(item, address, out){
   const updates = quotePhotoUpdates(manualOutlinePhotos(before, url));
   await updateDoc(doc(db, 'quotes', item.id), updates);
   Object.assign(item.data, updates);
-  return url ? 'The numbered outline picture is on the quote\'s photos, so it goes in their quote email.' : 'The outline picture was taken off the quote\'s photos.';
+  return url ? 'The outline picture is on the quote\'s photos, so it goes in their quote email.' : 'The outline picture was taken off the quote\'s photos.';
 }
 /* MR-73: what Save does with the line feet. On the card (inline) a complete set of line feet becomes
    the quote's Estimated Feet in the same write as the outline, so the price on the card follows;
@@ -18354,10 +18441,13 @@ function mountManualOutline(host, quoteId, address, opts){
   let current = ws.current;
   const overlay = host;
   overlay.innerHTML = ''+
-    '<div style="font-size:12.5px; color:var(--slate); margin-bottom:8px;">Click along the roofline to draw a line, then press Finish this line. Type the feet of one line you are sure of (a garage door is about 16 ft, or the front edge) and the other lines on this picture are worked out from it. With nothing typed here yet, a line within '+MO_MATCH_FT+' ft of one you typed on an earlier quote is filled in.</div>'+
+    '<div style="font-size:12.5px; color:var(--slate); margin-bottom:8px;">Trace Google\'s picture, or press Use my own photo to upload one or take one on your phone. Click along the roofline to draw a line, then press Finish this line. Type the feet of one line you are sure of (a garage door is about 16 ft, or the front edge) and the other lines on this picture are worked out from it. With nothing typed here yet, a line within '+MO_MATCH_FT+' ft of one you typed on an earlier quote is filled in.</div>'+
     '<div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px;">'+
       '<button type="button" class="btn btn-outline" data-moview="street">From the street</button>'+
       '<button type="button" class="btn btn-outline" data-moview="sky">From above</button>'+
+      '<button type="button" class="btn btn-outline" data-moview="photo">My photo</button>'+
+      '<button type="button" class="btn btn-outline" id="moPhoto" title="Upload a picture of the house, or take one with your phone, and trace on it.">Use my own photo</button>'+
+      '<input type="file" id="moPhotoFile" accept="image/*" style="display:none;">'+
       '<button type="button" class="btn btn-outline" id="moZoom">Zoom out</button>'+
       '<button type="button" class="btn btn-outline" id="moMove" title="Walk along the street and turn until the house is clear, then freeze it.">Move around</button>'+
       '<span style="flex:1"></span>'+
@@ -18387,6 +18477,7 @@ function mountManualOutline(host, quoteId, address, opts){
   function guessFor(line){
     const px = manualOutlineLinePx(line.pts);
     const g = manualOutlineScaleGuess(px, ownTyped()) || manualOutlineGuess(px, manualOutlineRefs(quotesCache, st.view, st.zoom, quoteId));
+    /* MR-84: on her own photo nothing is filled in until she types one line on it. */
     if(g){ line.feet = manualOutlineTo5(g.feet); line.feetBy = 'auto'; line.feetHow = g.how === 'scale' ? 'scale' : 'match'; }
     else { delete line.feet; delete line.feetBy; delete line.feetHow; }
   }
@@ -18425,6 +18516,8 @@ function mountManualOutline(host, quoteId, address, opts){
     $('moSvg').innerHTML = manualOutlineSvg(st.lines, current);
     overlay.querySelectorAll('[data-moview]').forEach(function(b){ b.classList.toggle('btn-gold', b.dataset.moview === st.view); b.classList.toggle('btn-outline', b.dataset.moview !== st.view); });
     $('moZoom').style.display = st.view === 'sky' ? '' : 'none';
+    overlay.querySelector('[data-moview="photo"]').style.display = st.photo ? '' : 'none';
+    $('moPhoto').textContent = st.photo ? 'Use a different photo' : 'Use my own photo';
     $('moZoom').textContent = st.zoom <= MM_SKY_ZOOMS[MM_SKY_ZOOMS.length - 1] ? 'Zoom in' : 'Zoom out';
     $('moMove').style.display = st.view === 'street' ? '' : 'none';
     $('moMove').textContent = live ? 'Freeze this view' : 'Move around';
@@ -18432,10 +18525,20 @@ function mountManualOutline(host, quoteId, address, opts){
     $('moSvg').style.display = live ? 'none' : '';
     drawFeet();
   }
-  function picKey(){ return st.view + '|' + st.zoom + '|' + address + '|' + (st.view === 'street' && st.cam ? JSON.stringify(st.cam) : ''); }
+  function picKey(){ return st.view + '|' + st.zoom + '|' + address + '|' + (st.view === 'street' && st.cam ? JSON.stringify(st.cam) : '') + (st.view === 'photo' ? st.photo : ''); }
   async function loadPic(){
     const key = picKey();
     if(ws.pic && ws.pic.key === key && ws.pic.node){ pic.innerHTML = ''; pic.appendChild(ws.pic.node); return; }
+    if(st.view === 'photo'){
+      const img = document.createElement('img');
+      img.alt = 'Your photo of the house';
+      img.style.cssText = 'width:100%; height:100%; display:block;';
+      img.onerror = function(){ if(img.isConnected) pic.textContent = 'Your photo could not be loaded. Press Use a different photo to add it again.'; };
+      img.src = st.photo;
+      pic.innerHTML = ''; pic.appendChild(img);
+      ws.pic = {key: key, node: img};
+      return;
+    }
     const u = manualMeasureHouseUrls(address, st.zoom, st.view === 'street' ? st.cam : null);
     await manualMeasureShow(pic, st.view === 'sky' ? u.sky : u.street, st.view === 'sky' ? 'The house from above' : 'The house from the street');
     const img = pic.querySelector('img');
@@ -18495,6 +18598,34 @@ function mountManualOutline(host, quoteId, address, opts){
   overlay.querySelectorAll('[data-moview]').forEach(function(b){
     b.addEventListener('click', function(){ if(b.dataset.moview !== st.view) changePicture(function(){ st.view = b.dataset.moview; }); });
   });
+  /* MR-84: Addie, "is there a way I can take a picture add it and then mark it up from there instead and
+     it will add feet and everything". On a phone the picker offers the camera as well as the library.
+     The photo is fitted into the tracing frame (never stretched) and uploaded once, then traced exactly
+     like Google's pictures: the one-sure-line feet, the nearest 5, and the red picture for the customer. */
+  $('moPhoto').addEventListener('click', function(){
+    if((st.lines.length || current.length) && !confirm('Changing the picture clears the lines drawn on this one. Go ahead?')) return;
+    $('moPhotoFile').value = '';
+    $('moPhotoFile').click();
+  });
+  $('moPhotoFile').addEventListener('change', async function(){
+    const f = this.files && this.files[0];
+    if(!f) return;
+    const btn = $('moPhoto');
+    btn.disabled = true;
+    $('moStatus').textContent = 'Adding your photo…';
+    try{
+      const url = manualOutlinePhotoUrl(await uploadOneToCloudinary(new File([await manualOutlineFitPhoto(f)], 'house-photo.jpg', {type: 'image/jpeg'})));
+      if(!url) throw new Error('the upload gave back no picture');
+      st.lines = []; current = []; live = null; reopen = null;
+      st.photo = url; st.view = 'photo';
+      draw(); loadPic();
+      $('moStatus').textContent = 'Your photo is in. Trace it, and type the feet of one line you are sure of.';
+    }catch(err){
+      console.error('Could not add the photo to trace:', err);
+      $('moStatus').textContent = 'Could not add your photo — ' + ((err && err.message) || err);
+    }
+    btn.disabled = false;
+  });
   $('moZoom').addEventListener('click', function(){
     changePicture(function(){ const i = MM_SKY_ZOOMS.indexOf(st.zoom); st.zoom = MM_SKY_ZOOMS[(i + 1) % MM_SKY_ZOOMS.length]; });
   });
@@ -18514,7 +18645,7 @@ function mountManualOutline(host, quoteId, address, opts){
   $('moClose').addEventListener('click', close);
   $('moSave').addEventListener('click', async function(){
     finishLine();
-    const out = manualOutlineClean({view: st.view, zoom: st.zoom, lines: st.lines, cam: st.cam});
+    const out = manualOutlineClean({view: st.view, zoom: st.zoom, lines: st.lines, cam: st.cam, photo: st.photo});
     const plan = manualOutlineSavePlan(out, !!opts.inline);
     this.disabled = true;
     $('moStatus').textContent = 'Saving…';
@@ -18857,9 +18988,9 @@ function showApplyRequoteChoice(quoteId, d, existingItem){
   const statedKind = String(d.requoteKind || '').trim();
   const quoteAddr = String(d.address || d.street || '').trim().toLowerCase();
   const custAddr = String(ed.address || ed.street || '').trim().toLowerCase();
-  const movedHouse = statedKind
+  const movedHouse = requoteSameHouse(d) ? false : statedKind
     ? (statedKind === 'address')
-    : !!(quoteAddr && custAddr && quoteAddr !== custAddr);
+    : !!(quoteAddr && custAddr && quoteMatchAddress(quoteAddr) !== quoteMatchAddress(custAddr));
   /* ⭐ BUILD ONLY THE ADD-ON, AND THE FOOTAGE IS TYPED IN. Owner, 2026-08-21, looking at
      a popup showing only Nothing and Recycle: "we also want there to be one thats build
      the add on so dont build the whole thing again but build however many feet the
@@ -18880,7 +19011,8 @@ function showApplyRequoteChoice(quoteId, d, existingItem){
      building a new set or pulling the old one back would both be work nobody wants done.
      Offered as the selected answer rather than forced, because the office may have
      raised it as a price change and then found something else as well. */
-  const priceOnly = statedKind === 'price';
+  /* [[QT-71]]: a same-house "address change" is nothing for the warehouse to do either. */
+  const priceOnly = statedKind === 'price' || requoteSameHouse(d);
   const savedPrice = typeof d.quotedPrice === 'number' ? d.quotedPrice : null;
   const feetPrice = (newFeet && perFootRate) ? Math.round(housePriceFromFeet(newFeet)) : null;
   /* ⭐ AND THEIR LAST PRICE, WHICH IS THE ANSWER WHEN NOTHING ABOUT THE MONEY MOVED.
@@ -18893,7 +19025,7 @@ function showApplyRequoteChoice(quoteId, d, existingItem){
 
      ⚠ AFTER THE FEET ESTIMATE, not before. If the footage moved, the house is a
      different size and their old price is the one number we know to be wrong. */
-  const lastPrice = Number((d.requoteFrom || {}).price) || null;
+  const lastPrice = quoteLastPrice(d) || null;
   const newPrice = savedPrice !== null ? savedPrice : (feetPrice !== null ? feetPrice : lastPrice);
   const oldBins = oldFeet ? cnBinsForFeet(oldFeet) : 0;
   const newBins = newFeet ? cnBinsForFeet(newFeet) : 0;
@@ -18962,7 +19094,7 @@ function showApplyRequoteChoice(quoteId, d, existingItem){
       '<label style="display:flex; gap:8px; align-items:flex-start; font-size:12.5px; cursor:pointer; padding:6px 0;">'+
         '<input type="radio" name="requoteBuild" value="none" id="requoteBuildNone"'+(priceOnly ? ' checked' : '')+' style="width:auto; margin-top:3px;">'+
         '<span><strong>Nothing.</strong> The house has not changed, so there is nothing to build and nothing to pull back.'+
-          (priceOnly ? ' <span style="color:var(--slate);">This re-quote was raised as a price change, so this is the one.</span>' : '')+'</span>'+
+          (priceOnly ? ' <span style="color:var(--slate);">'+(requoteSameHouse(d) ? 'Same house as on file, so nothing about it moved and this is the one.' : 'This re-quote was raised as a price change, so this is the one.')+'</span>' : '')+'</span>'+
       '</label>'+
       '<label style="display:flex; gap:8px; align-items:flex-start; font-size:12.5px; cursor:pointer; padding:6px 0;">'+
         /* The default whenever the house itself changed. A price-only re-quote picks
@@ -19148,7 +19280,8 @@ function showApplyRequoteChoice(quoteId, d, existingItem){
        price copies the address across unchanged, and writing it back would look like a
        move to every rule that watches for one. */
     const quoteAddress = String(d.address || '').trim();
-    if(quoteAddress && quoteAddress.toLowerCase() !== String(ed.address || '').trim().toLowerCase()){
+    /* [[QT-71]]: the same house typed differently is not a different one. */
+    if(quoteAddress && quoteMatchAddress(quoteAddress) !== quoteMatchAddress(ed.address || '')){
       const addrEl = document.getElementById('editCustAddress');
       if(addrEl) addrEl.value = quoteAddress;
       const cityEl = document.getElementById('editCustCity');
@@ -19611,6 +19744,8 @@ function quoteKindLabel(d){
      it takes the $30 change fee and goes to the Warehouse queue to be rebuilt,
      and never becomes a quote at all. A label for a row that can never exist
      is a label somebody will one day try to explain. */
+  /* [[QT-71]]: the same house typed differently is not a move. */
+  if(requoteSameHouse(q)) return 'Existing customer';
   if(what === 'address' || q.existingCustomerAddressChange) return 'Address change';
   if(what === 'feet') return 'Feet changed';
   /* Re-quoted by hand from the card: not a new lead, and not one of the
@@ -19651,7 +19786,7 @@ function renderQuoteRows(filtered){
             : ' <span class="status-pill" style="background:#E6F0E9; color:#2E6B3E; font-weight:700;">New house</span>')) : '')+
         (d.quoteArchived ? ' <span class="status-pill" style="background:#F0EFEC; color:#6E6858;">Archived'+(d.quoteArchivedReason ? ' \u2014 '+esc(d.quoteArchivedReason) : '')+'</span>' : '')+
         (d.smsOptedOut ? ' <span class="status-pill" style="background:#FDECEA; color:#B91C1C;">No texts (STOP)</span>' : '')+
-        (Number(d.quoteNudgeCount) ? ' <span class="status-pill" style="background:#FFF3D6; color:#8A6100;">Nudged '+d.quoteNudgeCount+'&times;</span>' : '')+(d.existingCustomerAddressChange ? ' <span class="status-pill" style="background:#E0E7FF; color:#4338CA;">Existing Customer &mdash; Address Changed</span>' : '')+(d.approvalStatus === 'approved' ? ' <span class="status-pill status-paid">&#10003; Approved</span>' : '')+(d.approvalStatus === 'declined' ? ' <span class="status-pill status-due">Declined</span>' : '')+(d.approvalStatus === 'maybe_next_year' ? ' <span class="status-pill" style="background:#FFF3D6; color:#8A6100;">Maybe Next Year</span>' : '')+(isStaleUnresponsive(d) ? ' <span class="status-pill" style="background:#FDECEA; color:#B91C1C; font-weight:700;">&#9200; 10 Day Unresponsive</span>' : '')+(d.outletTimer === 'Yes' ? ' <span class="status-pill" style="background:#FFF3D6; color:#8A6100; font-weight:700;">&#9201; Wants Timer</span>' : '')+quoteAreaPillHtml(d, jobAddresses)+'</div>'+
+        (Number(d.quoteNudgeCount) ? ' <span class="status-pill" style="background:#FFF3D6; color:#8A6100;">Nudged '+d.quoteNudgeCount+'&times;</span>' : '')+((d.existingCustomerAddressChange && !requoteSameHouse(d)) ? ' <span class="status-pill" style="background:#E0E7FF; color:#4338CA;">Existing Customer &mdash; Address Changed</span>' : '')+(d.approvalStatus === 'approved' ? ' <span class="status-pill status-paid">&#10003; Approved</span>' : '')+(d.approvalStatus === 'declined' ? ' <span class="status-pill status-due">Declined</span>' : '')+(d.approvalStatus === 'maybe_next_year' ? ' <span class="status-pill" style="background:#FFF3D6; color:#8A6100;">Maybe Next Year</span>' : '')+(isStaleUnresponsive(d) ? ' <span class="status-pill" style="background:#FDECEA; color:#B91C1C; font-weight:700;">&#9200; 10 Day Unresponsive</span>' : '')+(d.outletTimer === 'Yes' ? ' <span class="status-pill" style="background:#FFF3D6; color:#8A6100; font-weight:700;">&#9201; Wants Timer</span>' : '')+quoteAreaPillHtml(d, jobAddresses)+'</div>'+
         '<button type="button" class="address-link-btn" data-previewquoteaddr="'+esc(d.address)+'">'+esc(d.address)+'</button>'+mapOpenLinkHtml(d.address)+
         '<div class="row-phone-line">'+esc(d.phone)+' &middot; '+esc(d.email)+' &middot; '+fmtDate(d.createdAt)+'</div>'+
         /* [[QT-60]]: a town under the line is said here, once, under the address it is about. */
@@ -19759,6 +19894,12 @@ function renderQuoteRows(filtered){
                   '<strong>Over '+CN_DOUBLE_BIN_FEET+' ft</strong> they need another bin and a 5000-series number, so keep whatever still fits and change only what has to.</div>'+
                 '</div>'+
                 '</div>'
+              : requoteSameHouse(d)
+              /* [[QT-71]]: same house, typed differently. Nothing moved, so nothing to re-geocode. */
+              ? '<div style="margin-top:4px;">Same house as on file (<strong>'+esc(d.changed.oldAddress || '')+'</strong>), just typed differently &mdash; they have <strong>not</strong> moved. '+
+                (quoteLastPrice(d)
+                  ? 'Their price on file is <strong>'+fmtMoney(quoteLastPrice(d))+'</strong>, and they keep it unless you change it.'
+                  : 'There is no price on their record, so this one needs pricing.')+'</div>'
               : '<div style="margin-top:4px;">Address changed from <strong>'+esc(d.changed.oldAddress || '')+'</strong>. Needs re-geocoding, and any saved route still holds the old one.</div>')+
           '</div>'
         ) : '')+
@@ -19912,21 +20053,21 @@ function renderQuoteRows(filtered){
             (typeof d.quotedPrice === 'number' ? ' <span style="font-weight:400; color:var(--slate); font-size:12px;">&mdash; '+fmtMoney(d.quotedPrice)+((d.approvalStatus === 'approved') ? ', approved' : (d.approvalStatus === 'declined' ? ', declined' : (d.approvalStatus === 'maybe_next_year' ? ', said maybe next year' : ', awaiting response')))+'</span>' : ' <span style="font-weight:400; color:var(--slate); font-size:12px;">&mdash; not priced yet</span>')+
           '</div>'+
           '<div class="quote-section-body" style="padding:0 12px 12px; display:'+(quotePricingOpenIds.has(item.id) ? 'block' : 'none')+';">'+
-            '<div class="form-row" style="margin-top:8px; max-width:220px;"><label style="font-size:11.5px;">Quoted Price ($) &mdash; what you\'ll ask them to approve</label><input type="number" class="quotePriceInput" data-id="'+item.id+'" min="0" step="1" value="'+(d.quotedPrice != null ? d.quotedPrice : (d.requoteFrom && Number(d.requoteFrom.price) ? Number(d.requoteFrom.price) : (d.estimatedFeet && perFootRate ? Math.round(quoteEstimatedPrice(d)) : '')))+'" placeholder="e.g. 450"></div>'+
+            '<div class="form-row" style="margin-top:8px; max-width:220px;"><label style="font-size:11.5px;">Quoted Price ($) &mdash; what you\'ll ask them to approve</label><input type="number" class="quotePriceInput" data-id="'+item.id+'" min="0" step="1" value="'+(d.quotedPrice != null ? d.quotedPrice : (quoteLastPrice(d) ? quoteLastPrice(d) : (d.estimatedFeet && perFootRate ? Math.round(quoteEstimatedPrice(d)) : '')))+'" placeholder="e.g. 450"></div>'+
             /* On a re-quote the box starts on the old number, so she is adding
                to a price she can see rather than working one out from nothing. */
-            ((d.quotedPrice == null && d.requoteFrom && Number(d.requoteFrom.price)) ? '<div class="rtext" style="color:var(--slate); margin-top:-4px;">Starts on their last price ('+fmtMoney(Number(d.requoteFrom.price))+') &mdash; type over it with the new one. <strong>Not saved until you click out of the box.</strong></div>' : '')+
+            ((d.quotedPrice == null && quoteLastPrice(d)) ? '<div class="rtext" style="color:var(--slate); margin-top:-4px;">Starts on their '+(d.requoteFrom ? 'last price' : 'price on file')+' ('+fmtMoney(quoteLastPrice(d))+') &mdash; type over it with the new one. <strong>Not saved until you click out of the box.</strong></div>' : '')+
             /* ⭐ AND A WAY TO SAY "that price, unchanged". See the blur handler: with no
                typing there is no change event, so the commonest re-quote of all — same
                price, different address — could never be priced at all. */
-            ((d.quotedPrice == null && (Number((d.requoteFrom||{}).price) || (d.estimatedFeet && perFootRate)))
-              ? '<button type="button" class="btn btn-outline btn-sm" data-usequoteprice="'+item.id+'" style="margin-top:4px;">Use '+esc(fmtMoney(Number((d.requoteFrom||{}).price) || Math.round(quoteEstimatedPrice(d))))+(Number((d.requoteFrom||{}).price) ? ' &mdash; unchanged' : '')+'</button>'
+            ((d.quotedPrice == null && (quoteLastPrice(d) || (d.estimatedFeet && perFootRate)))
+              ? '<button type="button" class="btn btn-outline btn-sm" data-usequoteprice="'+item.id+'" style="margin-top:4px;">Use '+esc(fmtMoney(quoteLastPrice(d) || Math.round(quoteEstimatedPrice(d))))+(quoteLastPrice(d) ? ' &mdash; unchanged' : '')+'</button>'
               : '')+
             /* ⚠ AND SAY SO WHEN THE BOX IS SHOWING A SUGGESTION IT HAS NOT SAVED. The
                header two lines up reads "not priced yet" while a number sits in the
                price field, which is a straight contradiction, and the owner read the
                number and believed the quote was priced. */
-            ((d.quotedPrice == null && !(d.requoteFrom && Number(d.requoteFrom.price)) && d.estimatedFeet && perFootRate) ? '<div class="rtext" style="color:#8A6100; margin-top:-4px;">Suggested from '+d.estimatedFeet+' ft. <strong>Not saved until you click out of the box.</strong></div>' : '')+
+            ((d.quotedPrice == null && !quoteLastPrice(d) && d.estimatedFeet && perFootRate) ? '<div class="rtext" style="color:#8A6100; margin-top:-4px;">Suggested from '+d.estimatedFeet+' ft. <strong>Not saved until you click out of the box.</strong></div>' : '')+
             /* Defaults on for a brand-new quote and off for a re-quote (an
                existing customer already paid this once) - but only until she
                actually sets it herself, at which point d.chargeSetupFee wins. */
@@ -21496,12 +21637,12 @@ function renderQuoteRows(filtered){
       const item = quotesCache.find(q => q.id === id);
       if(!item) return;
       const d = item.data || {};
-      const price = Number((d.requoteFrom || {}).price) ||
+      const price = quoteLastPrice(d) ||
         ((d.estimatedFeet && perFootRate) ? Math.round(quoteEstimatedPrice(d)) : NaN);
       if(!isFinite(price)){ toast('There is no price to use \u2014 type one in.'); return; }
       btn.disabled = true;
       updateDoc(doc(db,'quotes', id), {quotedPrice: price}).then(function(){
-        toast(Number((d.requoteFrom || {}).price) ? 'Price set \u2014 ' + fmtMoney(price) + '. Nothing about it changed, which is fine.' : 'Price set \u2014 ' + fmtMoney(price) + '.');
+        toast(quoteLastPrice(d) ? 'Price set \u2014 ' + fmtMoney(price) + '. Nothing about it changed, which is fine.' : 'Price set \u2014 ' + fmtMoney(price) + '.');
       }).catch(function(err){
         btn.disabled = false;
         console.error('Could not set the price:', err);
@@ -46144,6 +46285,21 @@ function isWaitingOnTimer(d){
    or by deleting the row, so the hold ends exactly when the list lets go of them. */
 function isWaitingOnRecycle(d){ return !!(d && d.needsLightRecycle === true); }
 function isInWarehouse(d){ return isWaitingOnBuild(d) || isWaitingOnTimer(d) || isWaitingOnColorChange(d) || isWaitingOnRecycle(d); }
+/* ⭐ WHICH WAREHOUSE LIST IS HOLDING THEM, IN WORDS (2026-12-09, [[WH-52]]). Addie, on Lorean Schroeder #641:
+   "for this one I didn't need her to be built for warehouse so in warehouse I put not needed but says shes being
+   built still." seasonBadgeKey answers 'building' for THREE lists — a build, a timer job, and the Recycle tab — and
+   the row printed "Being built" for all of them. Not needed clears the BUILD and nothing else, so a house also
+   holding a timer job or a recycle went on reading "Being built" with no build anywhere. This names the list that
+   is actually left, in the same order the badge checks them, so the row says where to go. It decides nothing:
+   the hold is still seasonBadgeKey's. Returns [] when no build-side list holds them. */
+function whListsHolding(d){
+  const out = [];
+  if(!d) return out;
+  if(d.needsLightBuild === true) out.push({key: 'build', label: 'Being built', where: 'the Build tab'});
+  if(isWaitingOnTimer(d)) out.push({key: 'timer', label: d.needsTimerRemoved === true ? 'Timer coming out' : 'Timer job', where: d.needsTimerRemoved === true ? 'Build › Remove Timer' : 'Build › Timers'});
+  if(isWaitingOnRecycle(d)) out.push({key: 'recycle', label: 'On Recycle', where: 'the Recycle tab'});
+  return out;
+}
 /* ⭐⭐ [[SCH-125]] A SIDES RE-QUOTE HOLDS A CUSTOMER OFF THE SCHEDULE UNTIL IT IS ANSWERED (2026-10-09). Addie: "if I
    changes sides for someone like I add back on sides of house then that should send person to requote and unschedule that
    person". The re-quote half was already true ([[OPT-05]], [[OPT-06]]); this is the unschedule half.
@@ -61477,7 +61633,15 @@ function renderWarehouseQueue(){
       updateDoc(doc(db,'jobAddresses', id), {needsLightBuild:false, lightsQueuedAt:null})
         .then(function(){
           logActivity('Took ' + who + ' off the build list — nothing needed building', 'warehouse', id);
-          toast(who + ' taken off the build list.');
+          /* [[WH-52]]: say so when another warehouse list is still holding them, or the row goes on
+             reading "Being built" and the button looks as though it did nothing. */
+          const rec = jobAddresses.find(function(a){ return a.id === id; });
+          const after = Object.assign({}, rec ? rec.data : {});
+          delete after.needsLightBuild; /* what is left once the build is off — not a write, so not a clear site */
+          const left = whListsHolding(after);
+          toast(left.length
+            ? who + ' taken off the build list — but still on ' + left.map(function(x){ return x.where; }).join(' and ') + ', so they are not scheduled yet. Clear it there if that is not needed either.'
+            : who + ' taken off the build list.');
         })
         /* Same reasoning as Mark Done's catch: the row staying put reads as the button
            doing nothing, and somebody standing at the shelf presses it again. */
@@ -64565,7 +64729,12 @@ function renderAllCustomersTable(){
       : badgeKey === 'maybe'
       ? '<span class="status-pill" style="background:#FFF3D6; color:#8A6100; font-weight:700;">' + esc(backNextYearLabel(r.d)) + '</span>'+unpaidPill
       : badgeKey === 'building'
-      ? '<span class="status-pill" style="background:#E3F1FB; color:#185A86; font-weight:700;" title="A new hang whose lights are still in the warehouse queue — not scheduled until the bundle is marked done, then placed on the next Recalculate">Being built</span>'+unpaidPill
+      /* [[WH-52]]: the pill names the list that is really holding them — see whListsHolding. */
+      ? (function(){
+          const held = whListsHolding(r.d);
+          const first = held[0] || {label: 'Being built', where: 'the warehouse'};
+          return '<span class="status-pill" style="background:#E3F1FB; color:#185A86; font-weight:700;" title="'+esc('Held by ' + held.map(function(x){ return x.where; }).join(' and ') + ' — not scheduled until that is done or taken off, then placed on the next Recalculate')+'">'+esc(first.label)+'</span>';
+        })()+unpaidPill
       : badgeKey === 'colorchange'
       ? '<span class="status-pill" style="background:#F3ECF8; color:#5B3A86; font-weight:700;" title="On the warehouse colour-change list — not scheduled until the new set is marked done, then placed on the next Recalculate">Colour change</span>'+unpaidPill
       : badgeKey === 'requote'
@@ -68288,6 +68457,10 @@ document.getElementById('editCustSaveBtn').addEventListener('click', async funct
       houseSidesListFromValue(d.houseSidesList), houseSideCount(d.houseSides),
       houseSidesListFromValue(addrUpdates.houseSidesList), newHouseSides);
     const addressChanged = String(d.address || '').trim().toLowerCase() !== String(newAddress || '').trim().toLowerCase();
+    /* [[QT-71]]: only a DIFFERENT house raises an address re-quote. Retyping "so" as "S" or
+       adding ", UT" changes the text (addressChanged, which still saves it) but not where
+       they live, and must not send a customer back to Quotes with no price. */
+    const addressMoved = addressChanged && quoteMatchAddress(d.address || '') !== quoteMatchAddress(newAddress || '');
     /* ⭐ THE PENDING MOVE IS CLEARED BY THE SAVE THAT ACTS ON IT (2026-09-10).
 
        ⚠ ONE WRITER, AND THAT IS THE WHOLE SAFETY ARGUMENT. A flag with a way in and
@@ -68330,7 +68503,7 @@ document.getElementById('editCustSaveBtn').addEventListener('click', async funct
     const priceChanged = Number(d.housePrice || 0) !== Number(newHousePrice || 0);
     let priceWantsRequote = false;
     let priceRequoteNote = '';
-    if(priceChanged && !feetRaisesRequote && !addressChanged && !requoteBeingConverted){
+    if(priceChanged && !feetRaisesRequote && !addressMoved && !requoteBeingConverted){
       /* ⚠ SAVE IS SHUT WHILE THE QUESTION IS OPEN (2026-10-29, break-test H5). The
          popup sits over the form but both Save buttons stayed live, so a second press
          started a second save that asked again and wrote twice. Put back however the
@@ -68554,14 +68727,14 @@ document.getElementById('editCustSaveBtn').addEventListener('click', async funct
     }
     /* ⚠ NOT while a re-quote is being applied. The re-quote in hand IS this
        change; raising another for it is a loop the office cannot finish. */
-    if((feetRaisesRequote || addressChanged || sidesChanged || priceWantsRequote) && !requoteBeingConverted){
+    if((feetRaisesRequote || addressMoved || sidesChanged || priceWantsRequote) && !requoteBeingConverted){
       try{
         const already = quotesCache.find(function(q){
           return q.data.existingCustomerId === savingCustomerId && quoteStage(q.data) === 'new';
         });
         const changeNote = feetRaisesRequote
           ? {what:'feet', oldFeet: Number(d.measuredFeet || 0), newFeet: Number(newMeasuredFeet || 0), oldPrice: Number(d.housePrice || 0)}
-          : addressChanged
+          : addressMoved
           ? {what:'address', oldAddress: String(d.address || '')}
           : sidesChanged
           /* ⚠ THE SAME FIVE KEYS THE PORTAL WRITES, so one card renderer covers both
