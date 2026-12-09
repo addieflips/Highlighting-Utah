@@ -71495,6 +71495,31 @@ suite('457. Measure Roof - Automatic or Manual, and peaks on the quote card (MR-
       /function\(\)\{ if\(overlay\.isConnected\) reloadPics\(\); \}\);/.test(man) && /onSaved: onSaved/.test(ol));
     check('S457', 'MR-81: Save keeps the frozen camera with the outline', /manualOutlineClean\(\{view: st\.view, zoom: st\.zoom, lines: st\.lines, cam: st\.cam\}\)/.test(ol));
   }
+  /* MR-82: "it still looks like the house isn't saving to pictures to send to person." */
+  {
+    const phSrc = extractFn(admin, 'manualOutlinePhotos'), paSrc = extractFn(admin, 'manualOutlinePaint');
+    check('S457', 'MR-82: the outline picture helpers are findable', !!phSrc && !!paSrc && /const MO_PHOTO_LABEL = 'House outline';/.test(admin));
+    if(phSrc && paSrc){
+      const api = new Function("const MO_W = 640, MO_H = 420, MO_PHOTO_LABEL = 'House outline';" + LF2 + phSrc + LF2 + paSrc + LF2 + 'return {ph: manualOutlinePhotos, pa: manualOutlinePaint};')();
+      const mine = [{url: 'a', label: 'Front of house'}, {url: 'old', label: 'House outline'}, {url: 'b', label: ''}];
+      const put = api.ph(mine, 'new');
+      check('S457', 'MR-82 RUN: Save replaces the one outline picture and leaves her own photos in their order',
+        put.map(function(p){ return p.url; }).join(',') === 'a,b,new' && put[2].label === 'House outline' && put[2].original === 'new');
+      check('S457', 'MR-82 RUN: a cleared outline takes its picture off and nothing else', api.ph(mine, '').map(function(p){ return p.url; }).join(',') === 'a,b');
+      const texts = [], moves = [];
+      const ctx = {beginPath(){}, stroke(){}, lineTo(){}, moveTo(x, y){ moves.push([x, y]); }, strokeText(){}, fillText(t){ texts.push(t); }};
+      api.pa(ctx, [{pts: [{x: 0.5, y: 0.5}, {x: 1, y: 1}], feet: 35}, {pts: [{x: 0, y: 0}, {x: 0.2, y: 0.2}], feet: 40}], 1280, 840);
+      check('S457', 'MR-82 RUN: the picture carries the numbers 1, 2 and never the feet, drawn at the picture size',
+        texts.join(',') === '1,2' && moves.some(function(m){ return m[0] === 640 && m[1] === 420; }), texts.join(','));
+    }
+    const send = (admin.match(/async function manualOutlineSendPicture\([\s\S]*?\r?\n\}/) || [''])[0];
+    check('S457', 'MR-82: the picture goes on the quote photos (so the quote emails carry it), from the same picture and camera the outline was drawn on',
+      /uploadOneToCloudinary\(/.test(send) && /quotePhotoUpdates\(manualOutlinePhotos\(before, url\)\)/.test(send) &&
+      /manualMeasureHouseUrls\(address, out\.zoom, out\.view === 'street' \? out\.cam : null\)/.test(extractFn(admin, 'manualOutlinePicture') || admin));
+    const so = ol.indexOf("await updateDoc(doc(db, 'quotes', quoteId), updates);"), sp = ol.indexOf('manualOutlineSendPicture(item, address, out)');
+    check('S457', 'MR-82: Save makes the picture only after the outline itself is saved, and a picture failure never fails the Save',
+      so !== -1 && sp > so && /try\{ picNote = await manualOutlineSendPicture\(item, address, out\); \}\s*catch\(err\)/.test(ol));
+  }
   check('S457', 'MR-79: a popup taller than the window scrolls inside itself, so Save is reachable', /max-height:calc\(100vh - 40px\)/.test(popCss) && /overflow-y:auto/.test(popCss), popCss);
 }
 {
