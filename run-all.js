@@ -47175,7 +47175,7 @@ suite('257. Measure Roof - the drawing is saved, not just the number');
       'Firestore refuses undefined: ' + undef.join(', '));
     check('S257', 'the saved shape names its own version',
       saved.version === 2, 'without it a later shape change cannot tell the two apart');
-    /* [[MR-68]] the front picture's marks go out with the drawing and come back */
+    /* [[MR-69]] the front picture's marks go out with the drawing and come back */
     {
       api.street([{e: 0.1, n: 0.99, u: 0.05, band: 0, pano: 'P1'}, {e: 0.2, n: 0.97, u: 0.1, band: 0, pano: 'P1'}]);
       const withMarks = api.doc();
@@ -48240,15 +48240,35 @@ suite('263. Priced is not sent - the card stays in Quotes');
        is not a send, so it files nothing and stamps nothing. If a real send path is ever
        added back, this number goes up with it. */
     check('S263', 'and so do the other two ways of sending it',
-      (rows.match(/followQuoteToItsStage\(id, \{quoteSentAt: quoteSentNowStamp\(\), quoteManuallySent: true\}\)/g) || []).length === 2,
+      (rows.match(/followQuoteToItsStage\(id, \{quoteSentAt: quoteSentNowStamp\(\), quoteManuallySent: true\}, \{stayOnTab:true\}\)/g) || []).length === 2,
       'sendQuoteEmailNow and the email preview box - a new send path ' +
       'that skips this is a card that vanishes');
     check('S263', 'saying you sent it yourself files it too, and undoing files it back',
-      /followQuoteToItsStage\(id, \{quoteManuallySent: true\}\)/.test(rows) &&
+      /followQuoteToItsStage\(id, \{quoteManuallySent: true\}, \{stayOnTab:true\}\)/.test(rows) &&
       /followQuoteToItsStage\(id, \{quoteManuallySent: false\}\)/.test(rows));
     check('S263', 'and the local stamp is shaped like the Timestamp it stands in for',
       /function quoteSentNowStamp\(\)\{[\s\S]{0,200}toDate/.test(rows),
       'daysSince and fmtDate both call .toDate() on it');
+    /* ⭐ [[QT-68]] — THE CARD MOVES, THE OFFICE STAYS. RUN, not matched: the function is lifted
+       and called against a fake cache, and the tab she is on must not change on a send. */
+    {
+      const fSrc = extractFn(rows, 'followQuoteToItsStage') || '';
+      const tSrc = extractFn(rows, 'quoteMovedToText') || '';
+      let out = null;
+      try{
+        out = new Function('quoteFolder', fSrc + '\n' + tSrc + '\n' +
+          'var quotesCache=[{id:"a",data:{}}], quoteStageFilter="new", renders=0; function renderQuotesList(){ renders++; }' +
+          'followQuoteToItsStage("a", {quoteManuallySent:true}, {stayOnTab:true}); var stayed = quoteStageFilter, msg = quoteMovedToText("a"), r1 = renders;' +
+          'followQuoteToItsStage("a", {quoteManuallySent:true}); return {stayed:stayed, msg:msg, r1:r1, followed:quoteStageFilter};'
+        )(function(d){ return d.quoteManuallySent ? 'send' : 'new'; });
+      } catch(e){ out = {err: String(e)}; }
+      check('S263', 'QT-68: a send files the card but leaves the office on its own tab',
+        !!out && out.stayed === 'new' && out.r1 === 1, JSON.stringify(out));
+      check('S263', 'QT-68: and the toast says where the card went',
+        !!out && out.msg === ' Moved to Awaiting Response.', JSON.stringify(out));
+      check('S263', 'QT-68: without stayOnTab the tab still follows the card (pricing, approving)',
+        !!out && out.followed === 'send', JSON.stringify(out));
+    }
   }
 
   /* ⚠ THE ADD-ON BLOCK MUST NOT HAVE BEEN QUIETLY NARROWED BY THIS. The RSVP email is
@@ -71319,11 +71339,20 @@ suite('457. Measure Roof - Automatic or Manual, and peaks on the quote card (MR-
   check('S457', 'MR-67: Save, then trace it too saves first and then opens the picture',
     /id="mmSaveTrace"/.test(man) && man.indexOf('await updateDoc(') < man.indexOf('openRoofMeasure(quoteId)') && /rmManualHandoff = \{/.test(man));
 }
+{
+  /* MR-68: "Want those things on main page so I can easily see them without opening something up each time" */
+  const q = admin.indexOf("'<div class=\"quote-quickprice\"");
+  const body = admin.indexOf("'<div class=\"quote-section-body\"", q);
+  const seg = q === -1 || body === -1 ? '' : admin.slice(q, body);
+  check('S457', 'MR-68: Feet, Difficulty, Peaks and the estimate sit on the card face, above the closed Pricing & Approval bar',
+    q !== -1 && /class="quoteFeetInput"/.test(seg) && /class="quoteGradeSelect"/.test(seg) && /class="quotePeaksInput"/.test(seg) && /Estimated Price:/.test(seg) &&
+    (admin.match(/class="quoteGradeSelect"/g) || []).length === 1 && (admin.match(/class="quotePeaksInput"/g) || []).length === 1);
+}
 
 /* ======================================================================
- * 458. MEASURE ROOF - TURN THE FRONT PICTURE WHILE MARKING, AND THE MARKS ARE SAVED ([[MR-68]], 2026-12-08)
+ * 459. MEASURE ROOF - TURN THE FRONT PICTURE WHILE MARKING, AND THE MARKS ARE SAVED ([[MR-69]], 2026-12-08)
  * ==================================================================== */
-suite('459. Measure Roof - the front picture turns while marking, and its marks are saved (MR-68)');
+suite('459. Measure Roof - the front picture turns while marking, and its marks are saved (MR-69)');
 {
   /* Addie: "Is there a way I can measure it and then trace it and it saves but I can adjust
      how I'm looking at the picture then trace it?" */
