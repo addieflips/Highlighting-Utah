@@ -2068,7 +2068,7 @@ if (JSDOM) {
   global.extractCleanCity = real('extractCleanCity');
   global.serviceAreaMemo = null;
   global.SERVICE_AREA_MIN_SHARE = Number((admin.match(/const SERVICE_AREA_MIN_SHARE = ([^;]+);/) || [])[1]);
-  ['serviceAreaCounts', 'quoteTownOf', 'quoteAreaCheck', 'quoteAreaWords', 'quoteAreaPillHtml', 'quoteAreaWarningHtml'].forEach(n =>
+  ['serviceAreaAlwaysIn', 'serviceAreaKey', 'serviceAreaCounts', 'quoteTownOf', 'quoteAreaCheck', 'quoteAreaWords', 'quoteAreaPillHtml', 'quoteAreaWarningHtml'].forEach(n =>
     eval(extractFn(admin, n) + '\nglobal.' + n + ' = ' + n + ';'));
   /* ⚠ THE PRICING HELPERS THE CARD NOW ASKS (added 2026-08-25). The Estimated
      Price line used to be `d.estimatedFeet * perFootRate` inline; it goes
@@ -69776,7 +69776,7 @@ suite('436. A quote from outside where we work is said on the card');
      on the regular." The boundary is READ OFF THE BOOK — a town is ours when it holds at least
      SERVICE_AREA_MIN_SHARE of the customers — so the check RUNS the rule over a fixture book rather than
      matching a list of towns. Her three examples hold 0, 1 and 5 houses on the live book of 964. */
-  const names = ['serviceAreaCounts', 'quoteTownOf', 'quoteAreaCheck', 'quoteAreaWords', 'quoteAreaPillHtml', 'quoteAreaWarningHtml'];
+  const names = ['serviceAreaAlwaysIn', 'serviceAreaKey', 'serviceAreaCounts', 'quoteTownOf', 'quoteAreaCheck', 'quoteAreaWords', 'quoteAreaPillHtml', 'quoteAreaWarningHtml'];
   const srcs = names.map(n => extractFn(admin, n));
   const ecc = extractFn(admin, 'extractCleanCity');
   const shareSrc = (admin.match(/const SERVICE_AREA_MIN_SHARE = [^;]+;/) || [''])[0];
@@ -69806,6 +69806,18 @@ suite('436. A quote from outside where we work is said on the card');
       F.check({ city: 'lehi' }, book) === null && F.check({ city: 'Lehi, UT 84043' }, book) === null && F.check({ address: '1 Main St, Lehi 84043' }, book) === null);
     check('S436', 'RUN: a town exactly on the line is inside, one just under it is outside (Vineyard 10 in, Lindon 9 out)',
       F.check({ city: 'Vineyard' }, book) === null && F.check({ city: 'Lindon' }, book) !== null);
+    /* [[QT-70]], 2026-12-09. Addie: "we do cottonwood heights houses and thats not outside our area".
+       The fixture book holds NO Cottonwood Heights houses at all, so only the named-town list can
+       keep it in — the book rule alone would call it outside. */
+    check('S436', 'RUN: Cottonwood Heights is inside even with no houses on the book (QT-70), however it is spelled',
+      F.check({ city: 'Cottonwood Heights' }, book) === null && F.check({ city: 'Cottonwood Hts' }, book) === null &&
+      F.check({ city: 'cottonwood heights, UT 84121' }, book) === null && F.check({ address: '7 Oak Rd, Cottonwood Heights 84121' }, book) === null);
+    check('S436', 'RUN: the named-town list keeps Cottonwood Heights in and nobody else — Salem and Tooele are still outside',
+      F.check({ city: 'Salem' }, book) !== null && F.check({ city: 'Tooele' }, book) !== null);
+    F.reset();
+    const hts = book.concat([{ id: 'h1', data: { city: 'Cottonwood Hts' } }, { id: 'h2', data: { city: 'Cottonwood Heights' } }]);
+    check('S436', 'RUN: the book counts Hts and Heights as one town', F.counts(hts).counts['cottonwood heights'] === 2);
+    F.reset();
     check('S436', 'RUN: the city on the quote wins over the address when both are there',
       (F.check({ city: 'Salem', address: '1 Main St, Lehi' }, book) || {}).town === 'Salem');
     check('S436', 'RUN: no town anywhere on the quote → nothing said (never a warning about a blank)',

@@ -19458,6 +19458,19 @@ function showConvertQuoteChoice(quoteId, d){
    renderQuoteRows): ~960 customers per card over a list of fifty cards is the shape that
    has locked this page up before. */
 const SERVICE_AREA_MIN_SHARE = 0.01;
+/* ⭐ TOWNS SHE HAS SAID ARE OURS, WHATEVER THE BOOK SAYS ([[QT-70]], 2026-12-09). Addie: "for
+   future reference we do cottonwood heights houses and thats not outside our area", then
+   "Yeah quotes come in as outside the area." Cottonwood Heights held 6 houses on the book
+   the day QT-60 was built — under the one-in-a-hundred line — so every quote from there
+   read Outside our area. The book is still the rule for every other town; this list is
+   ONLY for towns she has named herself, each with its ruling. Lower case, full spelling.
+   ⚠ "Cottonwood Hts" is how the book and the nearby-towns list spell it, so a town is
+   compared through serviceAreaKey, which reads Hts as Heights — on the book too, so the
+   two spellings are counted as one town. */
+function serviceAreaAlwaysIn(){ return ['cottonwood heights']; }
+function serviceAreaKey(town){
+  return String(town || '').toLowerCase().replace(/\bhts\b\.?/g, 'heights').replace(/\s+/g, ' ').trim();
+}
 let serviceAreaMemo = null;
 function serviceAreaCounts(customers){
   const list = Array.isArray(customers) ? customers : [];
@@ -19467,7 +19480,7 @@ function serviceAreaCounts(customers){
   list.forEach(function(a){
     const d = a && a.data;
     if(!d) return;
-    const town = extractCleanCity(d.city || '').toLowerCase();
+    const town = serviceAreaKey(extractCleanCity(d.city || ''));
     if(!town) return;
     counts[town] = (counts[town] || 0) + 1;
     total++;
@@ -19486,7 +19499,9 @@ function quoteAreaCheck(d, customers){
   if(!town) return null;
   const book = serviceAreaCounts(customers);
   if(!book.total) return null;
-  const count = book.counts[town.toLowerCase()] || 0;
+  const key = serviceAreaKey(town);
+  if(serviceAreaAlwaysIn().indexOf(key) !== -1) return null;
+  const count = book.counts[key] || 0;
   const share = count / book.total;
   if(share >= SERVICE_AREA_MIN_SHARE) return null;
   return {town: town, count: count, total: book.total, share: share};
