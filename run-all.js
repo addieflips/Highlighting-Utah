@@ -71482,6 +71482,19 @@ suite('457. Measure Roof - Automatic or Manual, and peaks on the quote card (MR-
   const popCss = (admin.match(/\.needsfix-popup\{[^}]*\}/) || [''])[0];
   check('S457', 'MR-80: opening Automatic on a quote with a finished Manual outline fills the by-eye box from it, after the restore and handoff',
     /rmApplyManualHandoff\(\);\n  \/\* MR-80[\s\S]{0,400}manualOutlineEyePieces\(oq\.data\.manualOutline\)[\s\S]{0,80}rmSetEyePieces\(op\)/.test(admin.replace(/\r\n/g, '\n')));
+  /* MR-81: "the outline didn't save to pictures after I said save and I don't want it to save with all the footage but it can save with the 1,2,3 4 etc." */
+  {
+    const svgSrc = extractFn(admin, 'manualOutlineSvg');
+    const sv = new Function('const MO_W = 640, MO_H = 420;' + LF2 + svgSrc + LF2 + 'return manualOutlineSvg;')();
+    const drawn = sv([{pts: [{x: 0.1, y: 0.2}, {x: 0.5, y: 0.25}], feet: 35}, {pts: [{x: 0.6, y: 0.2}, {x: 0.9, y: 0.25}]}], []);
+    check('S457', 'MR-81 RUN: the drawing carries line numbers only, never the feet', />1<\/text>/.test(drawn) && />2<\/text>/.test(drawn) && !/ft/.test(drawn) && !/35/.test(drawn.replace(/points="[^"]*"/g, '').replace(/ (x|y)="[^"]*"/g, '')), drawn);
+    const lh = extractFn(admin, 'manualMeasureLoadHouse') || '';
+    check('S457', 'MR-81: Manual draws the saved outline over the picture it was traced on (frozen camera, same zoom), and reloads after a Save',
+      !!extractFn(admin, 'manualOutlineOverlay') && /if\(o\.view === 'street'\) manualOutlineOverlay\(street, o\.lines\)/.test(lh) &&
+      /o\.view === 'sky' && o\.zoom === MM_SKY_ZOOMS\[z\]\) manualOutlineOverlay\(sky, o\.lines\)/.test(lh) && /o\.view === 'street' \? o\.cam : null/.test(lh) &&
+      /function\(\)\{ if\(overlay\.isConnected\) reloadPics\(\); \}\);/.test(man) && /onSaved: onSaved/.test(ol));
+    check('S457', 'MR-81: Save keeps the frozen camera with the outline', /manualOutlineClean\(\{view: st\.view, zoom: st\.zoom, lines: st\.lines, cam: st\.cam\}\)/.test(ol));
+  }
   check('S457', 'MR-79: a popup taller than the window scrolls inside itself, so Save is reachable', /max-height:calc\(100vh - 40px\)/.test(popCss) && /overflow-y:auto/.test(popCss), popCss);
 }
 {
@@ -71517,7 +71530,7 @@ suite('457. Measure Roof - Automatic or Manual, and peaks on the quote card (MR-
   }
   const om = extractFn(admin, 'openManualMeasure') || '';
   check('S457', 'MR-70: Manual draws the house beside the boxes and loads the pictures',
-    /manualMeasureAddress\(d\)/.test(om) && /manualMeasureHouseHtml\(houseAddr\)/.test(om) && /manualMeasureLoadHouse\(overlay, houseAddr\)/.test(om) &&
+    /manualMeasureAddress\(d\)/.test(om) && /manualMeasureHouseHtml\(houseAddr\)/.test(om) && /manualMeasureLoadHouse\(overlay, houseAddr[,)]/.test(om) &&
     om.indexOf('manualMeasureHouseHtml(') < om.indexOf('id="mmFeet"'));
   const show = extractFn(admin, 'manualMeasureShow') || '';
   check('S457', 'MR-70: the pictures go through rmFetchStatic, the same key rule the tracing tool uses', /rmFetchStatic\(makeUrl\)/.test(show));

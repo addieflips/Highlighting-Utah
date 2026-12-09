@@ -18006,18 +18006,46 @@ async function manualMeasureShow(box, makeUrl, alt){
   box.innerHTML = '';
   box.appendChild(img);
 }
-function manualMeasureLoadHouse(overlay, address){
-  if(!String(address || '').trim()) return;
+/* MR-81: Addie, "the outline didn't save to pictures after I said save and I don't want it to save with
+   all the footage but it can save with the 1,2,3 4 etc." A saved outline is drawn over Manual's picture
+   it was traced on (same camera, same zoom), numbers only. `getOutline` is asked on every load, so a
+   Save from the Outline popup shows on these pictures straight away. */
+function manualOutlineOverlay(box, lines){
+  if(!box || !box.querySelector('img') || !(lines && lines.length)) return;
+  box.style.position = 'relative';
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 ' + MO_W + ' ' + MO_H);
+  svg.setAttribute('preserveAspectRatio', 'none');
+  svg.setAttribute('data-mmoutline', '1');
+  svg.style.cssText = 'position:absolute; inset:0; width:100%; height:100%; pointer-events:none;';
+  svg.innerHTML = manualOutlineSvg(lines, []);
+  box.appendChild(svg);
+}
+function manualMeasureLoadHouse(overlay, address, getOutline){
+  if(!String(address || '').trim()) return function(){};
   const sky = overlay.querySelector('[data-mmpic="sky"]'), street = overlay.querySelector('[data-mmpic="street"]');
+  const outline = function(){ return manualOutlineClean(typeof getOutline === 'function' ? getOutline() : null); };
   let z = 1;
-  manualMeasureShow(sky, manualMeasureHouseUrls(address, MM_SKY_ZOOMS[z]).sky, 'The house from above');
-  manualMeasureShow(street, manualMeasureHouseUrls(address).street, 'The house from the street');
+  const o0 = outline();
+  if(o0.view === 'sky' && o0.lines.length) z = Math.max(0, MM_SKY_ZOOMS.indexOf(o0.zoom));
   const zb = overlay.querySelector('#mmSkyZoom');
+  const zoomLabel = function(){ if(zb) zb.textContent = z === MM_SKY_ZOOMS.length - 1 ? 'Zoom in' : (z === 0 ? 'Zoom out' : 'Zoom out more'); };
+  async function loadSky(){
+    const o = outline();
+    await manualMeasureShow(sky, manualMeasureHouseUrls(address, MM_SKY_ZOOMS[z]).sky, 'The house from above');
+    if(o.view === 'sky' && o.zoom === MM_SKY_ZOOMS[z]) manualOutlineOverlay(sky, o.lines);
+  }
+  async function loadStreet(){
+    const o = outline();
+    await manualMeasureShow(street, manualMeasureHouseUrls(address, 20, o.view === 'street' ? o.cam : null).street, 'The house from the street');
+    if(o.view === 'street') manualOutlineOverlay(street, o.lines);
+  }
+  zoomLabel(); loadSky(); loadStreet();
   if(zb) zb.addEventListener('click', function(){
     z = (z + 1) % MM_SKY_ZOOMS.length;
-    zb.textContent = z === MM_SKY_ZOOMS.length - 1 ? 'Zoom in' : (z === 0 ? 'Zoom out' : 'Zoom out more');
-    manualMeasureShow(sky, manualMeasureHouseUrls(address, MM_SKY_ZOOMS[z]).sky, 'The house from above');
+    zoomLabel(); loadSky();
   });
+  return function reload(){ loadSky(); loadStreet(); };
 }
 /* MR-71: an outline of the house for the customer, drawn on a STILL picture.
    Points are stored as fractions of the picture (0..1), with which picture and zoom they
@@ -18107,7 +18135,8 @@ function manualOutlineSvg(lines, current){
   const label = function(l, i){
     const a = l.pts[Math.floor((l.pts.length - 1) / 2)], b = l.pts[Math.floor((l.pts.length - 1) / 2) + 1] || a;
     const x = ((a.x + b.x) / 2 * MO_W).toFixed(1), y = ((a.y + b.y) / 2 * MO_H - 6).toFixed(1);
-    const text = (i + 1) + (l.feet > 0 ? ': ' + l.feet + ' ft' : '');
+    /* MR-81: the drawing carries the line number only; the feet are in the list under the picture. */
+    const text = String(i + 1);
     return '<text x="' + x + '" y="' + y + '" text-anchor="middle" font-size="14" font-weight="700" fill="#FFD54A" stroke="#000" stroke-width="3" paint-order="stroke">' + text + '</text>';
   };
   return (lines || []).map(function(l){ return poly(l.pts, '#FFD54A'); }).join('') +
@@ -18141,7 +18170,7 @@ function manualOutlineSavePlan(out, inline){
    Addie: "is there a way to put a picture as a dropdown to be traced so that we don't have to do a lot of openening."
    `ws` is the drawing in progress; the card keeps it in quoteOutlineState so a re-render of the
    list (any quote saving) puts the same unsaved lines - and the same picture - back. */
-function openManualOutline(quoteId, address, onFeet){
+function openManualOutline(quoteId, address, onFeet, onSaved){
   const item = quotesCache.find(function(q){ return q.id === quoteId; });
   if(!item) return toast('That quote is no longer on file.');
   if(!String(address || '').trim()) return toast('This quote has no address yet, so there is no picture to outline.');
@@ -18151,7 +18180,7 @@ function openManualOutline(quoteId, address, onFeet){
     '<h3 style="color:var(--dusk);">Outline — '+esc(item.data.name || 'this quote')+'</h3><div data-outlinemount="1"></div></div>';
   document.body.appendChild(overlay);
   mountManualOutline(overlay.querySelector('[data-outlinemount]'), quoteId, address, {
-    onFeet: onFeet, onClose: function(){ overlay.remove(); }, closeLabel: 'Cancel'
+    onFeet: onFeet, onSaved: onSaved, onClose: function(){ overlay.remove(); }, closeLabel: 'Cancel'
   });
 }
 function manualOutlineWork(item){ return {st: manualOutlineClean(item.data.manualOutline), current: [], pic: null}; }
@@ -18379,7 +18408,7 @@ function mountManualOutline(host, quoteId, address, opts){
   $('moClose').addEventListener('click', close);
   $('moSave').addEventListener('click', async function(){
     finishLine();
-    const out = manualOutlineClean({view: st.view, zoom: st.zoom, lines: st.lines});
+    const out = manualOutlineClean({view: st.view, zoom: st.zoom, lines: st.lines, cam: st.cam});
     const plan = manualOutlineSavePlan(out, !!opts.inline);
     this.disabled = true;
     $('moStatus').textContent = 'Saving…';
@@ -18451,7 +18480,10 @@ function openManualMeasure(quoteId){
     '</div></div></div></div>';
   document.body.appendChild(overlay);
   const $ = function(id){ return overlay.querySelector('#' + id); };
-  manualMeasureLoadHouse(overlay, houseAddr);
+  const reloadPics = manualMeasureLoadHouse(overlay, houseAddr, function(){
+    const it = quotesCache.find(function(q){ return q.id === quoteId; });
+    return it && it.data.manualOutline;
+  });
   function read(){
     const feet = rmEyeTotal(rmParseEyePieces($('mmFeet').value));
     const grade = $('mmGrade').value;
@@ -18491,7 +18523,7 @@ function openManualMeasure(quoteId){
       if(!overlay.isConnected) return;
       $('mmFeet').value = pieces.join(', ');
       paint();
-    });
+    }, function(){ if(overlay.isConnected) reloadPics(); });
   });
   async function saveManual(){
     const r = read();
