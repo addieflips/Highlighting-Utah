@@ -71482,7 +71482,8 @@ suite('457. Measure Roof - Automatic or Manual, and peaks on the quote card (MR-
     check('S457', 'MR-74 RUN: nothing typed on this picture gives no scale', sc(100, []) === null);
   }
   check('S457', 'MR-74: a line typed on this picture is asked first, and earlier quotes only as the fallback',
-    /manualOutlineScaleGuess\(px, ownTyped\(\)\) \|\| manualOutlineGuess\(px, manualOutlineRefs\(/.test(ol));
+    /* MR-85 puts Google's camera between the two; this still holds the two ends (checked in full in the MR-85 block). */
+    /manualOutlineScaleGuess\(px, ownTyped\(\)\) \|\| [^;]*\|\|\s*manualOutlineGuess\(px, manualOutlineRefs\(/.test(ol));
   /* MR-75: "I need to be able to move around and then freeze it so it doesnt move when I have it were I want it." */
   const camN = ['manualOutlinePhotoUrl', 'manualOutlineCamClean', 'manualOutlineFovFromZoom', 'manualMeasureHouseUrls', 'manualOutlineClean'];
   const camMiss = camN.filter(function(n){ return !extractFn(admin, n); });
@@ -71597,6 +71598,40 @@ suite('457. Measure Roof - Automatic or Manual, and peaks on the quote card (MR-
     const picSrc = extractFn(admin, 'manualOutlinePicture') || '';
     check('S457', 'MR-84: the customer picture for a photo outline is drawn on her photo, not on Google',
       /if\(out\.view === 'photo'\)\{[\s\S]*?fetch\(out\.photo\)/.test(picSrc));
+  }
+  /* MR-85: "Is there a way to get each picture to the same dimensions as each house ... since some are farther away and some are closer",
+     then "is there a way to get a measuring tape with these houses based on the dimensions?" (Manual only). */
+  {
+    const n85 = ['manualOutlineSkyFtPerPx', 'manualOutlineLocalM', 'manualOutlineDepthM', 'manualOutlineStreetFtPerPx', 'manualOutlineRate', 'manualOutlineTapeFeet', 'manualOutlineCameraScale'];
+    const m85 = n85.filter(function(n){ return !extractFn(admin, n); });
+    check('S457', 'MR-85: the picture-scale and tape helpers are findable', !m85.length && /const MO_FT_PER_M = 3\.28084;/.test(admin), m85.join(', '));
+    if(!m85.length){
+      const k = new Function('const MO_W = 640, MO_H = 420, MO_FT_PER_M = 3.28084;' + LF2 + n85.map(function(n){
+        const src = extractFn(admin, n); return n === 'manualOutlineCameraScale' ? 'async ' + src.replace(/^async\s+/, '') : src; }).join(LF2) +
+        LF2 + 'return {sky: manualOutlineSkyFtPerPx, depth: manualOutlineDepthM, street: manualOutlineStreetFtPerPx, rate: manualOutlineRate, tape: manualOutlineTapeFeet, cam: manualOutlineCameraScale};')();
+      check('S457', 'MR-85 RUN: from above, feet per pixel come from the zoom and the latitude (each zoom step halves it)',
+        Math.abs(k.sky(40.4, 20) - 0.373) < 0.002 && Math.abs(k.sky(40.4, 21) * 2 - k.sky(40.4, 20)) < 1e-9 && k.sky('x', 20) === null);
+      const lat0 = 40.4, lng0 = -111.8, mLat = 1 / 110574, mLng = 1 / (111320 * Math.cos(lat0 * Math.PI / 180));
+      const box = {s: lat0 + 20 * mLat, n: lat0 + 35 * mLat, w: lng0 - 6 * mLng, e: lng0 + 6 * mLng};
+      check('S457', 'MR-85 RUN: the camera\'s distance is to the FRONT of the house along the way it faces, not to its middle',
+        Math.abs(k.depth(lat0, lng0, 0, box) - 20) < 0.01 && k.depth(lat0, lng0, 10, box) > 20 && Math.abs(k.depth(lat0, lng0, 90, box) - 20) < 0.01 && k.depth(lat0, lng0, 0, null) === null);
+      check('S457', 'MR-85 RUN: from the street, a farther camera or a wider view means more feet per pixel',
+        Math.abs(k.street(20, 80) * 640 - 110.1) < 0.2 && Math.abs(k.street(40, 80) - 2 * k.street(20, 80)) < 1e-9 && k.street(20, 90) > k.street(20, 80) && k.street(0, 80) === null);
+      check('S457', 'MR-85 RUN: a line she typed on the picture beats Google\'s camera; the camera is only used with none typed',
+        k.rate([{px: 100, feet: 16}], 0.5).how === 'scale' && k.rate([{px: 100, feet: 16}], 0.5).rate === 0.16 && k.rate([], 0.5).how === 'camera' && k.rate([], 0) === null);
+      check('S457', 'MR-85 RUN: the measuring tape reads whole feet between two points, and nothing without a scale',
+        k.tape({x: 0, y: 0}, {x: 0.5, y: 0}, 0.1) === 32 && k.tape({x: 0, y: 0}, {x: 0, y: 1}, 0.1) === 42 && k.tape({x: 0, y: 0}, {x: 1, y: 0}, 0) === null);
+      pendingAsync.push(k.cam('1 Main St', 'photo', 20, null).then(function(r){
+        check('S457', 'MR-85 RUN: her own photo has no camera to read, so it is never given a scale (it still needs one typed line)', r === null);
+      }));
+    }
+    check('S457', 'MR-85: a typed line first, then Google\'s camera, then other quotes - in that order',
+      /manualOutlineScaleGuess\(px, ownTyped\(\)\) \|\| \(cr && px > 0 \? \{feet: Math\.max\(1, Math\.round\(px \* cr\)\), how: 'camera'\} : null\) \|\|\s*manualOutlineGuess\(/.test(ol));
+    check('S457', 'MR-85: the scale only fills lines still missing feet, never one she typed',
+      /st\.lines\.forEach\(function\(l\)\{ if\(!\(l\.feet > 0\)\) guessFor\(l\); \}\);/.test(ol));
+    check('S457', 'MR-85: the measuring tape is a button on the outline tool, a drag never adds a point, and it is not saved',
+      /id="moTape"/.test(ol) && /addEventListener\('click', function\(e\)\{\s*if\(tape\) return;/.test(ol) && /addEventListener\('pointerdown'/.test(ol) &&
+      /manualOutlineClean\(\{view: st\.view, zoom: st\.zoom, lines: st\.lines, cam: st\.cam, photo: st\.photo\}\)/.test(ol));
   }
   check('S457', 'MR-79: a popup taller than the window scrolls inside itself, so Save is reachable', /max-height:calc\(100vh - 40px\)/.test(popCss) && /overflow-y:auto/.test(popCss), popCss);
 }

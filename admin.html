@@ -18384,6 +18384,117 @@ function manualOutlineCamOf(pano){
   const pov = pano.getPov() || {};
   return manualOutlineCamClean({pano: pano.getPano(), heading: pov.heading, pitch: pov.pitch, fov: manualOutlineFovFromZoom(pano.getZoom())});
 }
+/* ⭐ MR-85: THE PICTURE'S OWN SCALE, FROM GOOGLE'S CAMERA. Addie: "Is there a way to get each picture to the
+   same dimensions as each house so that we are measuring feet with same dimensions since some are farther away
+   and some are closer", then "is there a way to get a measuring tape with these houses based on the dimensions?"
+   Manual only ("This will only be for manual we wont need this for automatic").
+   From above: the satellite picture's feet per pixel is fixed by its zoom and the latitude (web map maths), so it
+   is close to exact. From the street: the camera's field of view and how far the camera stands from the house
+   (Google's panorama position to the building's outline from the Solar API, along the way the camera faces) give
+   the feet per pixel at the front of the house. ⚠ That is right for edges facing the camera at the front of the
+   house; a side of the house turned away, or anything set further back, reads SHORT, and a house Google has no
+   building outline for is measured to its address point, which can read LONG. So a line she types on the picture
+   still wins (MR-74), and her own photos have no camera to read, so they still need one typed line. */
+const MO_FT_PER_M = 3.28084;
+function manualOutlineSkyFtPerPx(lat, zoom){
+  const la = Number(lat), z = Number(zoom);
+  if(!isFinite(la) || !isFinite(z) || Math.abs(la) >= 85) return null;
+  return 156543.03392 * Math.cos(la * Math.PI / 180) / Math.pow(2, z) * MO_FT_PER_M;
+}
+/* Metres east (x) and north (y) of a point from (lat0, lng0) - flat is fine over a house lot. */
+function manualOutlineLocalM(lat0, lng0, lat, lng){
+  return {x: (lng - lng0) * Math.cos(lat0 * Math.PI / 180) * 111320, y: (lat - lat0) * 110574};
+}
+/* How far in front of the camera the house starts, along the direction it faces. The building box is
+   {s, w, n, e} in degrees; the ray from the camera at `heading` (degrees from north) is met at its near
+   side. A ray that misses the box falls back to the box's nearest point. */
+function manualOutlineDepthM(camLat, camLng, heading, box){
+  if(!box || ![box.s, box.w, box.n, box.e, camLat, camLng, heading].every(function(v){ return isFinite(Number(v)); })) return null;
+  const a = manualOutlineLocalM(camLat, camLng, box.s, box.w), b = manualOutlineLocalM(camLat, camLng, box.n, box.e);
+  const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x), y0 = Math.min(a.y, b.y), y1 = Math.max(a.y, b.y);
+  const h = heading * Math.PI / 180, dx = Math.sin(h), dy = Math.cos(h);
+  let tn = -Infinity, tf = Infinity;
+  [[dx, x0, x1], [dy, y0, y1]].forEach(function(s){
+    if(Math.abs(s[0]) < 1e-9){ if(s[1] > 0 || s[2] < 0){ tn = Infinity; } return; }
+    const t1 = s[1] / s[0], t2 = s[2] / s[0];
+    tn = Math.max(tn, Math.min(t1, t2)); tf = Math.min(tf, Math.max(t1, t2));
+  });
+  let d = (tn <= tf && tf > 0) ? Math.max(tn, 0) : null;
+  if(d === null){
+    const nx = Math.max(x0, Math.min(0, x1)), ny = Math.max(y0, Math.min(0, y1));
+    d = Math.hypot(nx, ny);
+  }
+  return Math.max(3, d);
+}
+/* Feet per picture pixel (640 wide) at `depthM` metres for a camera with field of view `fov` degrees. */
+function manualOutlineStreetFtPerPx(depthM, fov){
+  const d = Number(depthM), f = Number(fov);
+  if(!(d > 0) || !(f > 0 && f < 180)) return null;
+  return 2 * d * Math.tan(f * Math.PI / 360) / MO_W * MO_FT_PER_M;
+}
+/* MR-85: one rate for the picture - median feet per pixel of lines typed on it (MR-74), else the camera's. */
+function manualOutlineRate(own, camRate){
+  const rates = (own || []).filter(function(r){ return r && r.px > 0 && r.feet > 0; })
+    .map(function(r){ return r.feet / r.px; }).sort(function(a, b){ return a - b; });
+  if(rates.length) return {rate: rates.length % 2 ? rates[(rates.length - 1) / 2] : (rates[rates.length / 2 - 1] + rates[rates.length / 2]) / 2, how: 'scale'};
+  return camRate > 0 ? {rate: camRate, how: 'camera'} : null;
+}
+/* The measuring tape: whole feet between two points on the picture (0..1 each way). */
+function manualOutlineTapeFeet(a, b, rate){
+  if(!a || !b || !(rate > 0)) return null;
+  return Math.round(Math.hypot((b.x - a.x) * MO_W, (b.y - a.y) * MO_H) * rate);
+}
+function manualOutlineGeocode(address){
+  return new Promise(function(resolve){
+    const gc = (typeof getGeocoder === 'function') ? getGeocoder() : null;
+    if(!gc) return resolve(null);
+    gc.geocode({address: address}, function(res, status){
+      if(status !== 'OK' || !res || !res[0]) return resolve(null);
+      const at = res[0].geometry.location;
+      resolve({lat: at.lat(), lng: at.lng()});
+    });
+  });
+}
+async function manualOutlineBuildingBox(lat, lng){
+  try{
+    const res = await fetch('https://solar.googleapis.com/v1/buildingInsights:findClosest?location.latitude=' + lat + '&location.longitude=' + lng + '&key=AIzaSyByI2wHguK1JLNdUFJQKiA_gunoVtTkyqM');
+    if(!res.ok) return null;
+    const bb = (await res.json()).boundingBox;
+    if(!bb || !bb.sw || !bb.ne) return null;
+    return {s: bb.sw.latitude, w: bb.sw.longitude, n: bb.ne.latitude, e: bb.ne.longitude};
+  }catch(e){ /* No building outline is not an error: the address point stands in for it below. */ return null; }
+}
+function manualOutlinePanoAt(req){
+  return new Promise(function(resolve){
+    if(!(window.google && google.maps && google.maps.StreetViewService)) return resolve(null);
+    new google.maps.StreetViewService().getPanorama(req, function(data, st){
+      if(st !== 'OK' || !data || !data.location || !data.location.latLng) return resolve(null);
+      resolve({lat: data.location.latLng.lat(), lng: data.location.latLng.lng()});
+    });
+  });
+}
+/* {rate, note} for this picture, or null when it cannot be worked out (her own photo, or Google says nothing). */
+async function manualOutlineCameraScale(address, view, zoom, cam){
+  if(view === 'photo') return null;
+  const at = await manualOutlineGeocode(address);
+  if(!at) return null;
+  if(view === 'sky'){
+    const r = manualOutlineSkyFtPerPx(at.lat, zoom);
+    return r ? {rate: r, note: 'From above, feet come from the map scale.'} : null;
+  }
+  const p = cam && cam.pano ? await manualOutlinePanoAt({pano: cam.pano})
+    : (window.google && google.maps && google.maps.StreetViewSource ? await manualOutlinePanoAt({location: {lat: at.lat, lng: at.lng}, radius: 50,
+        source: google.maps.StreetViewSource.OUTDOOR, preference: google.maps.StreetViewPreference.NEAREST}) : null);
+  if(!p) return null;
+  const box = await manualOutlineBuildingBox(at.lat, at.lng);
+  const heading = cam ? cam.heading : (typeof wirePickHeading === 'function' ? wirePickHeading(at.lat, at.lng, p.lat, p.lng) : 0);
+  const d = box ? manualOutlineDepthM(p.lat, p.lng, heading, box)
+    : Math.max(3, Math.hypot(manualOutlineLocalM(p.lat, p.lng, at.lat, at.lng).x, manualOutlineLocalM(p.lat, p.lng, at.lat, at.lng).y));
+  const r = manualOutlineStreetFtPerPx(d, cam ? cam.fov : 80);
+  if(!r) return null;
+  return {rate: r, note: 'Google\'s camera is about ' + Math.round(d * MO_FT_PER_M) + ' ft from the front of the house' +
+    (box ? '' : ' (measured to the address point, so it may read long)') + '. Edges facing the camera are closest; sides turned away read short.'};
+}
 function mountManualOutline(host, quoteId, address, opts){
   opts = opts || {};
   const item = quotesCache.find(function(q){ return q.id === quoteId; });
@@ -18394,7 +18505,7 @@ function mountManualOutline(host, quoteId, address, opts){
   let current = ws.current;
   const overlay = host;
   overlay.innerHTML = ''+
-    '<div style="font-size:12.5px; color:var(--slate); margin-bottom:8px;">Trace Google\'s picture, or press Use my own photo to upload one or take one on your phone. Click along the roofline to draw a line, then press Finish this line. Type the feet of one line you are sure of (a garage door is about 16 ft, or the front edge) and the other lines on this picture are worked out from it. With nothing typed here yet, a line within '+MO_MATCH_FT+' ft of one you typed on an earlier quote is filled in.</div>'+
+    '<div style="font-size:12.5px; color:var(--slate); margin-bottom:8px;">Trace Google\'s picture, or press Use my own photo to upload one or take one on your phone. Click along the roofline to draw a line, then press Finish this line. Type the feet of one line you are sure of (a garage door is about 16 ft, or the front edge) and the other lines on this picture are worked out from it. With nothing typed yet, Google\'s pictures fill in the feet from how far the camera is from the house; your own photo needs one typed line. Measuring tape lets you drag across the picture to measure anything.</div>'+
     '<div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px;">'+
       '<button type="button" class="btn btn-outline" data-moview="street">From the street</button>'+
       '<button type="button" class="btn btn-outline" data-moview="sky">From above</button>'+
@@ -18403,6 +18514,7 @@ function mountManualOutline(host, quoteId, address, opts){
       '<input type="file" id="moPhotoFile" accept="image/*" style="display:none;">'+
       '<button type="button" class="btn btn-outline" id="moZoom">Zoom out</button>'+
       '<button type="button" class="btn btn-outline" id="moMove" title="Walk along the street and turn until the house is clear, then freeze it.">Move around</button>'+
+      '<button type="button" class="btn btn-outline" id="moTape" title="Drag across the picture to measure anything on it. The tape is never saved.">Measuring tape</button>'+
       '<span style="flex:1"></span>'+
       '<button type="button" class="btn btn-outline" id="moNewLine">Finish this line</button>'+
       '<button type="button" class="btn btn-outline" id="moUndo">Undo</button>'+
@@ -18412,6 +18524,7 @@ function mountManualOutline(host, quoteId, address, opts){
       '<div data-mopic="1" style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:13px; color:var(--slate);">Loading the picture…</div>'+
       '<svg id="moSvg" viewBox="0 0 '+MO_W+' '+MO_H+'" style="position:absolute; inset:0; width:100%; height:100%; cursor:crosshair;"></svg>'+
     '</div>'+
+    '<div id="moScaleNote" style="margin-top:8px; font-size:12px; color:var(--slate);"></div>'+
     '<div id="moFeet" style="margin-top:10px; font-size:13px;"></div>'+
     '<div style="display:flex; gap:8px; margin-top:12px;">'+
       '<button type="button" class="btn btn-gold" id="moSave">'+(opts.inline ? 'Save the outline and feet' : 'Save the outline')+'</button>'+
@@ -18427,11 +18540,17 @@ function mountManualOutline(host, quoteId, address, opts){
     return st.lines.filter(function(l){ return l.feetBy === 'typed' && l.feet > 0; })
       .map(function(l){ return {px: manualOutlineLinePx(l.pts), feet: l.feet}; }).filter(function(r){ return r.px > 0; });
   }
+  /* MR-85: the camera's feet per pixel for the picture on screen, once it has been worked out. */
+  function camRate(){ return ws.camScale && ws.camScale.key === picKey() && ws.camScale.rate > 0 ? ws.camScale.rate : 0; }
+  function rateNow(){ return manualOutlineRate(ownTyped(), camRate()); }
   function guessFor(line){
     const px = manualOutlineLinePx(line.pts);
-    const g = manualOutlineScaleGuess(px, ownTyped()) || manualOutlineGuess(px, manualOutlineRefs(quotesCache, st.view, st.zoom, quoteId));
+    const cr = camRate();
+    /* A line typed on this picture first (MR-74), then Google's camera (MR-85), then other quotes (MR-72). */
+    const g = manualOutlineScaleGuess(px, ownTyped()) || (cr && px > 0 ? {feet: Math.max(1, Math.round(px * cr)), how: 'camera'} : null) ||
+      manualOutlineGuess(px, manualOutlineRefs(quotesCache, st.view, st.zoom, quoteId));
     /* MR-84: on her own photo nothing is filled in until she types one line on it. */
-    if(g){ line.feet = manualOutlineTo5(g.feet); line.feetBy = 'auto'; line.feetHow = g.how === 'scale' ? 'scale' : 'match'; }
+    if(g){ line.feet = manualOutlineTo5(g.feet); line.feetBy = 'auto'; line.feetHow = g.how === 'scale' || g.how === 'camera' ? g.how : 'match'; }
     else { delete line.feet; delete line.feetBy; delete line.feetHow; }
   }
   /* A typed line can make a better guess for lines the tool filled; never touches a typed one. */
@@ -18444,7 +18563,7 @@ function mountManualOutline(host, quoteId, address, opts){
     box.innerHTML = st.lines.map(function(l, i){
       return '<label style="display:inline-flex; align-items:center; gap:4px; margin:0 12px 6px 0;">Line '+(i + 1)+
         ' <input type="number" min="0" step="1" data-mofeet="'+i+'" value="'+(l.feet > 0 ? l.feet : '')+'" style="width:70px;"> ft'+
-        (l.feetBy === 'auto' ? ' <span title="'+(l.feetHow === 'scale' ? 'Worked out from the line you typed on this picture.' : 'Filled in from close lines on earlier quotes.')+' Type over it to change it." style="font-size:11px; background:#FFF3C4; border-radius:6px; padding:1px 5px;">auto</span>' : '')+
+        (l.feetBy === 'auto' ? ' <span title="'+(l.feetHow === 'scale' ? 'Worked out from the line you typed on this picture.' : l.feetHow === 'camera' ? 'Worked out from how far Google\'s camera is from the house.' : 'Filled in from close lines on earlier quotes.')+' Type over it to change it." style="font-size:11px; background:#FFF3C4; border-radius:6px; padding:1px 5px;">auto</span>' : '')+
         ' <button type="button" class="btn btn-outline" data-moedit="'+i+'" title="Open this line again to add or take off points." style="padding:1px 7px; font-size:11px;">Edit</button>'+
         '</label>';
     }).join('') +
@@ -18464,9 +18583,31 @@ function mountManualOutline(host, quoteId, address, opts){
       });
     });
   }
+  /* MR-85: the measuring tape - drawn over the lines, never saved, never a line. */
+  let tape = null;
+  function tapeSvg(){
+    if(!tape || !tape.a || !tape.b) return '';
+    const r = rateNow();
+    const ft = r ? manualOutlineTapeFeet(tape.a, tape.b, r.rate) : null;
+    const x1 = tape.a.x * MO_W, y1 = tape.a.y * MO_H, x2 = tape.b.x * MO_W, y2 = tape.b.y * MO_H;
+    const label = ft === null ? 'type one line\'s feet first' : ft + ' ft';
+    const lx = Math.min(MO_W - 4, Math.max(4, (x1 + x2) / 2)), ly = Math.max(16, (y1 + y2) / 2 - 10), w = label.length * 7.6 + 12;
+    return '<g pointer-events="none">'+
+      '<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="#000" stroke-width="5" stroke-linecap="round"/>'+
+      '<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="#FFD400" stroke-width="3" stroke-dasharray="8 6" stroke-linecap="round"/>'+
+      '<circle cx="'+x1+'" cy="'+y1+'" r="4" fill="#FFD400" stroke="#000"/><circle cx="'+x2+'" cy="'+y2+'" r="4" fill="#FFD400" stroke="#000"/>'+
+      '<rect x="'+(lx - w / 2)+'" y="'+(ly - 13)+'" width="'+w+'" height="18" rx="5" fill="#000" opacity="0.8"/>'+
+      '<text x="'+lx+'" y="'+ly+'" fill="#FFD400" font-size="13" font-weight="700" text-anchor="middle" font-family="sans-serif">'+label+'</text></g>';
+  }
+  function paintSvg(){ $('moSvg').innerHTML = manualOutlineSvg(st.lines, current) + tapeSvg(); }
   function draw(){
     ws.current = current;
-    $('moSvg').innerHTML = manualOutlineSvg(st.lines, current);
+    paintSvg();
+    $('moTape').style.display = live ? 'none' : '';
+    $('moTape').classList.toggle('btn-gold', !!tape); $('moTape').classList.toggle('btn-outline', !tape);
+    $('moSvg').style.touchAction = tape ? 'none' : '';
+    $('moScaleNote').textContent = st.view === 'photo' ? 'Your photo has no camera to read, so type the feet of one line you are sure of.' :
+      (ownTyped().length ? 'Feet come from the line you typed on this picture.' : (camRate() ? ws.camScale.note : (ws.camScale && ws.camScale.key === picKey() ? 'Google gave nothing to work the feet out from on this picture, so type one line you are sure of.' : 'Working out the feet from Google\'s camera…')));
     overlay.querySelectorAll('[data-moview]').forEach(function(b){ b.classList.toggle('btn-gold', b.dataset.moview === st.view); b.classList.toggle('btn-outline', b.dataset.moview !== st.view); });
     $('moZoom').style.display = st.view === 'sky' ? '' : 'none';
     overlay.querySelector('[data-moview="photo"]').style.display = st.photo ? '' : 'none';
@@ -18497,6 +18638,18 @@ function mountManualOutline(host, quoteId, address, opts){
     const img = pic.querySelector('img');
     if(img && picKey() === key) ws.pic = {key: key, node: img};
   }
+  /* MR-85: worked out once per picture; it fills lines still missing feet and never changes a typed one. */
+  async function loadScale(){
+    const key = picKey();
+    if(st.view === 'photo' || (ws.camScale && ws.camScale.key === key)) return;
+    let r = null;
+    try{ r = await manualOutlineCameraScale(address, st.view, st.zoom, st.view === 'street' ? st.cam : null); }
+    catch(err){ console.warn('Could not work out the picture scale:', err); }
+    if(picKey() !== key) return;
+    ws.camScale = {key: key, rate: r ? r.rate : 0, note: r ? r.note : ''};
+    st.lines.forEach(function(l){ if(!(l.feet > 0)) guessFor(l); });
+    if(host.isConnected) draw();
+  }
   /* MR-75: Move around shows the live Street View in place of the still picture (no drawing while it
      moves); Freeze this view keeps that camera and puts the still picture from it back to trace on. */
   let live = null;
@@ -18518,13 +18671,13 @@ function mountManualOutline(host, quoteId, address, opts){
     if(cam) st.cam = cam;
     $('moStatus').textContent = cam ? '' : 'That view could not be kept, so the last picture is back.';
     pic.innerHTML = '';
-    draw(); loadPic();
+    draw(); loadPic(); loadScale();
   });
   function changePicture(apply){
     if((st.lines.length || current.length) && !confirm('Changing the picture clears the lines drawn on this one. Go ahead?')) return;
     st.lines = []; current = [];
-    live = null;
-    apply(); draw(); loadPic();
+    live = null; tape = tape ? {} : null;
+    apply(); draw(); loadPic(); loadScale();
   }
   /* MR-77: a finished line can be opened again (its Edit button) to add points or take some off.
      It goes back in its own place, and feet she typed on it stay. */
@@ -18569,9 +18722,9 @@ function mountManualOutline(host, quoteId, address, opts){
     try{
       const url = manualOutlinePhotoUrl(await uploadOneToCloudinary(new File([await manualOutlineFitPhoto(f)], 'house-photo.jpg', {type: 'image/jpeg'})));
       if(!url) throw new Error('the upload gave back no picture');
-      st.lines = []; current = []; live = null; reopen = null;
+      st.lines = []; current = []; live = null; reopen = null; tape = tape ? {} : null;
       st.photo = url; st.view = 'photo';
-      draw(); loadPic();
+      draw(); loadPic(); loadScale();
       $('moStatus').textContent = 'Your photo is in. Trace it, and type the feet of one line you are sure of.';
     }catch(err){
       console.error('Could not add the photo to trace:', err);
@@ -18582,7 +18735,34 @@ function mountManualOutline(host, quoteId, address, opts){
   $('moZoom').addEventListener('click', function(){
     changePicture(function(){ const i = MM_SKY_ZOOMS.indexOf(st.zoom); st.zoom = MM_SKY_ZOOMS[(i + 1) % MM_SKY_ZOOMS.length]; });
   });
+  function svgPoint(svg, e){
+    const r = svg.getBoundingClientRect();
+    if(!r.width || !r.height) return null;
+    return {x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))};
+  }
+  $('moTape').addEventListener('click', function(){
+    tape = tape ? null : {};
+    $('moStatus').textContent = tape ? 'Drag across the picture to measure. The tape is not saved and is not a line.' : '';
+    draw();
+  });
+  let taping = false;
+  $('moSvg').addEventListener('pointerdown', function(e){
+    if(!tape) return;
+    const p = svgPoint(this, e);
+    if(!p) return;
+    e.preventDefault();
+    tape = {a: p, b: p}; taping = true;
+    if(this.setPointerCapture && e.pointerId !== undefined){ try{ this.setPointerCapture(e.pointerId); }catch(err){ /* Capture is a nicety; the drag still works inside the picture without it. */ } }
+    paintSvg();
+  });
+  $('moSvg').addEventListener('pointermove', function(e){
+    if(!tape || !taping) return;
+    const p = svgPoint(this, e);
+    if(p){ tape.b = p; paintSvg(); }
+  });
+  $('moSvg').addEventListener('pointerup', function(){ taping = false; });
   $('moSvg').addEventListener('click', function(e){
+    if(tape) return;
     const r = this.getBoundingClientRect();
     if(!r.width || !r.height) return;
     current.push({x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))});
@@ -18641,6 +18821,7 @@ function mountManualOutline(host, quoteId, address, opts){
   document.addEventListener('keydown', onKey);
   draw();
   loadPic();
+  loadScale();
 }
 function openManualMeasure(quoteId){
   const item = quotesCache.find(function(q){ return q.id === quoteId; });
