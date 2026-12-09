@@ -71356,7 +71356,7 @@ suite('457. Measure Roof - Automatic or Manual, and peaks on the quote card (MR-
   /* MR-71 supersedes MR-67's button: Manual outlines on a still picture instead of opening the tracing tool. */
   const man = extractFn(admin, 'openManualMeasure') || '';
   check('S457', 'MR-71: Manual offers Outline the house, which opens the still-picture outline, not the tracing tool',
-    /id="mmOutline"/.test(man) && /openManualOutline\(quoteId, houseAddr\)/.test(man) && !/mmSaveTrace/.test(admin) && !/openRoofMeasure\(/.test(man));
+    /id="mmOutline"/.test(man) && /openManualOutline\(quoteId, houseAddr/.test(man) && !/mmSaveTrace/.test(admin) && !/openRoofMeasure\(/.test(man));
   const LF2 = String.fromCharCode(10);
   const oNames = ['manualOutlineClean', 'manualOutlineSvg'];
   const oMissing = oNames.filter(function(n){ return !extractFn(admin, n); });
@@ -71370,9 +71370,56 @@ suite('457. Measure Roof - Automatic or Manual, and peaks on the quote card (MR-
     check('S457', 'MR-71 RUN: nothing saved reads as an empty street outline', JSON.stringify(o.clean(undefined)) === JSON.stringify({view: 'street', zoom: 20, lines: []}));
     check('S457', 'MR-71 RUN: points are drawn where they were placed on the picture', /points="64\.0,84\.0 320\.0,105\.0"/.test(o.svg(c.lines, [])));
   }
-  const ol = extractFn(admin, 'openManualOutline') || '';
-  check('S457', 'MR-71: the outline is drawn over a still picture and measures nothing',
-    /manualMeasureShow\(pic/.test(ol) && !/google\.maps\.|StreetViewPanorama|estimatedFeet|quotedPrice/.test(ol) && /\{manualOutline: value\}/.test(ol));
+  const ol = (extractFn(admin, 'openManualOutline') || '') + (extractFn(admin, 'mountManualOutline') || '');
+  /* MR-73 narrows "measures nothing": on the card, line feet she typed become Estimated Feet (through
+     manualOutlineSavePlan only). It still never moves with the picture and never writes the price. */
+  check('S457', 'MR-71: the outline is drawn over a still picture, and never writes the price',
+    /manualMeasureShow\(pic/.test(ol) && !/google\.maps\.|StreetViewPanorama|quotedPrice|estimatedFeet:/.test(ol) && /\{manualOutline: value\}/.test(ol));
+  /* MR-72: "if a line is close to a line I already added then it should automatically put in feet ... However it should be as accurate as possible." */
+  const fNames = ['manualOutlineClean', 'manualOutlineLinePx', 'manualOutlineRefs', 'manualOutlineGuess'];
+  const fMissing = fNames.filter(function(n){ return !extractFn(admin, n); });
+  check('S457', 'MR-72: the line-feet rules are findable', !fMissing.length && /const MO_MATCH_FT = 3;/.test(admin), fMissing.join(', '));
+  if(!fMissing.length){
+    const g = new Function('const MM_SKY_ZOOMS = [21, 20, 19], MO_W = 640, MO_H = 420, MO_MATCH_FT = 3;' + LF2 + fNames.map(function(n){ return extractFn(admin, n); }).join(LF2) +
+      LF2 + 'return {clean: manualOutlineClean, px: manualOutlineLinePx, refs: manualOutlineRefs, guess: manualOutlineGuess};')();
+    check('S457', 'MR-72 RUN: a line is measured in picture pixels', Math.abs(g.px([{x: 0, y: 0}, {x: 0.5, y: 0}, {x: 0.5, y: 0.5}]) - 530) < 0.01);
+    check('S457', 'MR-72 RUN: typed feet survive saving, and a tool guess stays marked as a guess',
+      (function(){ const c = g.clean({lines: [{pts: [{x: 0, y: 0}, {x: 1, y: 0}], feet: 40, feetBy: 'typed'}, {pts: [{x: 0, y: 0}, {x: 1, y: 0}], feet: 38, feetBy: 'auto'}, {pts: [{x: 0, y: 0}, {x: 1, y: 0}], feet: -2}]}); return c.lines[0].feet === 40 && c.lines[0].feetBy === 'typed' && c.lines[1].feetBy === 'auto' && !('feet' in c.lines[2]); })());
+    const refs = [{px: 200, feet: 40}, {px: 210, feet: 42}, {px: 500, feet: 100}];
+    const near = g.guess(205, refs);
+    check('S457', 'MR-72 RUN: a line within 3 ft of saved lines is scaled from them, not copied', !!near && near.feet === 41 && near.from === 2, JSON.stringify(near));
+    check('S457', 'MR-72 RUN: a line far from every saved line is left for her to type', g.guess(300, refs) === null);
+    check('S457', 'MR-72 RUN: one odd line cannot pull the answer (median of the closest)', g.guess(201, [{px: 200, feet: 40}, {px: 202, feet: 40}, {px: 199, feet: 43}]).feet === 40);
+    const qs = [
+      {id: 'a', data: {manualOutline: {view: 'street', lines: [{pts: [{x: 0, y: 0}, {x: 0.25, y: 0}], feet: 30, feetBy: 'typed'}, {pts: [{x: 0, y: 0}, {x: 0.5, y: 0}], feet: 60, feetBy: 'auto'}]}}},
+      {id: 'b', data: {manualOutline: {view: 'sky', zoom: 20, lines: [{pts: [{x: 0, y: 0}, {x: 0.25, y: 0}], feet: 20, feetBy: 'typed'}]}}},
+      {id: 'c', data: {manualOutline: {view: 'sky', zoom: 19, lines: [{pts: [{x: 0, y: 0}, {x: 0.25, y: 0}], feet: 50, feetBy: 'typed'}]}}},
+      {id: 'd', data: {manualOutline: {view: 'street', lines: [{pts: [{x: 0, y: 0}, {x: 0.25, y: 0}], feet: 99, feetBy: 'typed'}]}}}
+    ];
+    const rs = g.refs(qs, 'street', 20, 'd');
+    check('S457', 'MR-72 RUN: only typed lines on the same kind of picture teach, and never this quote\'s saved copy',
+      rs.length === 1 && rs[0].feet === 30 && g.refs(qs, 'sky', 20, '').length === 1 && g.refs(qs, 'sky', 19, '')[0].feet === 50, JSON.stringify(rs));
+  }
+  check('S457', 'MR-72: the outline sends its line feet back into Manual\'s Feet box, and never writes the price itself',
+    /opts\.onFeet\(plan\.pieces\)/.test(ol) && /mmFeet'\)\.value = pieces\.join/.test(man) && /manualOutlineGuess\(/.test(ol));
+  /* MR-73: "is there a way to put a picture as a dropdown to be traced so that we don't have to do a lot of openening." */
+  const planSrc = extractFn(admin, 'manualOutlineSavePlan');
+  check('S457', 'MR-73: the save plan is findable', !!planSrc);
+  if(planSrc){
+    const plan = new Function(planSrc + LF2 + 'return manualOutlineSavePlan;')();
+    const full = {lines: [{pts: [], feet: 40}, {pts: [], feet: 22.5}]};
+    const part = {lines: [{pts: [], feet: 40}, {pts: []}]};
+    check('S457', 'MR-73 RUN: on the card, every line having feet sets Estimated Feet to their total', plan(full, true).updates.estimatedFeet === 62.5 && !plan(full, true).pieces.length);
+    check('S457', 'MR-73 RUN: a line still missing feet leaves Estimated Feet alone, and says so', !('estimatedFeet' in plan(part, true).updates) && /1 line still need feet/.test(plan(part, true).message));
+    check('S457', 'MR-73 RUN: from Manual the pieces go back to Manual and the quote feet are not written', plan(full, false).pieces.join() === '40,22.5' && !('estimatedFeet' in plan(full, false).updates));
+    check('S457', 'MR-73 RUN: no lines writes no feet', !Object.keys(plan({lines: []}, true).updates).length);
+  }
+  check('S457', 'MR-73: the quote card carries a House picture dropdown that opens the outline tool in place',
+    /data-outlinetoggle="'\+item\.id/.test(admin) && /data-outlinehost="'\+item\.id/.test(admin) &&
+    /quoteOutlineOpenIds\.add\(id\)/.test(admin) && /mountManualOutline\(host, id, manualMeasureAddress\(item\.data/.test(admin));
+  check('S457', 'MR-73: an open dropdown and its unsaved lines survive the list re-rendering',
+    /quoteOutlineState\.get\(id\)/.test(admin) && /if\(quoteOutlineOpenIds\.has\(host\.dataset\.outlinehost\)\) quoteOutlineMount\(host\)/.test(admin) && /ws\.current = current/.test(ol));
+  check('S457', 'MR-73: the outline and the feet are one write', /Object\.assign\(\{manualOutline: value\}, plan\.updates\)/.test(ol));
 }
 {
   /* MR-68: "Want those things on main page so I can easily see them without opening something up each time" */
