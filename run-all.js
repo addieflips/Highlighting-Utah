@@ -71016,6 +71016,42 @@ suite('452. Public site - the quote form is closed until 1 October 2027 and open
     /document\.querySelectorAll\('a\.btn\[href="#\/quote"\]'\)/.test(apply));
 }
 
+suite('458. Website quotes - an office switch opens or closes the public form, and wins over the date (QT-67)');
+{
+  /* Addie: "we should be able to close our quotes on the admin page with just a switch and turn it
+     back on." Both copies of the rule are RUN over the same inputs, then the wiring is read. */
+  const idx458 = read('index.html');
+  const pub = extractFn(idx458, 'quotesClosedNow') || '';
+  const off = extractFn(admin, 'quotesSwitchState') || '';
+  check('S458', 'both copies of the rule are findable', !!pub && !!off);
+  if (pub && off) {
+    const closedFn = new Function(pub + '\nreturn quotesClosedNow;')();
+    const stateFn = new Function(off + '\nreturn quotesSwitchState;')();
+    const days = [new Date(2026, 11, 8), new Date(2027, 8, 30, 23, 59), new Date(2027, 9, 1), new Date(2028, 0, 2)];
+    let agree = true, onWins = true, offWins = true;
+    [undefined, null, 'yes', true, false].forEach(flag => days.forEach(d => {
+      closedFn._open = (flag === true || flag === false) ? flag : undefined;
+      const pubClosed = closedFn(d);
+      if (pubClosed !== !stateFn(flag, d).open) agree = false;
+      if (flag === true && pubClosed) onWins = false;
+      if (flag === false && !pubClosed) offWins = false;
+    }));
+    closedFn._open = undefined;
+    check('S458', 'RUN: the website and the admin switch agree on every day and every switch value', agree);
+    check('S458', 'RUN: switched ON is open even in the closed months', onWins);
+    check('S458', 'RUN: switched OFF is closed even after 1 October', offWins);
+    check('S458', 'RUN: never touched, the QT-66 date still decides', closedFn(new Date(2026, 11, 8)) === true && closedFn(new Date(2027, 9, 2)) === false);
+  }
+  check('S458', 'the website reads quotesOpen off the public siteContent document and re-applies',
+    /quotesClosedNow\._open = qOpen;\s*applyQuotesClosed\(\);/.test(idx458));
+  check('S458', 'the switch is held on the function, not a var a first navigate() reads as undefined',
+    !/var\s+quotesOpen\b/.test(idx458));
+  check('S458', 'the admin switch exists on the Quotes tab', /<input type="checkbox" id="quotesOpenSwitch"/.test(admin));
+  check('S458', 'the admin switch writes quotesOpen to siteContent/main',
+    /setDoc\(doc\(db,'siteContent','main'\), \{ quotesOpen: want/.test(admin));
+  check('S458', 'a failed write puts the box back', /box\.checked = !want;/.test(admin));
+}
+
 suite('453. Measure Roof - your feet by eye set the price and teach the tool (MR-60)');
 {
   /* Addie: "can you teach the sites how we see feet if I type in ... what I think each part of
@@ -71287,39 +71323,39 @@ suite('457. Measure Roof - Automatic or Manual, and peaks on the quote card (MR-
 /* ======================================================================
  * 458. MEASURE ROOF - TURN THE FRONT PICTURE WHILE MARKING, AND THE MARKS ARE SAVED ([[MR-68]], 2026-12-08)
  * ==================================================================== */
-suite('458. Measure Roof - the front picture turns while marking, and its marks are saved (MR-68)');
+suite('459. Measure Roof - the front picture turns while marking, and its marks are saved (MR-68)');
 {
   /* Addie: "Is there a way I can measure it and then trace it and it saves but I can adjust
      how I'm looking at the picture then trace it?" */
   const turnSrc = extractFn(admin, 'rmDragTurnPov');
   const fovSrc = extractFn(admin, 'rmFovDeg');
-  check('S458', 'the drag-to-turn rule is findable', !!turnSrc && !!fovSrc);
+  check('S459', 'the drag-to-turn rule is findable', !!turnSrc && !!fovSrc);
   if(turnSrc && fovSrc){
     const turn = new Function(fovSrc + String.fromCharCode(10) + turnSrc + ' return rmDragTurnPov;')();
     const start = {heading: 90, pitch: 0, zoom: 1};   /* 90 degrees across */
     const r1 = turn(start, 100, 0, 900);
-    check('S458', 'RUN: dragging right turns the camera left, so the house follows the hand', Math.abs(r1.heading - 80) < 1e-9, JSON.stringify(r1));
+    check('S459', 'RUN: dragging right turns the camera left, so the house follows the hand', Math.abs(r1.heading - 80) < 1e-9, JSON.stringify(r1));
     const r2 = turn(start, 0, 300, 900);
-    check('S458', 'RUN: dragging down tips the view up', Math.abs(r2.pitch - 30) < 1e-9, JSON.stringify(r2));
-    check('S458', 'RUN: the tip stops short of straight up', turn(start, 0, 99999, 900).pitch === 85);
-    check('S458', 'RUN: the heading wraps round past north', Math.abs(turn({heading: 5, pitch: 0, zoom: 1}, 100, 0, 900).heading - 355) < 1e-9);
-    check('S458', 'RUN: zoomed in, the same drag turns less', turn({heading: 90, pitch: 0, zoom: 2}, 100, 0, 900).heading > r1.heading);
+    check('S459', 'RUN: dragging down tips the view up', Math.abs(r2.pitch - 30) < 1e-9, JSON.stringify(r2));
+    check('S459', 'RUN: the tip stops short of straight up', turn(start, 0, 99999, 900).pitch === 85);
+    check('S459', 'RUN: the heading wraps round past north', Math.abs(turn({heading: 5, pitch: 0, zoom: 1}, 100, 0, 900).heading - 355) < 1e-9);
+    check('S459', 'RUN: zoomed in, the same drag turns less', turn({heading: 90, pitch: 0, zoom: 2}, 100, 0, 900).heading > r1.heading);
   }
   const startTurn = admin.indexOf("getElementById('rmPanoLock').addEventListener('mousedown'");
   const markClick = admin.indexOf("getElementById('rmPanoLock').addEventListener('click'");
-  check('S458', 'a press on the front picture starts a turn, and a click still places a mark', startTurn > 0 && markClick > startTurn);
+  check('S459', 'a press on the front picture starts a turn, and a click still places a mark', startTurn > 0 && markClick > startTurn);
   const clickBody = markClick > 0 ? admin.slice(markClick, admin.indexOf('rmAddStreetDot(', markClick)) : '';
-  check('S458', 'a drag does not also drop a mark where it let go', /if\(rmPanoTurnSwallowClick\)\{ rmPanoTurnSwallowClick = false; return; \}/.test(clickBody));
-  check('S458', 'shift still belongs to dragging a dot', /if\(e\.shiftKey \|\| e\.button !== 0 \|\| !rmPano\) return;/.test(admin));
+  check('S459', 'a drag does not also drop a mark where it let go', /if\(rmPanoTurnSwallowClick\)\{ rmPanoTurnSwallowClick = false; return; \}/.test(clickBody));
+  check('S459', 'shift still belongs to dragging a dot', /if\(e\.shiftKey \|\| e\.button !== 0 \|\| !rmPano\) return;/.test(admin));
   const doc = extractFn(admin, 'rmMeasurementDoc') || '';
-  check('S458', 'the marks are saved with the drawing, each with its own photo', /streetMarks: rmStreetDots\.map/.test(doc) && /pano: String\(d\.pano/.test(doc));
-  check('S458', 'and the photo and angle they were placed on', /pano: pano \|\| null/.test(doc));
+  check('S459', 'the marks are saved with the drawing, each with its own photo', /streetMarks: rmStreetDots\.map/.test(doc) && /pano: String\(d\.pano/.test(doc));
+  check('S459', 'and the photo and angle they were placed on', /pano: pano \|\| null/.test(doc));
   const rest = extractFn(admin, 'rmRestoreMeasurement') || '';
-  check('S458', 'reopening puts the marks back', /m\.streetMarks\.forEach/.test(rest) && /rmStreetDots\.push/.test(rest));
-  check('S458', 'and a new mark starts a new strand rather than joining an old one', /rmStreetBand = rmStreetDots\.reduce/.test(rest));
-  check('S458', 'and remembers the view they were placed on', /rmSavedView = \(m\.pano && m\.pano\.id\) \? m\.pano : null/.test(rest));
-  check('S458', 'the front picture reopens on that photo when Google still has it', /getPanorama\(\{pano: saved\.id\}/.test(admin) && /if\(st2 !== 'OK'\)\{ frontView\(\); return; \}/.test(admin));
+  check('S459', 'reopening puts the marks back', /m\.streetMarks\.forEach/.test(rest) && /rmStreetDots\.push/.test(rest));
+  check('S459', 'and a new mark starts a new strand rather than joining an old one', /rmStreetBand = rmStreetDots\.reduce/.test(rest));
+  check('S459', 'and remembers the view they were placed on', /rmSavedView = \(m\.pano && m\.pano\.id\) \? m\.pano : null/.test(rest));
+  check('S459', 'the front picture reopens on that photo when Google still has it', /getPanorama\(\{pano: saved\.id\}/.test(admin) && /if\(st2 !== 'OK'\)\{ frontView\(\); return; \}/.test(admin));
   const forget = extractFn(admin, 'rmForgetLastHouse') || '';
-  check('S458', 'the next house does not inherit the last one\'s view', /rmSavedView = null/.test(forget));
-  check('S458', 'the marks still measure nothing', !/rmStreetDots/.test(extractFn(admin, 'rmTotals') || ''));
+  check('S459', 'the next house does not inherit the last one\'s view', /rmSavedView = null/.test(forget));
+  check('S459', 'the marks still measure nothing', !/rmStreetDots/.test(extractFn(admin, 'rmTotals') || ''));
 }
