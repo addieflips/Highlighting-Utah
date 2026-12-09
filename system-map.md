@@ -632,6 +632,8 @@ bundle is least likely to exist. ⚠ An **undated** `needsLightBuild` holds nobo
 
 Changing feet on an existing numbered customer warns before renumbering, rather than silently changing their bin/number out from under them.
 
+⭐ **New feet do NOT re-quote a customer who already has a price** ([[QT-69]], 2026-12-09). Addie: *"Lets not do that anymore. Everyone keeps there price as is if already has a price."* Editing Measured Feet in Edit Customer used to raise a "Feet changed" re-quote card in Quotes every time. Now the footage is saved (bins, number series and warehouse still follow it) and the price on the record stands; only a customer with no price at all still gets the card, because it is the only thing that gets them priced. Address and sides changes still raise one, and a price typed on its own still asks. `feetRaisesRequote` in the Edit Customer save. The 14 open feet-changed cards were deleted from Quotes the same day at her request (quotes only; customers untouched).
+
 **Where Measured Feet comes from — the Measure Roof tool (rewritten 2026-08-27/28).**
 You trace the roofline on the **sky view** and nowhere else. Each dot is lettered
 A, B, C… and the footage is the distance between them on that one overhead

@@ -23112,10 +23112,10 @@ suite('Suite 65. Re-quotes have their own folder and update the customer');
        folder-names suite have each already been caught by. What must be true is that
        whatever raises a re-quote is inside the `!requoteBeingConverted` guard. */
     check('S65', 'applying a re-quote does not raise another one',
-      /if\(\([^)]*feetChanged[^)]*\) && !requoteBeingConverted\)/.test(body),
+      /if\(\([^)]*feetRaisesRequote[^)]*\) && !requoteBeingConverted\)/.test(body),
       'the re-quote in hand IS this change; raising another for it never terminates');
     check('S65', 'and a price change is never even asked about while one is being applied',
-      /if\(priceChanged && !feetChanged && !addressChanged && !requoteBeingConverted\)/.test(body),
+      /if\(priceChanged && !feetRaisesRequote && !addressChanged && !requoteBeingConverted\)/.test(body),
       'a dialog on top of a conversion is a question she has already answered');
 
     check('S65', 'and the re-quote closes itself once the record is saved',
@@ -29241,7 +29241,7 @@ suite('Suite 115. A price change asks');
     /const priceChanged = Number\(d\.housePrice \|\| 0\) !== Number\(newHousePrice \|\| 0\);/.test(body),
     'it has to compare against what was on the record, not against blank');
   check('S115', 'and only when nothing else has already decided',
-    /if\(priceChanged && !feetChanged && !addressChanged && !requoteBeingConverted\)/.test(body),
+    /if\(priceChanged && !feetRaisesRequote && !addressChanged && !requoteBeingConverted\)/.test(body),
     'the feet or the address moving raises one anyway, so a second question about the ' +
     'same edit is noise; and during a conversion the new price IS the answer');
   /* ⚠ REPOINTED FOR THE SAME REASON AS S65 ABOVE (2026-09-10) — it asserts that the
@@ -31184,11 +31184,23 @@ suite('Suite 108. The Edit Customer save, actually run');
     check('S108', 'an ordinary edit still saves and closes no card',
       !!plain.cust && !plain.writes.some(w => w.col === 'quotes' && w.op === 'update'),
       'opening somebody to fix a phone number must not close a card');
-    /* Changing the feet outside a re-quote RAISES one, which is the documented rule
-       and the reason requoteBeingConverted exists at all. */
-    check('S108', 'and changing the feet outside a re-quote raises one',
-      plain.writes.some(w => w.col === 'quotes' && w.op === 'add'),
-      'a new price has to go back to the customer for approval');
+    /* ⛔ REVERSED 2026-12-09 ([[QT-69]]). This used to assert that changing the feet
+       outside a re-quote RAISES one. Addie: "Lets not do that anymore. Everyone keeps
+       there price as is if already has a price." This fixture's customer has $600 on
+       file, so new feet now raise NOTHING — and an unpriced customer still does,
+       because that card is the only thing that ever gets them priced. */
+    check('S108', 'changing the feet on a customer who already has a price raises no re-quote',
+      !!plain.cust && !plain.writes.some(w => w.col === 'quotes' && w.op === 'add'),
+      'QT-69: everyone keeps their price as is if they already have one');
+    check('S108', 'and the new footage is still saved',
+      !!plain.cust && Number(plain.cust.payload.measuredFeet) === 400,
+      'only the quote card went; the feet still drive bins, number and warehouse');
+    const unpriced = await runSave({noRequote: true, cust: {housePrice: 0},
+      fields: {editCustHousePrice: ''}});
+    check('S108', 'but a customer with NO price still gets a re-quote when the feet change',
+      unpriced.writes.some(w => w.col === 'quotes' && w.op === 'add' &&
+        w.payload && w.payload.changed && w.payload.changed.what === 'feet'),
+      'the card is the only thing that gets an unpriced house priced');
     check('S108', 'and does not flag the warehouse',
       !!plain.cust && plain.cust.payload.needsLightRecycle !== true,
       'the recycle flag belongs to the re-quote choice, not to every save');
@@ -31235,7 +31247,10 @@ suite('Suite 108. The Edit Customer save, actually run');
     /* ⛔ THE SILENT HALF. A house tab moves the id rather than clearing it, so the
        write is perfectly well formed and lands on the wrong person. Nothing goes red,
        nobody is told, and the customer overwritten was not open on anybody's screen. */
-    const switched = await runSave({noRequote: true, moveIdTo: 'c999'});
+    /* Unpriced since [[QT-69]]: a customer WITH a price no longer raises a feet re-quote,
+       and this fixture needs one raised to prove whose id it carries. */
+    const switched = await runSave({noRequote: true, moveIdTo: 'c999',
+      cust: {housePrice: 0}, fields: {editCustHousePrice: ''}});
     check('S108', 'switching house tab mid-save does not write onto the sibling',
       !!switched.cust && switched.cust.id === 'c894',
       'this one throws nothing at all — it overwrites a customer nobody was editing');
