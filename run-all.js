@@ -5986,6 +5986,9 @@ suite('10a. Start New Season keeps the books');
     const checkSrc = checkStart === -1 ? '' : sectionFrom(admin, checkStart);
     const body = checkSrc.slice(checkSrc.indexOf('{') + 1, checkSrc.lastIndexOf('}'));
     check('season-reset', 'the Check First handler was found to run', !!body);
+    /* [[WH-51]] the report names how many have changes saved for next season — the REAL
+       rule is lifted, never stubbed, and run against an empty book so the counts above are unchanged. */
+    const nsLift = ['nextSeasonHasChanges', 'nextSeasonHouses'].map((n) => extractFn(admin, n) || '').join('\n') + '\n';
     if (body) {
       const els = {};
       const el = (id) => els[id] || (els[id] = { id: id, innerHTML: '', textContent: '', style: {} });
@@ -5995,11 +5998,11 @@ suite('10a. Start New Season keeps the books');
         totalArchive: 0, totalOwed: 100,
         noLongerNew: [{ id: 'a' }, { id: 'b' }, { id: 'c' }]
       };
-      new Function('ssnBuildPlan', 'document', 'esc', 'fmtMoney', body)(
+      new Function('ssnBuildPlan', 'document', 'esc', 'fmtMoney', 'jobAddresses', nsLift + body)(
         () => fakePlan,
         { getElementById: el },
         (s) => String(s == null ? '' : s),
-        (n) => '$' + (Number(n) || 0).toFixed(2));
+        (n) => '$' + (Number(n) || 0).toFixed(2), []);
       const html = (els.ssnReport || {}).innerHTML || '';
       check('season-reset', 'and the dry run says how many people that is',
         html.indexOf('3 customers stop counting as new members') !== -1,
@@ -6010,11 +6013,11 @@ suite('10a. Start New Season keeps the books');
          teaches the office to skip the report. */
       fakePlan.noLongerNew = [];
       els.ssnReport.innerHTML = '';
-      new Function('ssnBuildPlan', 'document', 'esc', 'fmtMoney', body)(
+      new Function('ssnBuildPlan', 'document', 'esc', 'fmtMoney', 'jobAddresses', nsLift + body)(
         () => fakePlan,
         { getElementById: el },
         (s) => String(s == null ? '' : s),
-        (n) => '$' + (Number(n) || 0).toFixed(2));
+        (n) => '$' + (Number(n) || 0).toFixed(2), []);
       check('season-reset', 'and stays quiet when nobody is affected',
         ((els.ssnReport || {}).innerHTML || '').indexOf('stop counting as new') === -1,
         'a nil line on every run is what trains people to stop reading the report');

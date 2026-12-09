@@ -96,6 +96,8 @@ module.exports = [
       { file: 'admin', el: 'editCustSaveBtn', where: 'Customers › All Customers', when: 'a customer record is saved',
         rules: ['A blank colour field means the build cannot be DONE yet, never that it is not OWED — clearing the flag here silently un-queued houses once.'] },
       { file: 'admin', el: 'whFindNotQueuedBtn', where: 'Warehouse › Tools', when: 'the office looks for houses nobody queued' },
+      { file: 'admin', fn: 'nextSeasonApplyUpdates', where: 'Customers › All Customers', when: 'Start New Season runs and a colour, wire or timer change saved for next season is put on the customer (WH-51)',
+        rules: ['Only turns it on — the same rules as the Edit Customer save, and a timer alone still goes to the timer lists.'] },
       { file: 'admin', fn: 'renderWarehouseQueue', where: 'Warehouse › Build', when: 'a bundle is marked built',
         rules: ['Marking one built clears only that house.'] },
       { file: 'admin', el: 'editCustBuildStayBtn', where: 'Customers › All Customers', when: 'Build Them A New Set is pressed',

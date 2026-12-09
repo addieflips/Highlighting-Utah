@@ -93,10 +93,13 @@ const portalSites = stampSites(funcs, 'portal');
    off on the grounds that a request typed in the warehouse is already on the warehouse's
    build list. Tidiness lost to the rule this file exists for: a colour change that reaches
    no list is silence, and the existing bin still has to be dealt with. */
-check('all three office colour-change stamps were found in admin.html',
-  officeSites.length === 3,
+/* ⭐ AND A FOURTH SINCE [[WH-51]] (2026-12-08): a colour change saved in Edit Customer for NEXT
+   season is put on the record by Start New Season (`nextSeasonApplyUpdates`), and that is an office
+   colour change like any other — stamped, flagged and copied. Written down again, never loosened. */
+check('all four office colour-change stamps were found in admin.html',
+  officeSites.length === 4,
   'found ' + officeSites.length + ' — the Edit Customer save, the All Customers row ' +
-  'panel and the warehouse request each have one. A matcher that has stopped matching ' +
+  'panel, the warehouse request and the next-season apply each have one. A matcher that has stopped matching ' +
   'reports no violations at all, which is the worst kind of green.');
 check('both portal colour-change stamps were found in functions/index.js',
   portalSites.length === 2,
