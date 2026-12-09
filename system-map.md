@@ -4828,6 +4828,7 @@ or a form somebody un-hid) saves nothing.
   day, change the number in that function and run-all Suite 452 with it.
 - **Only this form.** A member's re-quote from their own portal, and quotes the office raises,
   are untouched. A referral link still opens the page; it is not held until October (a remembered one lapses after 90 days).
+- **And the office has a switch** ([[QT-67]], 2026-12-08). Quotes tab, top right: **Website quotes: OPEN / CLOSED**. It writes `quotesOpen` on `siteContent/main` (the public document the page already listens to), so an open visitor's page follows it live. Once it has been set it wins over the date both ways; while nobody has touched it the October 1 date above still decides. Closed by the switch, the page promises no date ("not taking new quote requests right now") and the buttons read **Quotes closed**. `quotesSwitchState` in admin.html is the same rule, and run-all Suite 458 runs the two side by side.
 - Gates: run-all Suite 452 runs the date rule; `test/quotes-closed.spec.js` drives the real page
   on the closing day, 30 September 2027 and 1 October 2027. `test/referral-token.spec.js` runs
   with its clock set to 2 October 2027, since it submits the form.
