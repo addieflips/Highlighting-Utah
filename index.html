@@ -5345,14 +5345,23 @@ function renderCustomerInvoicePage(raw, opts){
     var dueCents = grossCents - centsOf(invCredits) - centsOf(invDeposit);
     var totalDue = Math.max(dueCents, 0) / 100;
     var isPaid = dueCents <= 0 && grossCents > 0;
+    /* ⭐ A BILL THAT CHARGES NOTHING OFFERS NO WAY TO PAY IT (2026-12-09). On 9 November a
+       customer pressed the card button twice on a balance of $0.00 and was shown "Something
+       went wrong starting the payment" — the server, rightly, answers "Nothing due to
+       charge." An invoice can exist and bill nothing (not priced yet, or a house whose bill
+       is on somebody else's account), and that is neither Paid in Full nor the synthetic
+       no-bill-yet record, so it fell through to Balance Due with every pay button showing.
+       ⚠ Its own state, said neutrally: this page cannot tell WHY nothing is billed, so it
+       claims neither that a bill is coming nor that one was paid. */
+    var nothingDue = dueCents <= 0 && !isPaid && !noInvoiceYet;
     document.getElementById('invName').textContent = displayName;
     document.getElementById('infoName').value = displayName;
     document.getElementById('infoPhone').value = record.phone ? formatPhoneDisplay(record.phone) : '';
     document.getElementById('infoEmail').value = record.email || '';
     var statusEl = document.getElementById('invStatus');
-    statusEl.textContent = noInvoiceYet ? 'No Bill Yet' : (isPaid ? 'Paid in Full' : 'Balance Due');
-    statusEl.style.background = noInvoiceYet ? '#EAF1FA' : (isPaid ? '#E6F2EA' : '#FDECEA');
-    statusEl.style.color = noInvoiceYet ? '#2B5C8A' : (isPaid ? '#2E6B3E' : '#E0574B');
+    statusEl.textContent = noInvoiceYet ? 'No Bill Yet' : (isPaid ? 'Paid in Full' : (nothingDue ? 'Nothing Due' : 'Balance Due'));
+    statusEl.style.background = (noInvoiceYet || nothingDue) ? '#EAF1FA' : (isPaid ? '#E6F2EA' : '#FDECEA');
+    statusEl.style.color = (noInvoiceYet || nothingDue) ? '#2B5C8A' : (isPaid ? '#2E6B3E' : '#E0574B');
     document.getElementById('invAmount').textContent = fmt(totalDue);
     /* Before the arrears notice, because a carried debt from LAST season genuinely is
        payable now — that notice must be the one that speaks if both could. */
@@ -5393,12 +5402,14 @@ function renderCustomerInvoicePage(raw, opts){
        payment to somebody who has not been priced yet is worse than showing
        them nothing. */
     document.getElementById('invPaidMsg').style.display = (isPaid && !noInvoiceYet) ? 'block' : 'none';
-    document.getElementById('payButtonsWrap').style.display = (isPaid || noInvoiceYet) ? 'none' : 'block';
+    document.getElementById('payButtonsWrap').style.display = (isPaid || noInvoiceYet || nothingDue) ? 'none' : 'block';
     var noBillEl = document.getElementById('invNoBillYet');
     if(noBillEl) noBillEl.style.display = noInvoiceYet ? 'block' : 'none';
 
     var tipRow = document.getElementById('invTipRow');
-    if(noInvoiceYet){
+    if(noInvoiceYet || nothingDue){
+      /* ⚠ THE TIP BOX GOES WITH THE BUTTONS. Left up on a $0.00 bill, a tip typed there makes
+         the charge non-zero and the server would take a tip-only payment. */
       tipRow.style.display = 'none';
     } else if(!isPaid){
       /* ⚠ WHAT IS ACTUALLY BEING CHARGED, NOT THE WHOLE BALANCE (fixed 2026-08-31).
