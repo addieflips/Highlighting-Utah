@@ -67685,6 +67685,21 @@ document.getElementById('editCustSaveBtn').addEventListener('click', async funct
        existingCustomerId, which is what makes the card show "Old house" and use
        the ReQuotes wording instead of the new-customer one. */
     const feetChanged = Number(d.measuredFeet || 0) !== Number(newMeasuredFeet || 0);
+    /* ⛔ NEW FEET ON A CUSTOMER WHO ALREADY HAS A PRICE RAISES NOTHING (2026-12-09,
+       [[QT-69]]). Addie, told the "feet changed" cards in Quotes were raised by the app
+       whenever somebody edited Measured Feet: "Lets not do that anymore. Everyone keeps
+       there price as is if already has a price." So the price on the record stands and
+       the new footage is simply saved — the bins, the number series and the warehouse
+       still follow it exactly as before; only the QUOTE CARD is gone.
+       ⚠ "ALREADY HAS A PRICE" IS THE OLD PRICE OR THE ONE TYPED IN THIS SAVE. Somebody
+       who types the new feet and a new price together has priced it themselves; and if
+       they changed the price too, the price question below still asks (it no longer
+       waits on feetChanged, because feet no longer decide anything here).
+       ⚠ A CUSTOMER WITH NO PRICE AT ALL STILL GETS A CARD — that card is the only thing
+       that ever gets them priced, and her rule is about people who HAVE one.
+       ⚠ AND THE ADDRESS AND SIDES TRIGGERS ARE UNTOUCHED; she asked about feet. */
+    const housePriceOnFile = Number(d.housePrice || 0) > 0 || Number(newHousePrice || 0) > 0;
+    const feetRaisesRequote = feetChanged && !housePriceOnFile;
     /* ⭐ A SIDE ADDED OR TAKEN AWAY IS A RE-QUOTE (2026-09-10, [[OPT-05]]). Addie: "if I
        choose a new side on someones house which should be multiple choose then it will
        send the house to requote indicating New Side."
@@ -67746,7 +67761,7 @@ document.getElementById('editCustSaveBtn').addEventListener('click', async funct
     const priceChanged = Number(d.housePrice || 0) !== Number(newHousePrice || 0);
     let priceWantsRequote = false;
     let priceRequoteNote = '';
-    if(priceChanged && !feetChanged && !addressChanged && !requoteBeingConverted){
+    if(priceChanged && !feetRaisesRequote && !addressChanged && !requoteBeingConverted){
       /* ⚠ SAVE IS SHUT WHILE THE QUESTION IS OPEN (2026-10-29, break-test H5). The
          popup sits over the form but both Save buttons stayed live, so a second press
          started a second save that asked again and wrote twice. Put back however the
@@ -67970,12 +67985,12 @@ document.getElementById('editCustSaveBtn').addEventListener('click', async funct
     }
     /* ⚠ NOT while a re-quote is being applied. The re-quote in hand IS this
        change; raising another for it is a loop the office cannot finish. */
-    if((feetChanged || addressChanged || sidesChanged || priceWantsRequote) && !requoteBeingConverted){
+    if((feetRaisesRequote || addressChanged || sidesChanged || priceWantsRequote) && !requoteBeingConverted){
       try{
         const already = quotesCache.find(function(q){
           return q.data.existingCustomerId === savingCustomerId && quoteStage(q.data) === 'new';
         });
-        const changeNote = feetChanged
+        const changeNote = feetRaisesRequote
           ? {what:'feet', oldFeet: Number(d.measuredFeet || 0), newFeet: Number(newMeasuredFeet || 0), oldPrice: Number(d.housePrice || 0)}
           : addressChanged
           ? {what:'address', oldAddress: String(d.address || '')}
