@@ -18055,9 +18055,40 @@ const MO_W = 640, MO_H = 420;
 const MO_LINE_COLOUR = '#E53935';
 /* MR-72: how close a learned line must be. Addie: "if it is only off by 3 feet then it's not a big deal and just add it." */
 const MO_MATCH_FT = 3;
+/* MR-84: her own photo of the house, uploaded or taken on her phone. Only a picture on our own
+   Cloudinary account is kept, so an outline can never point the customer's email at somebody else's address. */
+function manualOutlinePhotoUrl(u){
+  const v = String(u || '').trim();
+  return /^https:\/\/res\.cloudinary\.com\/[^\s"'<>\\]+$/.test(v) ? v : '';
+}
+/* Where a photo of w x h sits inside the 640 x 420 tracing frame (twice the size, so it stays sharp):
+   the whole photo, never stretched, never cropped, centred, with dark bars filling the rest. Lines
+   are fractions of the frame, so the frame is what the feet are worked out on (MR-74) - a stretched
+   photo would make a wall and a roof edge of the same length read differently. */
+const MO_PHOTO_W = MO_W * 2, MO_PHOTO_H = MO_H * 2;
+function manualOutlineFitBox(w, h){
+  if(!(w > 0) || !(h > 0)) return null;
+  const k = Math.min(MO_PHOTO_W / w, MO_PHOTO_H / h);
+  const dw = Math.round(w * k), dh = Math.round(h * k);
+  return {dx: Math.round((MO_PHOTO_W - dw) / 2), dy: Math.round((MO_PHOTO_H - dh) / 2), dw: dw, dh: dh};
+}
+async function manualOutlineFitPhoto(file){
+  const bmp = await createImageBitmap(file, {imageOrientation: 'from-image'});
+  const box = manualOutlineFitBox(bmp.width, bmp.height);
+  if(!box) throw new Error('that file is not a picture');
+  const canvas = document.createElement('canvas');
+  canvas.width = MO_PHOTO_W; canvas.height = MO_PHOTO_H;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#1B1B1B'; ctx.fillRect(0, 0, MO_PHOTO_W, MO_PHOTO_H);
+  ctx.drawImage(bmp, box.dx, box.dy, box.dw, box.dh);
+  const blob = await new Promise(function(res){ canvas.toBlob(res, 'image/jpeg', .9); });
+  if(!blob) throw new Error('the picture could not be made');
+  return blob;
+}
 function manualOutlineClean(o){
-  const views = {street: 1, sky: 1};
   const src = o && typeof o === 'object' ? o : {};
+  const photo = manualOutlinePhotoUrl(src.photo);
+  const views = {street: 1, sky: 1, photo: photo ? 1 : 0};
   const lines = [];
   (Array.isArray(src.lines) ? src.lines : []).forEach(function(ln){
     const pts = (Array.isArray(ln && ln.pts) ? ln.pts : []).filter(function(p){
@@ -18073,6 +18104,7 @@ function manualOutlineClean(o){
     lines.push(out);
   });
   const out = {view: views[src.view] ? src.view : 'street', zoom: MM_SKY_ZOOMS.indexOf(Number(src.zoom)) !== -1 ? Number(src.zoom) : 20, lines: lines};
+  if(photo) out.photo = photo;
   const cam = typeof manualOutlineCamClean === 'function' ? manualOutlineCamClean(src.cam) : null;
   if(cam) out.cam = cam;
   return out;
@@ -18090,6 +18122,9 @@ function manualOutlineLinePx(pts){
    (street with street; from above at the same zoom), because the two are different scales. */
 function manualOutlineRefs(quotes, view, zoom, skipQuoteId){
   const refs = [];
+  /* MR-84: every photo of hers is its own camera and distance, so another quote's photo says nothing
+     about this one - only a line typed on THIS photo sets its feet (MR-74). */
+  if(view === 'photo') return refs;
   (quotes || []).forEach(function(q){
     if(!q || q.id === skipQuoteId || !q.data || !q.data.manualOutline) return;
     const o = manualOutlineClean(q.data.manualOutline);
@@ -18174,9 +18209,16 @@ function manualOutlinePhotos(photos, url){
 }
 async function manualOutlinePicture(address, out){
   if(!out || !out.lines || !out.lines.length || !String(address || '').trim()) return {error: 'nothing'};
-  const urls = manualMeasureHouseUrls(address, out.zoom, out.view === 'street' ? out.cam : null);
-  const r = await rmFetchStatic(urls[out.view === 'sky' ? 'sky' : 'street']);
-  if(!r.blob) return {error: r.error === 'nokey' ? 'no maps key is set' : 'Google has no picture for this address'};
+  let r;
+  if(out.view === 'photo'){
+    /* MR-84: her own photo, already fitted to the frame when it was uploaded. */
+    try{ const res = await fetch(out.photo); r = res.ok ? {blob: await res.blob()} : {}; }catch(err){ r = {}; }
+    if(!r.blob) return {error: 'your photo could not be loaded again'};
+  } else {
+    const urls = manualMeasureHouseUrls(address, out.zoom, out.view === 'street' ? out.cam : null);
+    r = await rmFetchStatic(urls[out.view === 'sky' ? 'sky' : 'street']);
+    if(!r.blob) return {error: r.error === 'nokey' ? 'no maps key is set' : 'Google has no picture for this address'};
+  }
   const bmp = await createImageBitmap(r.blob);
   const canvas = document.createElement('canvas');
   canvas.width = bmp.width; canvas.height = bmp.height;
@@ -18200,7 +18242,7 @@ async function manualOutlineSendPicture(item, address, out){
   const updates = quotePhotoUpdates(manualOutlinePhotos(before, url));
   await updateDoc(doc(db, 'quotes', item.id), updates);
   Object.assign(item.data, updates);
-  return url ? 'The numbered outline picture is on the quote\'s photos, so it goes in their quote email.' : 'The outline picture was taken off the quote\'s photos.';
+  return url ? 'The outline picture is on the quote\'s photos, so it goes in their quote email.' : 'The outline picture was taken off the quote\'s photos.';
 }
 /* MR-73: what Save does with the line feet. On the card (inline) a complete set of line feet becomes
    the quote's Estimated Feet in the same write as the outline, so the price on the card follows;
@@ -18307,10 +18349,13 @@ function mountManualOutline(host, quoteId, address, opts){
   let current = ws.current;
   const overlay = host;
   overlay.innerHTML = ''+
-    '<div style="font-size:12.5px; color:var(--slate); margin-bottom:8px;">Click along the roofline to draw a line, then press Finish this line. Type the feet of one line you are sure of (a garage door is about 16 ft, or the front edge) and the other lines on this picture are worked out from it. With nothing typed here yet, a line within '+MO_MATCH_FT+' ft of one you typed on an earlier quote is filled in.</div>'+
+    '<div style="font-size:12.5px; color:var(--slate); margin-bottom:8px;">Trace Google\'s picture, or press Use my own photo to upload one or take one on your phone. Click along the roofline to draw a line, then press Finish this line. Type the feet of one line you are sure of (a garage door is about 16 ft, or the front edge) and the other lines on this picture are worked out from it. With nothing typed here yet, a line within '+MO_MATCH_FT+' ft of one you typed on an earlier quote is filled in.</div>'+
     '<div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px;">'+
       '<button type="button" class="btn btn-outline" data-moview="street">From the street</button>'+
       '<button type="button" class="btn btn-outline" data-moview="sky">From above</button>'+
+      '<button type="button" class="btn btn-outline" data-moview="photo">My photo</button>'+
+      '<button type="button" class="btn btn-outline" id="moPhoto" title="Upload a picture of the house, or take one with your phone, and trace on it.">Use my own photo</button>'+
+      '<input type="file" id="moPhotoFile" accept="image/*" style="display:none;">'+
       '<button type="button" class="btn btn-outline" id="moZoom">Zoom out</button>'+
       '<button type="button" class="btn btn-outline" id="moMove" title="Walk along the street and turn until the house is clear, then freeze it.">Move around</button>'+
       '<span style="flex:1"></span>'+
@@ -18340,6 +18385,7 @@ function mountManualOutline(host, quoteId, address, opts){
   function guessFor(line){
     const px = manualOutlineLinePx(line.pts);
     const g = manualOutlineScaleGuess(px, ownTyped()) || manualOutlineGuess(px, manualOutlineRefs(quotesCache, st.view, st.zoom, quoteId));
+    /* MR-84: on her own photo nothing is filled in until she types one line on it. */
     if(g){ line.feet = manualOutlineTo5(g.feet); line.feetBy = 'auto'; line.feetHow = g.how === 'scale' ? 'scale' : 'match'; }
     else { delete line.feet; delete line.feetBy; delete line.feetHow; }
   }
@@ -18378,6 +18424,8 @@ function mountManualOutline(host, quoteId, address, opts){
     $('moSvg').innerHTML = manualOutlineSvg(st.lines, current);
     overlay.querySelectorAll('[data-moview]').forEach(function(b){ b.classList.toggle('btn-gold', b.dataset.moview === st.view); b.classList.toggle('btn-outline', b.dataset.moview !== st.view); });
     $('moZoom').style.display = st.view === 'sky' ? '' : 'none';
+    overlay.querySelector('[data-moview="photo"]').style.display = st.photo ? '' : 'none';
+    $('moPhoto').textContent = st.photo ? 'Use a different photo' : 'Use my own photo';
     $('moZoom').textContent = st.zoom <= MM_SKY_ZOOMS[MM_SKY_ZOOMS.length - 1] ? 'Zoom in' : 'Zoom out';
     $('moMove').style.display = st.view === 'street' ? '' : 'none';
     $('moMove').textContent = live ? 'Freeze this view' : 'Move around';
@@ -18385,10 +18433,20 @@ function mountManualOutline(host, quoteId, address, opts){
     $('moSvg').style.display = live ? 'none' : '';
     drawFeet();
   }
-  function picKey(){ return st.view + '|' + st.zoom + '|' + address + '|' + (st.view === 'street' && st.cam ? JSON.stringify(st.cam) : ''); }
+  function picKey(){ return st.view + '|' + st.zoom + '|' + address + '|' + (st.view === 'street' && st.cam ? JSON.stringify(st.cam) : '') + (st.view === 'photo' ? st.photo : ''); }
   async function loadPic(){
     const key = picKey();
     if(ws.pic && ws.pic.key === key && ws.pic.node){ pic.innerHTML = ''; pic.appendChild(ws.pic.node); return; }
+    if(st.view === 'photo'){
+      const img = document.createElement('img');
+      img.alt = 'Your photo of the house';
+      img.style.cssText = 'width:100%; height:100%; display:block;';
+      img.onerror = function(){ if(img.isConnected) pic.textContent = 'Your photo could not be loaded. Press Use a different photo to add it again.'; };
+      img.src = st.photo;
+      pic.innerHTML = ''; pic.appendChild(img);
+      ws.pic = {key: key, node: img};
+      return;
+    }
     const u = manualMeasureHouseUrls(address, st.zoom, st.view === 'street' ? st.cam : null);
     await manualMeasureShow(pic, st.view === 'sky' ? u.sky : u.street, st.view === 'sky' ? 'The house from above' : 'The house from the street');
     const img = pic.querySelector('img');
@@ -18448,6 +18506,34 @@ function mountManualOutline(host, quoteId, address, opts){
   overlay.querySelectorAll('[data-moview]').forEach(function(b){
     b.addEventListener('click', function(){ if(b.dataset.moview !== st.view) changePicture(function(){ st.view = b.dataset.moview; }); });
   });
+  /* MR-84: Addie, "is there a way I can take a picture add it and then mark it up from there instead and
+     it will add feet and everything". On a phone the picker offers the camera as well as the library.
+     The photo is fitted into the tracing frame (never stretched) and uploaded once, then traced exactly
+     like Google's pictures: the one-sure-line feet, the nearest 5, and the red picture for the customer. */
+  $('moPhoto').addEventListener('click', function(){
+    if((st.lines.length || current.length) && !confirm('Changing the picture clears the lines drawn on this one. Go ahead?')) return;
+    $('moPhotoFile').value = '';
+    $('moPhotoFile').click();
+  });
+  $('moPhotoFile').addEventListener('change', async function(){
+    const f = this.files && this.files[0];
+    if(!f) return;
+    const btn = $('moPhoto');
+    btn.disabled = true;
+    $('moStatus').textContent = 'Adding your photo…';
+    try{
+      const url = manualOutlinePhotoUrl(await uploadOneToCloudinary(new File([await manualOutlineFitPhoto(f)], 'house-photo.jpg', {type: 'image/jpeg'})));
+      if(!url) throw new Error('the upload gave back no picture');
+      st.lines = []; current = []; live = null; reopen = null;
+      st.photo = url; st.view = 'photo';
+      draw(); loadPic();
+      $('moStatus').textContent = 'Your photo is in. Trace it, and type the feet of one line you are sure of.';
+    }catch(err){
+      console.error('Could not add the photo to trace:', err);
+      $('moStatus').textContent = 'Could not add your photo — ' + ((err && err.message) || err);
+    }
+    btn.disabled = false;
+  });
   $('moZoom').addEventListener('click', function(){
     changePicture(function(){ const i = MM_SKY_ZOOMS.indexOf(st.zoom); st.zoom = MM_SKY_ZOOMS[(i + 1) % MM_SKY_ZOOMS.length]; });
   });
@@ -18467,7 +18553,7 @@ function mountManualOutline(host, quoteId, address, opts){
   $('moClose').addEventListener('click', close);
   $('moSave').addEventListener('click', async function(){
     finishLine();
-    const out = manualOutlineClean({view: st.view, zoom: st.zoom, lines: st.lines, cam: st.cam});
+    const out = manualOutlineClean({view: st.view, zoom: st.zoom, lines: st.lines, cam: st.cam, photo: st.photo});
     const plan = manualOutlineSavePlan(out, !!opts.inline);
     this.disabled = true;
     $('moStatus').textContent = 'Saving…';
