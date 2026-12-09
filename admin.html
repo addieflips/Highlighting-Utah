@@ -19697,9 +19697,9 @@ function renderQuoteRows(filtered){
       }, quoteFirstSentStamp(d)));
       quoteSendResults.set(id, {ok:true, text:'\u2713 Sent to ' + d.email + '. Chasing is automatic from here.' +
         (quoteUsedBuiltInBody ? ' Used the built-in ' + (isRequote(d) ? 're-quote' : 'quote') + ' wording \u2014 there is no template called \u201C' + tmplName + '\u201D. Pick one in Quote email settings to use your own.' : '')});
-      followQuoteToItsStage(id, {quoteSentAt: quoteSentNowStamp(), quoteManuallySent: true});
+      followQuoteToItsStage(id, {quoteSentAt: quoteSentNowStamp(), quoteManuallySent: true}, {stayOnTab:true});
       repaintQuoteSendResults();
-      toast('Quote sent to ' + d.email + '.');
+      toast('Quote sent to ' + d.email + '.' + quoteMovedToText(id));
     } catch(err){
       const msg = 'Send failed: ' + (err && (err.text || err.message) ? (err.text || err.message) : 'check your Email Setup.');
       quoteSendResults.set(id, {ok:false, text: msg});
@@ -19848,8 +19848,8 @@ function renderQuoteRows(filtered){
           await updateDoc(doc(db,'quotes', id), Object.assign({
             quoteSentAt: serverTimestamp(), quoteManuallySent: true, quoteManuallySentAt: serverTimestamp()
           }, quoteFirstSentStamp(d)));
-          followQuoteToItsStage(id, {quoteSentAt: quoteSentNowStamp(), quoteManuallySent: true});
-          toast('Sent using the ' + tmplName + ' template.');
+          followQuoteToItsStage(id, {quoteSentAt: quoteSentNowStamp(), quoteManuallySent: true}, {stayOnTab:true});
+          toast('Sent using the ' + tmplName + ' template.' + quoteMovedToText(id));
         }
         /* Recorded rather than just written to the screen, because the write
            above triggers a re-render that throws this element away. */
@@ -20059,10 +20059,28 @@ function renderQuoteRows(filtered){
     const now = new Date();
     return {toDate: function(){ return now; }};
   }
-  function followQuoteToItsStage(id, patch){
+  /* ⭐ THE QUOTE MOVES, THE OFFICE DOES NOT ([[QT-68]], 2026-12-08). Addie: "instead of
+     going to awaiting response everytime we send email can the person we quoted move to
+     awaiting response and not us". Sending a quote (the Send button, the email box, or
+     Mark as sent) used to switch the whole tab to Awaiting Response, so after every send
+     she had to click back to Quotes to price the next one. A send passes {stayOnTab:true}:
+     the card is still filed straight away (the cache is patched, so it never sits in the
+     wrong tab waiting for the snapshot), but the tab she is working in stays put, and the
+     toast says where the card went so it does not read as the send having eaten it.
+     ⚠ ONLY THE SENDS. Pricing, approving, archiving still follow the card, as before. */
+  function quoteMovedToText(id){
+    const item = quotesCache.find(q => q.id === id);
+    if(!item) return '';
+    const f = quoteFolder(item.data);
+    if(f === quoteStageFilter) return '';
+    const names = {new:'Quotes', send:'Awaiting Response', form:'Ready to Convert', closed:'Closed'};
+    return names[f] ? ' Moved to ' + names[f] + '.' : '';
+  }
+  function followQuoteToItsStage(id, patch, opts){
     const item = quotesCache.find(q => q.id === id);
     if(!item) return;
     Object.assign(item.data, patch);
+    if(opts && opts.stayOnTab){ renderQuotesList(); return; }
     /* quoteFolder, not quoteStage, so the card is sent to the tab the LIST will file it
        in — sending it to a tab it is not in is the disappearing-card bug this whole
        function exists to prevent. (Since [[QT-59]] the two agree, and this is what keeps
@@ -20468,8 +20486,8 @@ function renderQuoteRows(filtered){
         const markedItem = quotesCache.find(q => q.id === id);
         await updateDoc(doc(db,'quotes', id), Object.assign({quoteManuallySent: true, quoteManuallySentAt: serverTimestamp()},
           quoteFirstSentStamp(markedItem && markedItem.data)));
-        followQuoteToItsStage(id, {quoteManuallySent: true});
-        toast('Marked as sent.');
+        followQuoteToItsStage(id, {quoteManuallySent: true}, {stayOnTab:true});
+        toast('Marked as sent.' + quoteMovedToText(id));
       } catch(err){
         toast('Something went wrong — try again.');
       }
