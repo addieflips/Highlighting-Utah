@@ -48238,7 +48238,7 @@ suite('263. Priced is not sent - the card stays in Quotes');
     check('S263', 'and the local stamp is shaped like the Timestamp it stands in for',
       /function quoteSentNowStamp\(\)\{[\s\S]{0,200}toDate/.test(rows),
       'daysSince and fmtDate both call .toDate() on it');
-    /* ⭐ [[QT-67]] — THE CARD MOVES, THE OFFICE STAYS. RUN, not matched: the function is lifted
+    /* ⭐ [[QT-68]] — THE CARD MOVES, THE OFFICE STAYS. RUN, not matched: the function is lifted
        and called against a fake cache, and the tab she is on must not change on a send. */
     {
       const fSrc = extractFn(rows, 'followQuoteToItsStage') || '';
@@ -48251,11 +48251,11 @@ suite('263. Priced is not sent - the card stays in Quotes');
           'followQuoteToItsStage("a", {quoteManuallySent:true}); return {stayed:stayed, msg:msg, r1:r1, followed:quoteStageFilter};'
         )(function(d){ return d.quoteManuallySent ? 'send' : 'new'; });
       } catch(e){ out = {err: String(e)}; }
-      check('S263', 'QT-67: a send files the card but leaves the office on its own tab',
+      check('S263', 'QT-68: a send files the card but leaves the office on its own tab',
         !!out && out.stayed === 'new' && out.r1 === 1, JSON.stringify(out));
-      check('S263', 'QT-67: and the toast says where the card went',
+      check('S263', 'QT-68: and the toast says where the card went',
         !!out && out.msg === ' Moved to Awaiting Response.', JSON.stringify(out));
-      check('S263', 'QT-67: without stayOnTab the tab still follows the card (pricing, approving)',
+      check('S263', 'QT-68: without stayOnTab the tab still follows the card (pricing, approving)',
         !!out && out.followed === 'send', JSON.stringify(out));
     }
   }
@@ -71023,6 +71023,42 @@ suite('452. Public site - the quote form is closed until 1 October 2027 and open
     /if\(hash !== '\/quote' \|\| quotesClosedNow\(\)\) return;/.test(extractFn(idx451, 'refreshReferralBanner') || ''));
   check('S452', 'only buttons are relabelled - links inside sentences keep their words',
     /document\.querySelectorAll\('a\.btn\[href="#\/quote"\]'\)/.test(apply));
+}
+
+suite('458. Website quotes - an office switch opens or closes the public form, and wins over the date (QT-67)');
+{
+  /* Addie: "we should be able to close our quotes on the admin page with just a switch and turn it
+     back on." Both copies of the rule are RUN over the same inputs, then the wiring is read. */
+  const idx458 = read('index.html');
+  const pub = extractFn(idx458, 'quotesClosedNow') || '';
+  const off = extractFn(admin, 'quotesSwitchState') || '';
+  check('S458', 'both copies of the rule are findable', !!pub && !!off);
+  if (pub && off) {
+    const closedFn = new Function(pub + '\nreturn quotesClosedNow;')();
+    const stateFn = new Function(off + '\nreturn quotesSwitchState;')();
+    const days = [new Date(2026, 11, 8), new Date(2027, 8, 30, 23, 59), new Date(2027, 9, 1), new Date(2028, 0, 2)];
+    let agree = true, onWins = true, offWins = true;
+    [undefined, null, 'yes', true, false].forEach(flag => days.forEach(d => {
+      closedFn._open = (flag === true || flag === false) ? flag : undefined;
+      const pubClosed = closedFn(d);
+      if (pubClosed !== !stateFn(flag, d).open) agree = false;
+      if (flag === true && pubClosed) onWins = false;
+      if (flag === false && !pubClosed) offWins = false;
+    }));
+    closedFn._open = undefined;
+    check('S458', 'RUN: the website and the admin switch agree on every day and every switch value', agree);
+    check('S458', 'RUN: switched ON is open even in the closed months', onWins);
+    check('S458', 'RUN: switched OFF is closed even after 1 October', offWins);
+    check('S458', 'RUN: never touched, the QT-66 date still decides', closedFn(new Date(2026, 11, 8)) === true && closedFn(new Date(2027, 9, 2)) === false);
+  }
+  check('S458', 'the website reads quotesOpen off the public siteContent document and re-applies',
+    /quotesClosedNow\._open = qOpen;\s*applyQuotesClosed\(\);/.test(idx458));
+  check('S458', 'the switch is held on the function, not a var a first navigate() reads as undefined',
+    !/var\s+quotesOpen\b/.test(idx458));
+  check('S458', 'the admin switch exists on the Quotes tab', /<input type="checkbox" id="quotesOpenSwitch"/.test(admin));
+  check('S458', 'the admin switch writes quotesOpen to siteContent/main',
+    /setDoc\(doc\(db,'siteContent','main'\), \{ quotesOpen: want/.test(admin));
+  check('S458', 'a failed write puts the box back', /box\.checked = !want;/.test(admin));
 }
 
 suite('453. Measure Roof - your feet by eye set the price and teach the tool (MR-60)');
