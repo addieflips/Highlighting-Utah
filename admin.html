@@ -45525,7 +45525,11 @@ function showMapPreview(containerId, lat, lng, label){
     try{ box.scrollIntoView({block: 'nearest', behavior: 'smooth'}); }catch(err){ /* an old browser without options still drew the message */ }
     return;
   }
-  if(box.querySelector('.map-preview-placeholder')) box.innerHTML = '';
+  /* ⭐ 2026-12-09, Addie on the Quotes page: the map on the right stayed EMPTY from the second address on.
+     The "Locating…" line replaces what is in the box, which throws away the map Google drew there, and the
+     next address then moved that thrown-away map, so nothing showed. A placeholder in the box means the
+     old map is gone, so it is made again. */
+  if(box.querySelector('.map-preview-placeholder')){ box.innerHTML = ''; mapPreviewInstances[containerId] = null; }
   try{ box.scrollIntoView({block: 'nearest', behavior: 'smooth'}); }catch(err){ /* an old browser without options still gets the map */ }
   if(mapPreviewInstances[containerId] && !mapsInstanceIsCurrent(mapPreviewInstances[containerId].map)){
     mapPreviewInstances[containerId] = null;

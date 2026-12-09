@@ -69104,6 +69104,30 @@ suite('388. An address always opens a map');
   check('S388', 'a house with no pin is told so and still offered Google Maps',
     /locate this address/.test(noPin.box.innerHTML) && /maps\.google\.com/.test(noPin.box.innerHTML) && opened.length === 1);
 
+  /* 2026-12-09, Addie on the Quotes page: from the second address on the map box stayed empty. The
+     "Locating..." line replaced the box's contents (Google's drawing with it) and the old map was moved
+     instead of being made again. */
+  {
+    const made = [];
+    const g2 = {maps: {
+      Map: function(el, o){ made.push(o); el.innerHTML = '<div class="gm">map</div>'; this.setCenter = function(){}; this.setZoom = function(){}; },
+      Marker: function(){ this.setMap = function(){}; }, SymbolPath: {CIRCLE: 0}
+    }};
+    const box = {innerHTML: '', scrollIntoView: function(){},
+      querySelector: function(sel){ return sel === '.map-preview-placeholder' && this.innerHTML.indexOf('map-preview-placeholder') !== -1 ? {} : null; }};
+    const doc = {getElementById: () => box};
+    const inst = {};
+    const fns = new Function('window', 'document', 'esc', 'mapPreviewInstances', 'google', 'mapsInstanceIsCurrent',
+      src + ';return {showMapPreview};')({google: g2}, doc, esc, inst, g2, () => true);
+    fns.showMapPreview('quoteListMap', 40.39, -111.85, 'A');
+    box.innerHTML = '<div class="map-preview-placeholder">Locating…</div>';
+    fns.showMapPreview('quoteListMap', 40.4, -111.8, 'B');
+    check('S388', 'a map wiped by the Locating line is made again, so the second address shows (blank-box fix)',
+      made.length === 2 && box.innerHTML.indexOf('gm') !== -1);
+    fns.showMapPreview('quoteListMap', 40.41, -111.81, 'C');
+    check('S388', 'and a map still on the page is moved, not made again', made.length === 2);
+  }
+
   /* The by-address door decides before its await, or the new tab is a blocked popup. */
   const byAddr = extractFn(admin, 'showMapPreviewByAddress') || '';
   check('S388', 'the quote-card door checks for the library BEFORE it awaits the geocoder',
