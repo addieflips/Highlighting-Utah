@@ -47102,7 +47102,7 @@ suite('257. Measure Roof - the drawing is saved, not just the number');
          with a bare ReferenceError rather than failing a named check. */
       'let rmCalibration=null;' + LF_ +
       /* Her pieces by eye (MR-60), saved beside the trace. */
-      'let rmEyePieces=[];' + LF_ +
+      'let rmEyePieces=[]; let rmStreetDots=[], rmStreetBand=0, rmSavedView=null;' + LF_ +
       /* ⚠ AND THE SKY OFFSET, for the same reason. It is recorded in the saved
          drawing and set (never re-applied) on the way back in, so a sandbox
          without it dies with a bare ReferenceError instead of failing by name. */
@@ -47132,6 +47132,7 @@ suite('257. Measure Roof - the drawing is saved, not just the number');
       ' corners:function(cs){ if(cs) rmCorners=cs; return rmCorners; },' +
       ' peaks:function(ps){ if(ps) rmPeaks=ps; return rmPeaks; },' +
       ' band:function(){ return rmCurrentBand; },' +
+      ' street:function(ds){ if(ds) rmStreetDots=ds; return rmStreetDots; }, view:function(){ return rmSavedView; },' +
       ' photo:function(f){ rmPhotoExtraFeet=f; }};';
     assertSandbox('S257', 'measurement round-trip', BODY, admin,
       ['rmCamOnRoad', 'rmDatum', 'rmCurrentGrade', 'rmClearDrawing', 'rmSyncSky',
@@ -47177,6 +47178,16 @@ suite('257. Measure Roof - the drawing is saved, not just the number');
       'Firestore refuses undefined: ' + undef.join(', '));
     check('S257', 'the saved shape names its own version',
       saved.version === 2, 'without it a later shape change cannot tell the two apart');
+    /* [[MR-69]] the front picture's marks go out with the drawing and come back */
+    {
+      api.street([{e: 0.1, n: 0.99, u: 0.05, band: 0, pano: 'P1'}, {e: 0.2, n: 0.97, u: 0.1, band: 0, pano: 'P1'}]);
+      const withMarks = api.doc();
+      check('S257', 'RUN: the front picture marks are saved', withMarks.streetMarks.length === 2 && withMarks.streetMarks[0].pano === 'P1');
+      api.street([]);
+      api.restore(Object.assign({}, withMarks, {pano: {id: 'P1', heading: 40, pitch: 5, zoom: 2}}));
+      check('S257', 'RUN: and come back on reopen, with the view they were placed on',
+        api.street().length === 2 && api.street()[1].u === 0.1 && api.view() && api.view().id === 'P1');
+    }
 
     /* ---- the round trip ----------------------------------------------- */
     api.box({});
@@ -71339,4 +71350,44 @@ suite('457. Measure Roof - Automatic or Manual, and peaks on the quote card (MR-
   check('S457', 'MR-68: Feet, Difficulty, Peaks and the estimate sit on the card face, above the closed Pricing & Approval bar',
     q !== -1 && /class="quoteFeetInput"/.test(seg) && /class="quoteGradeSelect"/.test(seg) && /class="quotePeaksInput"/.test(seg) && /Estimated Price:/.test(seg) &&
     (admin.match(/class="quoteGradeSelect"/g) || []).length === 1 && (admin.match(/class="quotePeaksInput"/g) || []).length === 1);
+}
+
+/* ======================================================================
+ * 459. MEASURE ROOF - TURN THE FRONT PICTURE WHILE MARKING, AND THE MARKS ARE SAVED ([[MR-69]], 2026-12-08)
+ * ==================================================================== */
+suite('459. Measure Roof - the front picture turns while marking, and its marks are saved (MR-69)');
+{
+  /* Addie: "Is there a way I can measure it and then trace it and it saves but I can adjust
+     how I'm looking at the picture then trace it?" */
+  const turnSrc = extractFn(admin, 'rmDragTurnPov');
+  const fovSrc = extractFn(admin, 'rmFovDeg');
+  check('S459', 'the drag-to-turn rule is findable', !!turnSrc && !!fovSrc);
+  if(turnSrc && fovSrc){
+    const turn = new Function(fovSrc + String.fromCharCode(10) + turnSrc + ' return rmDragTurnPov;')();
+    const start = {heading: 90, pitch: 0, zoom: 1};   /* 90 degrees across */
+    const r1 = turn(start, 100, 0, 900);
+    check('S459', 'RUN: dragging right turns the camera left, so the house follows the hand', Math.abs(r1.heading - 80) < 1e-9, JSON.stringify(r1));
+    const r2 = turn(start, 0, 300, 900);
+    check('S459', 'RUN: dragging down tips the view up', Math.abs(r2.pitch - 30) < 1e-9, JSON.stringify(r2));
+    check('S459', 'RUN: the tip stops short of straight up', turn(start, 0, 99999, 900).pitch === 85);
+    check('S459', 'RUN: the heading wraps round past north', Math.abs(turn({heading: 5, pitch: 0, zoom: 1}, 100, 0, 900).heading - 355) < 1e-9);
+    check('S459', 'RUN: zoomed in, the same drag turns less', turn({heading: 90, pitch: 0, zoom: 2}, 100, 0, 900).heading > r1.heading);
+  }
+  const startTurn = admin.indexOf("getElementById('rmPanoLock').addEventListener('mousedown'");
+  const markClick = admin.indexOf("getElementById('rmPanoLock').addEventListener('click'");
+  check('S459', 'a press on the front picture starts a turn, and a click still places a mark', startTurn > 0 && markClick > startTurn);
+  const clickBody = markClick > 0 ? admin.slice(markClick, admin.indexOf('rmAddStreetDot(', markClick)) : '';
+  check('S459', 'a drag does not also drop a mark where it let go', /if\(rmPanoTurnSwallowClick\)\{ rmPanoTurnSwallowClick = false; return; \}/.test(clickBody));
+  check('S459', 'shift still belongs to dragging a dot', /if\(e\.shiftKey \|\| e\.button !== 0 \|\| !rmPano\) return;/.test(admin));
+  const doc = extractFn(admin, 'rmMeasurementDoc') || '';
+  check('S459', 'the marks are saved with the drawing, each with its own photo', /streetMarks: rmStreetDots\.map/.test(doc) && /pano: String\(d\.pano/.test(doc));
+  check('S459', 'and the photo and angle they were placed on', /pano: pano \|\| null/.test(doc));
+  const rest = extractFn(admin, 'rmRestoreMeasurement') || '';
+  check('S459', 'reopening puts the marks back', /m\.streetMarks\.forEach/.test(rest) && /rmStreetDots\.push/.test(rest));
+  check('S459', 'and a new mark starts a new strand rather than joining an old one', /rmStreetBand = rmStreetDots\.reduce/.test(rest));
+  check('S459', 'and remembers the view they were placed on', /rmSavedView = \(m\.pano && m\.pano\.id\) \? m\.pano : null/.test(rest));
+  check('S459', 'the front picture reopens on that photo when Google still has it', /getPanorama\(\{pano: saved\.id\}/.test(admin) && /if\(st2 !== 'OK'\)\{ frontView\(\); return; \}/.test(admin));
+  const forget = extractFn(admin, 'rmForgetLastHouse') || '';
+  check('S459', 'the next house does not inherit the last one\'s view', /rmSavedView = null/.test(forget));
+  check('S459', 'the marks still measure nothing', !/rmStreetDots/.test(extractFn(admin, 'rmTotals') || ''));
 }
