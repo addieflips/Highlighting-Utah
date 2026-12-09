@@ -16713,7 +16713,7 @@ document.getElementById('qBuildTestBtn').addEventListener('click', async functio
    the admin page with just a switch and turn it back on." Writes `quotesOpen` to siteContent/main,
    the public document index.html already listens to, so a visitor's open page follows it live.
    ⚠ UNSET MEANS THE QT-66 DATE STILL DECIDES (closed until 1 October 2027); `quotesSwitchState`
-   is the same rule as index.html's `quotesClosedNow`, and run-all Suite 454 runs the two together.
+   is the same rule as index.html's `quotesClosedNow`, and run-all Suite 458 runs the two together.
    ⚠ ONLY THE PUBLIC FORM. Quotes added by hand here and members' portal re-quotes are untouched. */
 function quotesSwitchState(flag, now){
   if(flag === true) return { open: true, bySwitch: true };
