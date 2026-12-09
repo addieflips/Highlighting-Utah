@@ -40756,13 +40756,25 @@ function rmFeetToSave(){
   if(eye > 0) return Math.round(eye);
   return Math.round(rmTotals().all * RM_FEET_MULTIPLIER);
 }
+/* ⭐ MR-80: Addie, "manual is were I add feet by eye and automatic is when all those feet I added by eye
+   gets affected and it learns from the manual to apply this." The feet on a Manual outline ARE her eye:
+   they count only when every line on it has feet (a half-finished outline is not an answer). Each line
+   is one piece, so a whole peak drawn as one line with its feet typed is one piece. */
+function manualOutlineEyePieces(outline){
+  const lines = outline && Array.isArray(outline.lines) ? outline.lines : [];
+  if(!lines.length || lines.some(function(l){ return !(Number(l && l.feet) > 0); })) return [];
+  return lines.map(function(l){ return Number(l.feet); });
+}
 function rmEyeCalibration(quotes, skipId){
   const ratios = [];
   (quotes || []).forEach(function(q){
     if(!q || q.id === skipId) return;
     const m = q.data && q.data.measurement;
     if(!m) return;
-    const eye = Number(m.eyeFeet), traced = Number(m.tracedFeet);
+    /* MR-80: no "by eye" box filled in Automatic, but a finished Manual outline on the same quote is her eye. */
+    let eye = Number(m.eyeFeet);
+    if(!(eye > 0)) eye = rmEyeTotal(manualOutlineEyePieces(q.data.manualOutline));
+    const traced = Number(m.tracedFeet);
     if(!(eye > 0) || !(traced >= 10)) return;
     const r = eye / traced;
     if(r < 1/3 || r > 3) return;
@@ -41411,6 +41423,13 @@ async function rmLoadAddress(){
      offset it was traced under, and inheriting a neighbour's over the top of it
      would move every restored line off the house it was drawn on. */
   rmApplyManualHandoff();
+  /* MR-80: a finished Manual outline fills the "by eye" box when nothing else has, so her feet price
+     the house here too and the save keeps them beside the trace for the learning. */
+  if(!(rmEyeTotal(rmEyePieces) > 0)){
+    const oq = (typeof quotesCache !== 'undefined' ? quotesCache : []).find(function(q){ return q.id === rmQuoteId; });
+    const op = oq ? manualOutlineEyePieces(oq.data.manualOutline) : [];
+    if(op.length) rmSetEyePieces(op);
+  }
   rmSetDrawing(false);   /* [[MR-61]]: the locks and hint follow whatever the restore decided */
   rmRenderResults();
   status.textContent = restoredCount

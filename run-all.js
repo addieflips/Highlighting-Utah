@@ -71095,7 +71095,7 @@ suite('453. Measure Roof - your feet by eye set the price and teach the tool (MR
   /* Addie: "can you teach the sites how we see feet if I type in ... what I think each part of
      the house is in feet?" Her pieces are summed and WIN; the trace is saved beside them; the
      median ratio of the two over past quotes becomes a one-press suggestion, never applied alone. */
-  const NAMES = ['rmParseEyePieces', 'rmEyeTotal', 'rmEyeCalibration', 'rmEyeNoteHtml'];
+  const NAMES = ['rmParseEyePieces', 'rmEyeTotal', 'manualOutlineEyePieces', 'rmEyeCalibration', 'rmEyeNoteHtml'];
   const missing = NAMES.filter(n => !extractFn(admin, n));
   check('S453', 'the eye-feet helpers are findable', !missing.length, missing.join(', '));
   if(!missing.length){
@@ -71118,6 +71118,16 @@ suite('453. Measure Roof - your feet by eye set the price and teach the tool (MR
     check('S453', 'RUN: a half-finished trace or a wild pair does not drag it', junk.ratio === 1.3 && junk.n === 3, JSON.stringify(junk));
     const self = api.cal([q('a', 140, 100), q('b', 120, 100), q('c', 130, 100)], 'c');
     check('S453', 'RUN: the quote open now never teaches itself', self.n === 2 && self.ratio === null, JSON.stringify(self));
+    /* MR-80: "it learns from the manual to apply this" */
+    const mo = (id, feet, traced) => ({id: id, data: {manualOutline: {lines: feet.map(f => ({pts: [], feet: f}))}, measurement: {tracedFeet: traced}}});
+    const fromManual = api.cal([mo('a', [100, 40], 100), mo('b', [120], 100), q('c', 130, 100)], null);
+    check('S453', 'MR-80 RUN: a finished Manual outline teaches Automatic like the by-eye box', fromManual.n === 3 && fromManual.ratio === 1.3, JSON.stringify(fromManual));
+    const halfDone = {id: 'h', data: {manualOutline: {lines: [{pts: [], feet: 100}, {pts: []}]}, measurement: {tracedFeet: 100}}};
+    check('S453', 'MR-80 RUN: an outline with a line still missing feet teaches nothing', api.cal([halfDone, q('b', 120, 100), q('c', 130, 100)], null).n === 2);
+    const noTrace = {id: 'n', data: {manualOutline: {lines: [{pts: [], feet: 100}]}}};
+    check('S453', 'MR-80 RUN: Manual feet alone, with no Automatic trace of that house, teach nothing', api.cal([noTrace, q('b', 120, 100), q('c', 130, 100)], null).n === 2);
+    const both = {id: 'x', data: {manualOutline: {lines: [{pts: [], feet: 999}]}, measurement: {eyeFeet: 140, tracedFeet: 100}}};
+    check('S453', 'MR-80 RUN: feet typed in Automatic win over the outline for the same house', api.cal([both, q('b', 140, 100), q('c', 140, 100)], null).ratio === 1.4);
     const typed = api.note([5, 40, 40, 10, 20], 71, three);
     check('S453', 'RUN: typed pieces say they set the price and show the sum',
       /5 \+ 40 \+ 40 \+ 10 \+ 20 = 115 ft/.test(typed) && /set the price/.test(typed) && /71 ft/.test(typed), typed);
@@ -71470,6 +71480,8 @@ suite('457. Measure Roof - Automatic or Manual, and peaks on the quote card (MR-
     /l\.feet = Math\.round\(v \* 10\) \/ 10; l\.feetBy = 'typed'/.test(ol));
   /* MR-79: "I cant scroll down on this so I can't save" */
   const popCss = (admin.match(/\.needsfix-popup\{[^}]*\}/) || [''])[0];
+  check('S457', 'MR-80: opening Automatic on a quote with a finished Manual outline fills the by-eye box from it, after the restore and handoff',
+    /rmApplyManualHandoff\(\);\n  \/\* MR-80[\s\S]{0,400}manualOutlineEyePieces\(oq\.data\.manualOutline\)[\s\S]{0,80}rmSetEyePieces\(op\)/.test(admin.replace(/\r\n/g, '\n')));
   check('S457', 'MR-79: a popup taller than the window scrolls inside itself, so Save is reachable', /max-height:calc\(100vh - 40px\)/.test(popCss) && /overflow-y:auto/.test(popCss), popCss);
 }
 {
