@@ -701,6 +701,9 @@
   }
   .needsfix-popup{
     background:#fff; border-radius:16px; padding:26px 28px; max-width:420px; width:100%;
+    /* MR-79: a popup taller than the window scrolls inside itself, so Save at the bottom is always reachable
+       (Addie, in the Outline popup: "I cant scroll down on this so I can't save"). */
+    max-height:calc(100vh - 40px); overflow-y:auto; overscroll-behavior:contain;
     box-shadow:0 30px 60px -15px rgba(0,0,0,.4);
   }
   .needsfix-popup h3{ margin:0 0 10px; font-family:'Fraunces',serif; font-size:19px; color:var(--ember); }
@@ -17943,8 +17946,16 @@ function askMeasureMode(quoteId){
    ADDRESS itself (Google places it), through rmFetchStatic so the same key rule the
    tracing tool uses decides which key works. A picture that cannot load says so. */
 const MM_SKY_ZOOMS = [21, 20, 19];
-function manualMeasureHouseUrls(address, zoom){
+function manualMeasureHouseUrls(address, zoom, cam){
   const a = encodeURIComponent(String(address || '').trim());
+  /* MR-75: a frozen camera asks for that exact panorama and direction instead of Google's default view. */
+  if(cam && cam.pano) return {
+    sky: function(k){ return 'https://maps.googleapis.com/maps/api/staticmap?center=' + a + '&zoom=' + (zoom || 20) +
+      '&size=640x420&scale=2&maptype=satellite&markers=size:tiny%7Ccolor:red%7C' + a + '&key=' + k; },
+    street: function(k){ return 'https://maps.googleapis.com/maps/api/streetview?size=640x420&pano=' + encodeURIComponent(cam.pano) +
+      '&heading=' + cam.heading + '&pitch=' + cam.pitch + '&fov=' + cam.fov + '&key=' + k; },
+    maps: 'https://www.google.com/maps/search/?api=1&query=' + a
+  };
   return {
     sky: function(k){ return 'https://maps.googleapis.com/maps/api/staticmap?center=' + a + '&zoom=' + (zoom || 20) +
       '&size=640x420&scale=2&maptype=satellite&markers=size:tiny%7Ccolor:red%7C' + a + '&key=' + k; },
@@ -18031,7 +18042,10 @@ function manualOutlineClean(o){
     }
     lines.push(out);
   });
-  return {view: views[src.view] ? src.view : 'street', zoom: MM_SKY_ZOOMS.indexOf(Number(src.zoom)) !== -1 ? Number(src.zoom) : 20, lines: lines};
+  const out = {view: views[src.view] ? src.view : 'street', zoom: MM_SKY_ZOOMS.indexOf(Number(src.zoom)) !== -1 ? Number(src.zoom) : 20, lines: lines};
+  const cam = typeof manualOutlineCamClean === 'function' ? manualOutlineCamClean(src.cam) : null;
+  if(cam) out.cam = cam;
+  return out;
 }
 /* The drawn length of a line in picture pixels (640 x 420), corner to corner along it. */
 function manualOutlineLinePx(pts){
@@ -18104,11 +18118,16 @@ function manualOutlineSvg(lines, current){
    the quote's Estimated Feet in the same write as the outline, so the price on the card follows;
    a line still missing its feet changes no feet at all - a short total would under-price the house.
    From Manual the pieces go back into Manual's Feet box instead (MR-72). */
+/* MR-78: Addie, "we'll round up by 5's so not 37 but 40 or not 2 but 5", then "or round down depends
+   on what the footage is closer to." Feet the tool works out go to the NEAREST 5 (half way goes up),
+   never below 5 for a line that has any length, and so does the outline's total. Feet she types are
+   kept as typed, because a sure line (a 16 ft garage door) is what sets the picture's scale. */
+function manualOutlineTo5(f){ const n = Number(f); return isFinite(n) && n > 0 ? Math.max(5, Math.round(n / 5) * 5) : 0; }
 function manualOutlineSavePlan(out, inline){
   const lines = (out && out.lines) || [];
   const pieces = lines.filter(function(l){ return l.feet > 0; }).map(function(l){ return l.feet; });
   const missing = lines.length - pieces.length;
-  const total = Math.round(pieces.reduce(function(s, f){ return s + f; }, 0) * 2) / 2;
+  const total = manualOutlineTo5(pieces.reduce(function(s, f){ return s + f; }, 0));
   const updates = {};
   let message;
   if(!lines.length) message = 'Outline cleared.';
@@ -18136,6 +18155,60 @@ function openManualOutline(quoteId, address, onFeet){
   });
 }
 function manualOutlineWork(item){ return {st: manualOutlineClean(item.data.manualOutline), current: [], pic: null}; }
+/* ⭐ MR-75: MOVE AROUND, THEN FREEZE. Addie, with trees across the default street picture: "I need to be
+   able to move around and then freeze it so it doesnt move when I have it were I want it."
+   The live Street View is only for choosing; Freeze stores the camera (panorama id, heading, pitch,
+   field of view) and the tracing happens on Google's still picture taken from exactly that camera,
+   so the lines never move with the picture (MR-71). */
+function manualOutlineCamClean(c){
+  if(!c || typeof c !== 'object') return null;
+  const pano = String(c.pano || '');
+  const h = Number(c.heading), p = Number(c.pitch), f = Number(c.fov);
+  if(!/^[A-Za-z0-9_-]{5,200}$/.test(pano) || !isFinite(h) || !isFinite(p) || !isFinite(f)) return null;
+  return {pano: pano, heading: Math.round((((h % 360) + 360) % 360) * 10) / 10,
+    pitch: Math.round(Math.max(-90, Math.min(90, p)) * 10) / 10, fov: Math.round(Math.max(10, Math.min(120, f)))};
+}
+/* The live panorama's zoom as the still picture's field of view (zoom 1 = 90 degrees, each step halves it). */
+function manualOutlineFovFromZoom(z){ return Math.max(10, Math.min(120, 180 / Math.pow(2, Math.max(0, Number(z) || 0)))); }
+function manualOutlineLiveStreet(box, address, cam){
+  return new Promise(function(resolve){
+    if(!(window.google && google.maps && google.maps.StreetViewPanorama)) return resolve({error: 'Google Maps did not load on this page, so Street View cannot move. Reload and try again.'});
+    box.innerHTML = '';
+    const el = document.createElement('div');
+    el.style.cssText = 'width:100%; aspect-ratio:640/420; min-height:260px;';
+    box.appendChild(el);
+    const pano = new google.maps.StreetViewPanorama(el, {
+      addressControl: false, fullscreenControl: false, motionTracking: false, motionTrackingControl: false,
+      showRoadLabels: false, zoomControl: true, linksControl: true, clickToGo: true, scrollwheel: false
+    });
+    if(cam){
+      pano.setPano(cam.pano);
+      pano.setPov({heading: cam.heading, pitch: cam.pitch});
+      pano.setZoom(Math.log2(180 / cam.fov));
+      return resolve({pano: pano});
+    }
+    const gc = (typeof getGeocoder === 'function') ? getGeocoder() : null;
+    if(!gc) return resolve({pano: pano, error: 'Could not look up the address.'});
+    gc.geocode({address: address}, function(res, status){
+      if(status !== 'OK' || !res || !res[0]) return resolve({pano: pano, error: 'Google could not find this address (' + status + ').'});
+      const at = res[0].geometry.location;
+      new google.maps.StreetViewService().getPanorama({location: at, radius: 80, source: google.maps.StreetViewSource.OUTDOOR}, function(data, st){
+        if(st !== 'OK' || !data || !data.location) return resolve({pano: pano, error: 'Google has no Street View near this address.'});
+        const pl = data.location.latLng;
+        pano.setPano(data.location.pano);
+        pano.setPov({heading: wirePickHeading(at.lat(), at.lng(), pl.lat(), pl.lng()), pitch: 10});
+        pano.setZoom(1);
+        resolve({pano: pano});
+      });
+    });
+  });
+}
+/* What Freeze keeps: the camera the live view is showing right now. */
+function manualOutlineCamOf(pano){
+  if(!pano || !pano.getPano || !pano.getPano()) return null;
+  const pov = pano.getPov() || {};
+  return manualOutlineCamClean({pano: pano.getPano(), heading: pov.heading, pitch: pov.pitch, fov: manualOutlineFovFromZoom(pano.getZoom())});
+}
 function mountManualOutline(host, quoteId, address, opts){
   opts = opts || {};
   const item = quotesCache.find(function(q){ return q.id === quoteId; });
@@ -18151,6 +18224,7 @@ function mountManualOutline(host, quoteId, address, opts){
       '<button type="button" class="btn btn-outline" data-moview="street">From the street</button>'+
       '<button type="button" class="btn btn-outline" data-moview="sky">From above</button>'+
       '<button type="button" class="btn btn-outline" id="moZoom">Zoom out</button>'+
+      '<button type="button" class="btn btn-outline" id="moMove" title="Walk along the street and turn until the house is clear, then freeze it.">Move around</button>'+
       '<span style="flex:1"></span>'+
       '<button type="button" class="btn btn-outline" id="moNewLine">Finish this line</button>'+
       '<button type="button" class="btn btn-outline" id="moUndo">Undo</button>'+
@@ -18178,7 +18252,7 @@ function mountManualOutline(host, quoteId, address, opts){
   function guessFor(line){
     const px = manualOutlineLinePx(line.pts);
     const g = manualOutlineScaleGuess(px, ownTyped()) || manualOutlineGuess(px, manualOutlineRefs(quotesCache, st.view, st.zoom, quoteId));
-    if(g){ line.feet = g.feet; line.feetBy = 'auto'; line.feetHow = g.how === 'scale' ? 'scale' : 'match'; }
+    if(g){ line.feet = manualOutlineTo5(g.feet); line.feetBy = 'auto'; line.feetHow = g.how === 'scale' ? 'scale' : 'match'; }
     else { delete line.feet; delete line.feetBy; delete line.feetHow; }
   }
   /* A typed line can make a better guess for lines the tool filled; never touches a typed one. */
@@ -18192,10 +18266,14 @@ function mountManualOutline(host, quoteId, address, opts){
       return '<label style="display:inline-flex; align-items:center; gap:4px; margin:0 12px 6px 0;">Line '+(i + 1)+
         ' <input type="number" min="0" step="1" data-mofeet="'+i+'" value="'+(l.feet > 0 ? l.feet : '')+'" style="width:70px;"> ft'+
         (l.feetBy === 'auto' ? ' <span title="'+(l.feetHow === 'scale' ? 'Worked out from the line you typed on this picture.' : 'Filled in from close lines on earlier quotes.')+' Type over it to change it." style="font-size:11px; background:#FFF3C4; border-radius:6px; padding:1px 5px;">auto</span>' : '')+
+        ' <button type="button" class="btn btn-outline" data-moedit="'+i+'" title="Open this line again to add or take off points." style="padding:1px 7px; font-size:11px;">Edit</button>'+
         '</label>';
     }).join('') +
-      '<div style="margin-top:4px; font-weight:700;">Total: '+(Math.round(totalFeet() * 10) / 10)+' ft'+
+      '<div style="margin-top:4px; font-weight:700;">Total: '+manualOutlineTo5(totalFeet())+' ft'+
       (missing ? ' <span style="font-weight:400; color:#B23B3B;">— '+missing+' line'+(missing === 1 ? '' : 's')+' still need feet</span>' : '')+'</div>';
+    box.querySelectorAll('[data-moedit]').forEach(function(b){
+      b.addEventListener('click', function(e){ e.preventDefault(); reopenLine(Number(b.dataset.moedit)); });
+    });
     box.querySelectorAll('[data-mofeet]').forEach(function(inp){
       inp.addEventListener('change', function(){
         const l = st.lines[Number(inp.dataset.mofeet)];
@@ -18213,24 +18291,71 @@ function mountManualOutline(host, quoteId, address, opts){
     overlay.querySelectorAll('[data-moview]').forEach(function(b){ b.classList.toggle('btn-gold', b.dataset.moview === st.view); b.classList.toggle('btn-outline', b.dataset.moview !== st.view); });
     $('moZoom').style.display = st.view === 'sky' ? '' : 'none';
     $('moZoom').textContent = st.zoom <= MM_SKY_ZOOMS[MM_SKY_ZOOMS.length - 1] ? 'Zoom in' : 'Zoom out';
+    $('moMove').style.display = st.view === 'street' ? '' : 'none';
+    $('moMove').textContent = live ? 'Freeze this view' : 'Move around';
+    $('moMove').classList.toggle('btn-gold', !!live); $('moMove').classList.toggle('btn-outline', !live);
+    $('moSvg').style.display = live ? 'none' : '';
     drawFeet();
   }
+  function picKey(){ return st.view + '|' + st.zoom + '|' + address + '|' + (st.view === 'street' && st.cam ? JSON.stringify(st.cam) : ''); }
   async function loadPic(){
-    const key = st.view + '|' + st.zoom + '|' + address;
+    const key = picKey();
     if(ws.pic && ws.pic.key === key && ws.pic.node){ pic.innerHTML = ''; pic.appendChild(ws.pic.node); return; }
-    const u = manualMeasureHouseUrls(address, st.zoom);
+    const u = manualMeasureHouseUrls(address, st.zoom, st.view === 'street' ? st.cam : null);
     await manualMeasureShow(pic, st.view === 'sky' ? u.sky : u.street, st.view === 'sky' ? 'The house from above' : 'The house from the street');
     const img = pic.querySelector('img');
-    if(img && st.view + '|' + st.zoom + '|' + address === key) ws.pic = {key: key, node: img};
+    if(img && picKey() === key) ws.pic = {key: key, node: img};
   }
+  /* MR-75: Move around shows the live Street View in place of the still picture (no drawing while it
+     moves); Freeze this view keeps that camera and puts the still picture from it back to trace on. */
+  let live = null;
+  $('moMove').addEventListener('click', async function(){
+    if(!live){
+      if((st.lines.length || current.length) && !confirm('Moving to a new view clears the lines drawn on this picture. Go ahead?')) return;
+      st.lines = []; current = [];
+      live = {pano: null};
+      draw();
+      $('moStatus').textContent = 'Finding the street view…';
+      const r = await manualOutlineLiveStreet(pic, address, st.cam || null);
+      if(!live) return;
+      live.pano = r.pano || null;
+      $('moStatus').textContent = r.error ? r.error : 'Drag to turn, click the arrows on the road to move, + and − to zoom. Then press Freeze this view.';
+      return;
+    }
+    const cam = manualOutlineCamOf(live.pano);
+    live = null;
+    if(cam) st.cam = cam;
+    $('moStatus').textContent = cam ? '' : 'That view could not be kept, so the last picture is back.';
+    pic.innerHTML = '';
+    draw(); loadPic();
+  });
   function changePicture(apply){
     if((st.lines.length || current.length) && !confirm('Changing the picture clears the lines drawn on this one. Go ahead?')) return;
     st.lines = []; current = [];
+    live = null;
     apply(); draw(); loadPic();
   }
+  /* MR-77: a finished line can be opened again (its Edit button) to add points or take some off.
+     It goes back in its own place, and feet she typed on it stay. */
+  let reopen = null;
   function finishLine(){
-    if(current.length >= 2){ const l = {pts: current}; guessFor(l); st.lines.push(l); }
-    current = [];
+    if(current.length >= 2){
+      const l = {pts: current};
+      if(reopen && reopen.feetBy === 'typed' && reopen.feet > 0){ l.feet = reopen.feet; l.feetBy = 'typed'; } else guessFor(l);
+      if(reopen) st.lines.splice(Math.min(reopen.at, st.lines.length), 0, l); else st.lines.push(l);
+    }
+    current = []; reopen = null;
+  }
+  function reopenLine(i){
+    const l = st.lines[i];
+    if(!l) return;
+    finishLine();
+    const at = st.lines.indexOf(l);
+    st.lines.splice(at, 1);
+    current = l.pts.slice();
+    reopen = {at: at, feet: l.feet, feetBy: l.feetBy};
+    refreshAuto(); draw();
+    $('moStatus').textContent = 'Line ' + (at + 1) + ' is open again: click to add points, Undo or Backspace to take the last one off, then Finish this line or Enter.';
   }
   overlay.querySelectorAll('[data-moview]').forEach(function(b){
     b.addEventListener('click', function(){ if(b.dataset.moview !== st.view) changePicture(function(){ st.view = b.dataset.moview; }); });
@@ -18276,6 +18401,20 @@ function mountManualOutline(host, quoteId, address, opts){
       $('moStatus').textContent = 'Could not save — ' + ((err && err.message) || err);
     }
   });
+  /* MR-76: Enter finishes the line, Backspace takes the last point off, as she expected from the keyboard.
+     Not while typing in a feet box, and the listener lets go once this tool is gone from the page. */
+  function onKey(e){
+    if(!host.isConnected){ document.removeEventListener('keydown', onKey); return; }
+    if(live || window.__moKeysFor !== host) return;
+    const t = e.target, tag = t && t.tagName ? t.tagName.toLowerCase() : '';
+    if(tag === 'input' || tag === 'textarea' || tag === 'select' || (t && t.isContentEditable)) return;
+    if(e.key === 'Enter'){ e.preventDefault(); $('moNewLine').click(); }
+    else if(e.key === 'Backspace'){ e.preventDefault(); $('moUndo').click(); }
+  }
+  /* With several cards open, the keys belong to the one she last clicked in. */
+  window.__moKeysFor = host;
+  host.addEventListener('pointerdown', function(){ window.__moKeysFor = host; });
+  document.addEventListener('keydown', onKey);
   draw();
   loadPic();
 }

@@ -71406,10 +71406,10 @@ suite('457. Measure Roof - Automatic or Manual, and peaks on the quote card (MR-
   const planSrc = extractFn(admin, 'manualOutlineSavePlan');
   check('S457', 'MR-73: the save plan is findable', !!planSrc);
   if(planSrc){
-    const plan = new Function(planSrc + LF2 + 'return manualOutlineSavePlan;')();
+    const plan = new Function(extractFn(admin, 'manualOutlineTo5') + LF2 + planSrc + LF2 + 'return manualOutlineSavePlan;')();
     const full = {lines: [{pts: [], feet: 40}, {pts: [], feet: 22.5}]};
     const part = {lines: [{pts: [], feet: 40}, {pts: []}]};
-    check('S457', 'MR-73 RUN: on the card, every line having feet sets Estimated Feet to their total', plan(full, true).updates.estimatedFeet === 62.5 && !plan(full, true).pieces.length);
+    check('S457', 'MR-73 RUN: on the card, every line having feet sets Estimated Feet to their total (62.5 to the nearest 5 is 65, MR-78)', plan(full, true).updates.estimatedFeet === 65 && !plan(full, true).pieces.length);
     check('S457', 'MR-73 RUN: a line still missing feet leaves Estimated Feet alone, and says so', !('estimatedFeet' in plan(part, true).updates) && /1 line still need feet/.test(plan(part, true).message));
     check('S457', 'MR-73 RUN: from Manual the pieces go back to Manual and the quote feet are not written', plan(full, false).pieces.join() === '40,22.5' && !('estimatedFeet' in plan(full, false).updates));
     check('S457', 'MR-73 RUN: no lines writes no feet', !Object.keys(plan({lines: []}, true).updates).length);
@@ -71431,6 +71431,46 @@ suite('457. Measure Roof - Automatic or Manual, and peaks on the quote card (MR-
   }
   check('S457', 'MR-74: a line typed on this picture is asked first, and earlier quotes only as the fallback',
     /manualOutlineScaleGuess\(px, ownTyped\(\)\) \|\| manualOutlineGuess\(px, manualOutlineRefs\(/.test(ol));
+  /* MR-75: "I need to be able to move around and then freeze it so it doesnt move when I have it were I want it." */
+  const camN = ['manualOutlineCamClean', 'manualOutlineFovFromZoom', 'manualMeasureHouseUrls', 'manualOutlineClean'];
+  const camMiss = camN.filter(function(n){ return !extractFn(admin, n); });
+  check('S457', 'MR-75: the frozen-camera rules are findable', camMiss.length === 0 && !!extractFn(admin, 'manualOutlineLiveStreet') && !!extractFn(admin, 'manualOutlineCamOf'), camMiss.join(', '));
+  if(!camMiss.length){
+    const cm = new Function('const MM_SKY_ZOOMS = [21, 20, 19]; const MO_W = 640, MO_H = 420;' + LF2 + camN.map(function(n){ return extractFn(admin, n); }).join(LF2) +
+      LF2 + 'return {clean: manualOutlineCamClean, fov: manualOutlineFovFromZoom, urls: manualMeasureHouseUrls, out: manualOutlineClean};')();
+    const c = cm.clean({pano: 'AbC_d-123xyz', heading: -30, pitch: 140, fov: 300});
+    check('S457', 'MR-75 RUN: a frozen camera is kept tidy (heading 0-360, pitch within 90, view 10-120)', c && c.heading === 330 && c.pitch === 90 && c.fov === 120);
+    check('S457', 'MR-75 RUN: a camera with no panorama is no camera', cm.clean({heading: 10, pitch: 0, fov: 80}) === null && cm.clean(null) === null && cm.clean({pano: 'a"b<c', heading: 0, pitch: 0, fov: 80}) === null);
+    check('S457', 'MR-75 RUN: live zoom 1 is a 90 degree picture, zoom 2 is 45', cm.fov(1) === 90 && cm.fov(2) === 45 && cm.fov(0) === 120);
+    const u = cm.urls('1 Main St, Lehi', 20, {pano: 'PANO12345', heading: 33, pitch: 5, fov: 60}).street('K');
+    check('S457', 'MR-75 RUN: the still picture is taken from exactly the frozen camera', /pano=PANO12345&heading=33&pitch=5&fov=60&key=K$/.test(u) && !/location=/.test(u), u);
+    check('S457', 'MR-75 RUN: with no camera the picture is Google default view as before', /location=1%20Main%20St/.test(cm.urls('1 Main St', 20).street('K')));
+    const o = cm.out({view: 'street', zoom: 20, lines: [], cam: {pano: 'PANO12345', heading: 33, pitch: 5, fov: 60}});
+    check('S457', 'MR-75 RUN: the camera is saved with the outline, and an outline without one stays as it was',
+      o.cam && o.cam.pano === 'PANO12345' && !('cam' in cm.out({view: 'street', zoom: 20, lines: []})));
+  }
+  check('S457', 'MR-75: Move around hides the drawing while it moves, and Freeze keeps the camera and reloads the still picture',
+    /id="moMove"/.test(ol) && /manualOutlineLiveStreet\(pic, address, st\.cam \|\| null\)/.test(ol) && /const cam = manualOutlineCamOf\(live\.pano\)/.test(ol) &&
+    /\$\('moSvg'\)\.style\.display = live \? 'none' : ''/.test(ol) && /manualMeasureHouseUrls\(address, st\.zoom, st\.view === 'street' \? st\.cam : null\)/.test(ol));
+  check('S457', 'MR-76: Enter finishes the line and Backspace undoes a point, never while typing in a box, and only for the card last clicked',
+    /e\.key === 'Enter'\)\{ e\.preventDefault\(\); \$\('moNewLine'\)\.click\(\)/.test(ol) && /e\.key === 'Backspace'\)\{ e\.preventDefault\(\); \$\('moUndo'\)\.click\(\)/.test(ol) &&
+    /tag === 'input' \|\| tag === 'textarea'/.test(ol) && /window\.__moKeysFor !== host/.test(ol) && /if\(!host\.isConnected\)\{ document\.removeEventListener\('keydown', onKey\)/.test(ol));
+  check('S457', 'MR-77: every finished line has Edit, which opens it again in its own place and keeps feet she typed',
+    /data-moedit="'\+i\+'"/.test(ol) && /reopenLine\(Number\(b\.dataset\.moedit\)\)/.test(ol) && /st\.lines\.splice\(Math\.min\(reopen\.at, st\.lines\.length\), 0, l\)/.test(ol) &&
+    /reopen\.feetBy === 'typed'/.test(ol) && /current = l\.pts\.slice\(\)/.test(ol));
+  /* MR-78: "or round down depends on what the footage is closer to" */
+  const r5src = extractFn(admin, 'manualOutlineTo5');
+  check('S457', 'MR-78: the round-to-5 rule is findable', !!r5src);
+  if(r5src){
+    const r5 = new Function(r5src + LF2 + 'return manualOutlineTo5;')();
+    check('S457', 'MR-78 RUN: 37 is 35, 38 is 40, 2 is 5, 62.5 is 65, nothing is nothing', r5(37) === 35 && r5(38) === 40 && r5(2) === 5 && r5(62.5) === 65 && r5(0) === 0 && r5('x') === 0);
+  }
+  check('S457', 'MR-78: worked-out feet and the total go to the nearest 5, typed feet stay as typed',
+    /line\.feet = manualOutlineTo5\(g\.feet\)/.test(ol) && /Total: '\+manualOutlineTo5\(totalFeet\(\)\)/.test(ol) && /const total = manualOutlineTo5\(/.test(extractFn(admin, 'manualOutlineSavePlan') || '') &&
+    /l\.feet = Math\.round\(v \* 10\) \/ 10; l\.feetBy = 'typed'/.test(ol));
+  /* MR-79: "I cant scroll down on this so I can't save" */
+  const popCss = (admin.match(/\.needsfix-popup\{[^}]*\}/) || [''])[0];
+  check('S457', 'MR-79: a popup taller than the window scrolls inside itself, so Save is reachable', /max-height:calc\(100vh - 40px\)/.test(popCss) && /overflow-y:auto/.test(popCss), popCss);
 }
 {
   /* MR-68: "Want those things on main page so I can easily see them without opening something up each time" */
