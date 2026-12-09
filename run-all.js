@@ -2100,6 +2100,9 @@ if (JSDOM) {
      the live-record path is checked on its own below. */
   global.custById = new Map();
   eval(extractFn(admin, 'requoteOnFile') + '\nglobal.requoteOnFile = requoteOnFile;');
+  /* QT-70: the card asks whether an address-change link is really the same house. Lifted, never stubbed. */
+  eval(extractFn(admin, 'requoteSameHouse') + '\nglobal.requoteSameHouse = requoteSameHouse;');
+  eval(extractFn(admin, 'quoteLastPrice') + '\nglobal.quoteLastPrice = quoteLastPrice;');
 
   // Sliced through the end of renderQuoteRows (not just up to innerHTML) so
   // the data-pricingtoggle click handler is actually live for the toggle test.
@@ -23118,7 +23121,8 @@ suite('Suite 65. Re-quotes have their own folder and update the customer');
       /if\(\([^)]*feetRaisesRequote[^)]*\) && !requoteBeingConverted\)/.test(body),
       'the re-quote in hand IS this change; raising another for it never terminates');
     check('S65', 'and a price change is never even asked about while one is being applied',
-      /if\(priceChanged && !feetRaisesRequote && !addressChanged && !requoteBeingConverted\)/.test(body),
+      /* QT-70: addressMoved (a different house), not addressChanged (any retyping). */
+      /if\(priceChanged && !feetRaisesRequote && !addressMoved && !requoteBeingConverted\)/.test(body),
       'a dialog on top of a conversion is a question she has already answered');
 
     check('S65', 'and the re-quote closes itself once the record is saved',
@@ -28803,7 +28807,8 @@ suite('Suite 107. Pricing a re-quote from the popup');
         'the form fills itself from the record; touching it would fake a change');
     }
     check('S117', 'and only when the quote really carries a different one',
-      /quoteAddress\.toLowerCase\(\) !== String\(ed\.address \|\| ''\)\.trim\(\)\.toLowerCase\(\)/.test(src),
+      /* QT-70: compared as a HOUSE (quoteMatchAddress), so a retyped spelling is not a move either. */
+      /quoteMatchAddress\(quoteAddress\) !== quoteMatchAddress\(ed\.address \|\| ''\)/.test(src),
       'an ordinary re-quote copies the address across unchanged, and writing it back ' +
       'would look like a move to every rule watching for one');
   }
@@ -28829,7 +28834,8 @@ suite('Suite 107. Pricing a re-quote from the popup');
       'somebody who never touches the box still has to be able to finish');
     check('S117', 'and it writes the price the box was showing',
       /\{quotedPrice: price\}/.test(btnBlk) &&
-      /Number\(\(d\.requoteFrom \|\| \{\}\)\.price\)/.test(btnBlk),
+      /* QT-70: the box, the label and the button all read quoteLastPrice now. */
+      /const price = quoteLastPrice\(d\) \|\|/.test(btnBlk),
       'a button that sets a different number from the one on screen is worse than none');
     check('S117', 'and refuses cleanly when there is no price to use',
       /There is no price to use/.test(btnBlk),
@@ -29038,7 +29044,7 @@ suite('Suite 107. Pricing a re-quote from the popup');
     'the header says "not priced yet" with a number in the box, which is what the ' +
     'owner read and reasonably believed');
   check('S107', 'and so does the one that starts on their last price',
-    /Starts on their last price[\s\S]{0,160}Not saved until you click out of the box/.test(admin),
+    /Starts on their '\+\(d\.requoteFrom \? 'last price' : 'price on file'\)[\s\S]{0,200}Not saved until you click out of the box/.test(admin),
     'both branches put a number in the box that nothing has written yet');
   check('S107', 'and the red line under it names the fix',
     /Needs a price before it can be sent &mdash; click out of the price box above/.test(admin),
@@ -29244,7 +29250,7 @@ suite('Suite 115. A price change asks');
     /const priceChanged = Number\(d\.housePrice \|\| 0\) !== Number\(newHousePrice \|\| 0\);/.test(body),
     'it has to compare against what was on the record, not against blank');
   check('S115', 'and only when nothing else has already decided',
-    /if\(priceChanged && !feetRaisesRequote && !addressChanged && !requoteBeingConverted\)/.test(body),
+    /if\(priceChanged && !feetRaisesRequote && !addressMoved && !requoteBeingConverted\)/.test(body),
     'the feet or the address moving raises one anyway, so a second question about the ' +
     'same edit is noise; and during a conversion the new price IS the answer');
   /* ⚠ REPOINTED FOR THE SAME REASON AS S65 ABOVE (2026-09-10) — it asserts that the
@@ -71603,4 +71609,101 @@ suite('459. Measure Roof - the front picture turns while marking, and its marks 
   const forget = extractFn(admin, 'rmForgetLastHouse') || '';
   check('S459', 'the next house does not inherit the last one\'s view', /rmSavedView = null/.test(forget));
   check('S459', 'the marks still measure nothing', !/rmStreetDots/.test(extractFn(admin, 'rmTotals') || ''));
+}
+
+suite('460. Quotes - a member quoting the house they already have is not an address change (QT-70)');
+{
+  /* Lorean Schroeder #641: "2112 w 12190 so, Riverton, UT 84065" on file, "2112 W 12190 S,
+     Riverton 84065" on the website quote. One house; the card called it a move with no price. */
+  const normA = extractFn(admin, 'quoteMatchAddress');
+  const normF = extractFn(fnsSrc, 'quoteMatchAddressServer');
+  const sameSrc = extractFn(admin, 'requoteSameHouse');
+  const lastSrc = extractFn(admin, 'quoteLastPrice');
+  const kindSrc = extractFn(admin, 'quoteKindLabel');
+  check('S460', 'the house matcher, both copies, and the same-house rules are findable',
+    !!normA && !!normF && !!sameSrc && !!lastSrc && !!kindSrc);
+  if(normA && normF && sameSrc && lastSrc && kindSrc){
+    const A = new Function(normA + ' return quoteMatchAddress;')();
+    const F = new Function(normF + ' return quoteMatchAddressServer;')();
+    const ON_FILE = '2112 w 12190 so, Riverton, UT 84065', QUOTED = '2112 W 12190 S, Riverton 84065';
+    check('S460', 'RUN: her two spellings are one house', A(ON_FILE) === A(QUOTED), A(ON_FILE) + ' / ' + A(QUOTED));
+    check('S460', 'RUN: south, so and s agree; north/no/n, east/e, west/w too',
+      A('10 South Main') === A('10 s main') && A('10 so main') === A('10 S. Main') &&
+      A('1 North 2 East') === A('1 n 2 e') && A('1 no 2 west') === A('1 N 2 W'));
+    check('S460', 'RUN: the state is not part of the house, Utah Ave still is',
+      A('1 Oak St, Lehi, UT 84043') === A('1 Oak St, Lehi 84043') && A('1 Oak St, Lehi, Utah 84043') === A('1 Oak St Lehi 84043') &&
+      A('12 Utah Ave, Lehi') !== A('12 Ave, Lehi'));
+    check('S460', 'RUN: a different house is still a different house',
+      A('2112 W 12190 S, Riverton') !== A('2114 W 12190 S, Riverton') &&
+      A('2112 W 12190 S, Riverton') !== A('2112 E 12190 S, Riverton') &&
+      A('2112 W 12190 S, Riverton 84065') !== A('2112 W 12190 S, Riverton 84096'));
+    const SAMPLES = [ON_FILE, QUOTED, '12 Oak St.', ' 12  oak   street ', '#4, 9 Elm Ave', '', null, '1234 W 500 S #12',
+      '1 North Utah Ave, Provo, Utah', 'no 5 so st, UT', 'constructor', 'toString W'];
+    const differ = SAMPLES.filter(function(x){ return A(x) !== F(x); });
+    check('S460', 'RUN: the office and the server still normalise identically', differ.length === 0, JSON.stringify(differ));
+    check('S460', 'RUN: a word that is an Object property is not mistaken for a direction', A('constructor rd') === 'constructor rd');
+
+    const mk = function(book){
+      return new Function('custById', normA + '\n' + sameSrc + '\n' + lastSrc + '\n' + kindSrc +
+        '\n return {same: requoteSameHouse, last: quoteLastPrice, kind: quoteKindLabel};')(new Map(book));
+    };
+    const fn = mk([['c641', {data: {address: ON_FILE, housePrice: 310}}]]);
+    const LINKED = {existingCustomerId: 'c641', existingCustomerAddressChange: true, requoteKind: 'address',
+      address: QUOTED, changed: {what: 'address', oldAddress: ON_FILE, oldPrice: 310}};
+    check('S460', 'RUN: the linked card is read as the same house', fn.same(LINKED) === true);
+    check('S460', 'RUN: and labelled Existing customer, not Address change', fn.kind(LINKED) === 'Existing customer', fn.kind(LINKED));
+    check('S460', 'RUN: and it starts on the price on their record', fn.last(LINKED) === 310, String(fn.last(LINKED)));
+    const MOVED = Object.assign({}, LINKED, {address: '55 Elm St, Draper 84020'});
+    check('S460', 'RUN: a member who really moved is still an address change', fn.same(MOVED) === false && fn.kind(MOVED) === 'Address change');
+    check('S460', 'RUN: and a real move does not borrow the old house\'s price', fn.last(MOVED) === 0);
+    const noPrice = mk([['c641', {data: {address: ON_FILE}}]]);
+    check('S460', 'RUN: no price on the record and none on the link is still unpriced',
+      noPrice.last(Object.assign({}, LINKED, {changed: {what: 'address', oldAddress: ON_FILE}})) === 0);
+    check('S460', 'RUN: a hand re-quote still starts on its last quote',
+      fn.last({requoteFrom: {price: 425}, address: 'x'}) === 425);
+  }
+  const card = admin.slice(admin.indexOf('function renderQuoteRows('), admin.indexOf('// ---- Something the server could not finish'));
+  check('S460', 'the card says "same house" before it says "address changed"',
+    card.indexOf(': requoteSameHouse(d)') > 0 && card.indexOf(': requoteSameHouse(d)') < card.indexOf('Address changed from <strong>'));
+  check('S460', 'the Address Changed pill is held back for the same house',
+    /\(d\.existingCustomerAddressChange && !requoteSameHouse\(d\)\)/.test(card));
+  check('S460', 'the price box, its note and the Use button all start from quoteLastPrice',
+    /value="'\+\(d\.quotedPrice != null \? d\.quotedPrice : \(quoteLastPrice\(d\)/.test(admin) &&
+    /data-usequoteprice="'\+item\.id\+'" style="margin-top:4px;">Use '\+esc\(fmtMoney\(quoteLastPrice\(d\)/.test(admin));
+  const useBtn = admin.slice(admin.indexOf("querySelectorAll('[data-usequoteprice]')"), admin.indexOf("querySelectorAll('.quoteGradeSelect')"));
+  check('S460', 'pressing Use saves that same price', /const price = quoteLastPrice\(d\) \|\|/.test(useBtn));
+  const apply = extractFn(admin, 'showApplyRequoteChoice') || '';
+  check('S460', 'applying it asks the warehouse for nothing and moves nobody',
+    /const priceOnly = statedKind === 'price' \|\| requoteSameHouse\(d\);/.test(apply) &&
+    /const movedHouse = requoteSameHouse\(d\) \? false :/.test(apply) &&
+    /quoteMatchAddress\(quoteAddress\) !== quoteMatchAddress\(ed\.address/.test(admin));
+  check('S460', 'Edit Customer raises an address re-quote only for a different house',
+    /const addressMoved = addressChanged && quoteMatchAddress\(d\.address \|\| ''\) !== quoteMatchAddress\(newAddress \|\| ''\);/.test(admin) &&
+    /if\(\(feetRaisesRequote \|\| addressMoved \|\| sidesChanged \|\| priceWantsRequote\) && !requoteBeingConverted\)/.test(admin) &&
+    /: addressMoved\r?\n\s*\? \{what:'address'/.test(admin));
+}
+
+suite('461. Warehouse - Not needed, and a row that says which warehouse list still holds them (WH-52)');
+{
+  const holdSrc = extractFn(admin, 'whListsHolding');
+  const timerSrc = extractFn(admin, 'isWaitingOnTimer');
+  const recSrc = extractFn(admin, 'isWaitingOnRecycle');
+  check('S461', 'the list-naming rule is findable', !!holdSrc && !!timerSrc && !!recSrc);
+  if(holdSrc && timerSrc && recSrc){
+    const held = new Function(timerSrc + '\n' + recSrc + '\n' + holdSrc + '\n return whListsHolding;')();
+    const keys = function(d){ return held(d).map(function(x){ return x.key; }).join(','); };
+    check('S461', 'RUN: a build says Being built', keys({needsLightBuild: true}) === 'build' && held({needsLightBuild: true})[0].label === 'Being built');
+    check('S461', 'RUN: after Not needed, a timer job is named as a timer job, not a build',
+      keys({needsLightBuild: false, needsTimerOnly: true, outletTimer: 'Yes'}) === 'timer');
+    check('S461', 'RUN: a timer coming out says so', held({needsTimerRemoved: true})[0].label === 'Timer coming out');
+    check('S461', 'RUN: a set still on Recycle is named as Recycle', keys({needsLightRecycle: true}) === 'recycle');
+    check('S461', 'RUN: off every list is no list', keys({}) === '' && keys(null) === '');
+    check('S461', 'RUN: two lists are both named, build first', keys({needsLightBuild: true, needsLightRecycle: true}) === 'build,recycle');
+  }
+  check('S461', 'the row reads its pill from whListsHolding',
+    /badgeKey === 'building'\r?\n[^\n]*\r?\n\s*\? \(function\(\)\{\r?\n\s*const held = whListsHolding\(r\.d\);/.test(admin));
+  const nnAt = admin.indexOf("querySelectorAll('[data-whnotneeded]')");
+  const btn = nnAt > 0 ? admin.slice(nnAt, admin.indexOf("querySelectorAll('[data-wheditcust]')", nnAt)) : '';
+  check('S461', 'Not needed still clears the build and nothing else', /\{needsLightBuild:false, lightsQueuedAt:null\}/.test(btn));
+  check('S461', 'and says which list is still holding them', /delete after\.needsLightBuild;/.test(btn) && /const left = whListsHolding\(after\);/.test(btn) && /still on '/.test(btn));
 }

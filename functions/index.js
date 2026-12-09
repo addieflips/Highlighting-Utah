@@ -3964,8 +3964,22 @@ async function pullCustomerFromSeason(customerId) {
 /* Same normalisation as quoteMatchAddress in admin.html. Kept deliberately
    trivial and asserted identical by run-all.js, because this is a second copy
    of a rule that lives in two places and those drift (see money-parity). */
-function quoteMatchAddressServer(a) {
-  return String(a == null ? '' : a).toLowerCase().replace(/[.,#]/g, ' ').replace(/\s+/g, ' ').trim();
+function quoteMatchAddressServer(a){
+  /* ⭐ ONE HOUSE, HOWEVER IT WAS TYPED (2026-12-09, [[QT-70]]). Lowercase, punctuation out,
+     the compass words to one letter (south / so / s are all "s"), and the state dropped —
+     so "2112 w 12190 so, Riverton, UT 84065" and "2112 W 12190 S, Riverton 84065" are the
+     same house. Before this they were not, and a member asking again about the house they
+     already have was read as a member who MOVED ("It's them — address change").
+     ⚠ It only ever makes two spellings of one house agree; the house number, the street
+     numbers, the town and the zip still have to match. ⚠ Kept identical in admin.html and
+     functions/index.js; run-all.js S70 compares them. */
+  var words = String(a == null ? '' : a).toLowerCase().replace(/[.,#]/g, ' ').split(/\s+/).filter(Boolean);
+  var dir = {north: 'n', no: 'n', south: 's', so: 's', east: 'e', west: 'w'};
+  return words.filter(function(w, i){
+    if(w === 'ut') return false;
+    if(w === 'utah' && (i === words.length - 1 || /^\d{5}(-\d{4})?$/.test(words[i + 1] || ''))) return false;
+    return true;
+  }).map(function(w){ return Object.prototype.hasOwnProperty.call(dir, w) ? dir[w] : w; }).join(' ');
 }
 
 /* Does this quote's address AND contact already belong to a customer?
