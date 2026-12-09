@@ -13,6 +13,12 @@
  *   3. A map-key swap forgets EVERY map built on the refused library ("setMap: not an instance of Map").
  *   4. One year of past weather failing is a warning, not an Admin Error; all of them failing still is one.
  *   5. A console.error carrying an Error now names the function and line it came from.
+ *
+ * THE 9 DECEMBER READ (2026-12-09) added three more:
+ *   6. A forecast the browser could not reach is a warning; the weather service answering badly is still an error.
+ *   7. Every Firestore write the admin page makes is counted by collection, through wrappers that are RUN here.
+ *   8. A tab that was writing files its own write-refusal row even after another computer reported it. The refusal
+ *      itself is NOT fixed — its cause is unproven — so there is no FIXED_ERRORS entry, and a check holds that.
  */
 'use strict';
 const fs = require('fs');
@@ -172,6 +178,104 @@ suite('5. A reported Error names where it came from');
   check('and names our first frame, skipping Firebase\'s own', /at rebuildSeasonDays admin\.html:79101/.test(filed[0] || ''), filed[0]);
   fake('[HU] plain words only');
   check('a line with no Error in it is filed exactly as before', filed[1] === '[HU] plain words only', filed[1]);
+}
+
+/* ---------------------------------------------------------------------------- */
+/* THE 9 DECEMBER READ (2026-12-09). Three more, from the same folder. */
+suite('6. A forecast the browser could not reach is a warning; a bad answer is still an error');
+{
+  const isNet = new Function(fn('forecastFailIsNetwork') + '\nreturn forecastFailIsNetwork;')();
+  /* The real wordings, one per engine, as the Errors folder and the browsers spell them. */
+  check('Chrome: Failed to fetch', isNet(new TypeError('Failed to fetch')) === true);
+  check('Safari: Load failed', isNet(new TypeError('Load failed')) === true);
+  check('Firefox: NetworkError…', isNet(new TypeError('NetworkError when attempting to fetch resource.')) === true);
+  check('an HTTP refusal from the service is NOT a network failure', isNet(new Error('forecast HTTP 400')) === false);
+  check('nor is a body that would not parse', isNet(new SyntaxError('Unexpected token < in JSON at position 0')) === false);
+  check('nor a crash of our own that merely mentions fetch',
+    isNet(new TypeError("Cannot read properties of undefined (reading 'Failed to fetch')")) === false);
+  check('nothing at all is not a network failure', isNet(null) === false && isNet(undefined) === false);
+  const load = stripComments(fn('loadSeasonForecast'));
+  check('the catch warns on a network failure and errors on anything else',
+    /if\s*\(forecastFailIsNetwork\(err\)\)\s*console\.warn\([^;]*;\s*else console\.error\('\[HU\] could not load the forecast', err\);/.test(load));
+  check('and the plan is still told it was laid out without the weather', /could not be reached, so the plan was laid out without it/.test(load));
+}
+
+/* ---------------------------------------------------------------------------- */
+suite('7. Every write this tab makes is counted, by collection');
+{
+  const ms = (admin.match(/const HU_WRITE_CENSUS_MS = [^;]+;/) || [''])[0];
+  const busy = (admin.match(/const HU_WRITE_BUSY_DOCS = [^;]+;/) || [''])[0];
+  const counted = (admin.match(/const addDoc = huCounted\(addDocRaw\), setDoc = huCounted\(setDocRaw\),\s*updateDoc = huCounted\(updateDocRaw\), deleteDoc = huCounted\(deleteDocRaw\);/) || [''])[0];
+  check('the constants and the four counted calls are findable', !!ms && !!busy && !!counted);
+  /* The wrappers are RUN, against fake raw calls, exactly as the import hands them over. */
+  const calls = [];
+  const batchObj = {
+    set: function (ref, data) { calls.push(['bset', ref.path, data]); return batchObj; },
+    update: function (ref, data) { calls.push(['bupdate', ref.path, data]); return batchObj; },
+    delete: function (ref) { calls.push(['bdelete', ref.path]); return batchObj; },
+    commit: function () { calls.push(['commit']); return Promise.resolve('committed'); }
+  };
+  const mk = new Function('addDocRaw', 'setDocRaw', 'updateDocRaw', 'deleteDocRaw', 'writeBatchRaw',
+    ms + busy + 'const HU_WRITE_TALLY = {};\n' +
+    [fn('huTallyWrite'), fn('huCounted'), counted, extractFrom(admin, 'const writeBatch = function(){') + ';', fn('huWriteTallyFrom')].join('\n') +
+    '\nreturn {addDoc, setDoc, updateDoc, deleteDoc, writeBatch, huWriteTallyFrom, HU_WRITE_TALLY, HU_WRITE_BUSY_DOCS};');
+  const api = mk(
+    function (ref, data) { calls.push(['add', ref && ref.path, data]); return 'added'; },
+    function (ref, data, opts) { calls.push(['set', ref.path, data, opts]); return 'set'; },
+    function (ref, data) { calls.push(['update', ref && ref.path, data]); return 'updated'; },
+    function (ref) { calls.push(['delete', ref.path]); return 'deleted'; },
+    function (db) { calls.push(['batch', db]); return batchObj; });
+  const merge = {merge: true};
+  check('addDoc hands on its arguments and returns what the real one returns',
+    api.addDoc({path: 'messages'}, {a: 1}) === 'added' && calls[0][0] === 'add' && calls[0][2].a === 1);
+  check('setDoc keeps its THIRD argument (merge) — dropping it would overwrite whole records',
+    api.setDoc({path: 'settings/season'}, {b: 2}, merge) === 'set' && calls[1][3] === merge);
+  check('updateDoc and deleteDoc pass straight through',
+    api.updateDoc({path: 'jobAddresses/x1'}, {c: 3}) === 'updated' && api.deleteDoc({path: 'messages/m1'}) === 'deleted' &&
+    calls[2][1] === 'jobAddresses/x1' && calls[3][1] === 'messages/m1');
+  const b = api.writeBatch('DB');
+  const chained = b.update({path: 'jobAddresses/a'}, {d: 1}).set({path: 'jobAddresses/b'}, {d: 2}).delete({path: 'invoices/z'});
+  check('a batch still chains, still reaches the real batch, and is the same object', chained === b &&
+    calls.filter(function (c) { return /^b/.test(c[0]); }).length === 4 /* batch + 3 ops */ &&
+    calls.some(function (c) { return c[0] === 'bupdate' && c[1] === 'jobAddresses/a' && c[2].d === 1; }));
+  const now = Date.now();
+  const t = api.huWriteTallyFrom(api.HU_WRITE_TALLY, now);
+  check('seven writes were counted, by collection, biggest first', t.total === 7 &&
+    t.text === 'jobAddresses 3, messages 2, invoices 1, settings 1', JSON.stringify(t));
+  check('a write with no path cannot throw into the save', api.updateDoc(null, {}) === 'updated' && api.addDoc(undefined, {}) === 'added');
+  /* The window, over a fixture tally keyed the way the counter keys it. */
+  const m = Math.floor(now / 60000);
+  const fixture = {}; fixture['jobAddresses|' + (m - 2)] = 400; fixture['routeSchedule|' + m] = 3; fixture['jobAddresses|' + (m - 30)] = 999;
+  const w = api.huWriteTallyFrom(fixture, now);
+  check('only the last five minutes count', w.total === 403 && w.text === 'jobAddresses 400, routeSchedule 3', JSON.stringify(w));
+  check('an idle tab reads as nothing', api.huWriteTallyFrom({}, now).total === 0 && api.huWriteTallyFrom({}, now).text === '');
+  /* Wiring: the import really is aliased, so there is no un-counted door left. */
+  const imp = (admin.match(/import \{[^}]*\} from "https:\/\/www\.gstatic\.com\/firebasejs\/[\d.]+\/firebase-firestore\.js"/) || [''])[0];
+  check('all five write calls are aliased at the import',
+    ['addDoc as addDocRaw', 'setDoc as setDocRaw', 'updateDoc as updateDocRaw', 'deleteDoc as deleteDocRaw', 'writeBatch as writeBatchRaw']
+      .every(function (x) { return imp.indexOf(x) !== -1; }), imp);
+  const body = stripComments(admin);
+  check('and nothing but the five wrappers reaches a raw call',
+    (body.match(/\b(addDocRaw|setDocRaw|updateDocRaw|deleteDocRaw|writeBatchRaw)\b/g) || []).length === 10,
+    'expected 5 in the import + 5 in the wrappers, found ' + (body.match(/\b(addDocRaw|setDocRaw|updateDocRaw|deleteDocRaw|writeBatchRaw)\b/g) || []).length);
+  check('the counter writes nothing itself', !/addDoc|setDoc|updateDoc|writeBatch|localStorage/.test(stripComments(fn('huTallyWrite'))));
+}
+
+/* ---------------------------------------------------------------------------- */
+suite('8. The tab that was writing is heard, even after another computer reported the refusal');
+{
+  const rep = stripComments(fn('reportAdminError'));
+  check('a write refusal from a busy tab skips the already-reported check',
+    /const writerSpeaking = adminErrorIsWriteRefusal\(text\) && huTabIsWritingHeavily\(Date\.now\(\)\);\s*if\(!writerSpeaking && errorAlreadyReported\(ADMIN_ERROR_TOPIC, key\)\) return;/.test(rep));
+  const iSent = rep.indexOf('adminErrorKeysSent.has(key)'), iCap = rep.indexOf('ADMIN_ERROR_MAX_PER_SESSION'), iW = rep.indexOf('writerSpeaking');
+  check('but still only once a session, and still under the session cap', iSent !== -1 && iCap !== -1 && iSent < iW && iCap < iW);
+  check('every OTHER error is deduped exactly as before — the bypass needs a refusal AND a busy tab',
+    !/if\(errorAlreadyReported\(/.test(rep) && /adminErrorIsWriteRefusal\(text\) &&/.test(rep));
+  check('the census names every collection when there is anything to name',
+    /'Every write, by collection: ' \+ all\.text/.test(stripComments(fn('huWriteCensusText'))) &&
+    /if\(!all\.total\) return named;/.test(stripComments(fn('huWriteCensusText'))));
+  check('nothing claims this fault is fixed — no FIXED_ERRORS entry for the write refusal',
+    !/match:\s*'[^']*(resource-exhausted|maximum bandwidth|maximum backoff)/i.test(admin));
 }
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
