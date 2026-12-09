@@ -1115,6 +1115,37 @@
   .portal-spinner{ width:44px; height:44px; border:4px solid rgba(0,0,0,0.12); border-top-color:#D89F3D; border-radius:50%; animation:portalSpin 0.9s linear infinite; }
   @keyframes portalSpin{ to{ transform:rotate(360deg); } }
   #portalLoading{ display:none; flex-direction:column; align-items:center; gap:12px; padding:44px 16px; text-align:center; }
+  /* ---------- Desktop: a little less close up (2026-12-08) ----------
+     Addie: "Main page feels a little close up." Her laptop runs Windows at
+     150% scaling, so a 58px headline lands as 87 real pixels and the hero
+     fills the screen. Sizes and spacing are tightened on desktop only; the
+     phone layout (900px and under) is untouched. Nothing here changes what a
+     page says or does. */
+  @media (min-width:901px){
+    .nav{ padding:10px 24px; }
+    .brand-mark{ width:30px; height:30px; }
+    .brand-name{ font-size:17px; }
+    .brand-name small{ font-size:9.5px; }
+    .nav-links{ gap:18px; }
+    .nav-links a, .nav-dropdown-toggle, .nav-dropdown-menu a{ font-size:13px; }
+    .nav-phone{ font-size:13.5px; }
+    .btn{ padding:11px 22px; font-size:14px; }
+    .btn-sm{ padding:8px 15px; font-size:13px; }
+
+    .hero{ min-height:520px; }
+    .hero-inner{ padding:56px 24px 56px; }
+    .hero h1{ font-size:clamp(32px,3.6vw,46px); max-width:20ch; }
+    .hero .lead{ font-size:16.5px; margin-bottom:24px; }
+    .eyebrow{ font-size:11.5px; margin-bottom:10px; }
+
+    .page-hero{ padding:40px 0 34px; }
+    .page-hero h1{ font-size:clamp(26px,3.1vw,36px); }
+
+    section.page-block{ padding:64px 0; }
+    .section-head{ margin-bottom:40px; }
+    .section-head h2{ font-size:clamp(24px,2.8vw,32px); }
+    .module-copy h2{ font-size:clamp(22px,2.6vw,30px); }
+  }
 </style>
 </head>
 <body>
