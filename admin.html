@@ -18232,6 +18232,11 @@ function manualOutlineSvg(lines, current){
    already carry the quote's photos, so the customer sees it there. One outline picture per quote: a new
    Save replaces it, and clearing the outline takes it off. Her own photos are never touched or reordered. */
 const MO_PHOTO_LABEL = 'House outline';
+/* ⭐ MR-86: Addie, "If I add a photo from the house picture it should add on top of the other picture." An
+   outline drawn on her own photo is its OWN picture on the quote, beside the one drawn on Google's picture -
+   it never replaces it. Each kind replaces only itself on a new Save, and clearing takes off only its own. */
+const MO_PHOTO_OWN_LABEL = 'House outline (your photo)';
+function manualOutlinePhotoLabel(view){ return view === 'photo' ? MO_PHOTO_OWN_LABEL : MO_PHOTO_LABEL; }
 function manualOutlinePaint(ctx, lines, w, h){
   const k = w / MO_W;
   const xy = function(p){ return [p.x * w, p.y * h]; };
@@ -18247,9 +18252,10 @@ function manualOutlinePaint(ctx, lines, w, h){
      picture carries the lines only; the numbers stay on her own screens (MR-81). */
 }
 /* The quote's photos with the outline picture put in (url) or taken out (no url). Anything else stays as it was. */
-function manualOutlinePhotos(photos, url){
-  const kept = (photos || []).filter(function(p){ return p && p.label !== MO_PHOTO_LABEL; });
-  if(url) kept.push({url: url, original: url, markup: [], label: MO_PHOTO_LABEL});
+function manualOutlinePhotos(photos, url, label){
+  const lab = label || MO_PHOTO_LABEL;
+  const kept = (photos || []).filter(function(p){ return p && p.label !== lab; });
+  if(url) kept.push({url: url, original: url, markup: [], label: lab});
   return kept;
 }
 async function manualOutlinePicture(address, out){
@@ -18277,14 +18283,15 @@ async function manualOutlinePicture(address, out){
    it answers what to tell her. */
 async function manualOutlineSendPicture(item, address, out){
   const before = quotePhotoList(item.data);
-  const had = before.some(function(p){ return p.label === MO_PHOTO_LABEL; });
+  const label = manualOutlinePhotoLabel(out.view);
+  const had = before.some(function(p){ return p.label === label; });
   let url = '';
   if(out.lines.length){
     const pic = await manualOutlinePicture(address, out);
     if(!pic.blob) return 'The outline is saved, but the picture for the customer could not be made (' + pic.error + ').';
     url = await uploadOneToCloudinary(new File([pic.blob], 'house-outline.jpg', {type: 'image/jpeg'}));
   } else if(!had) return '';
-  const updates = quotePhotoUpdates(manualOutlinePhotos(before, url));
+  const updates = quotePhotoUpdates(manualOutlinePhotos(before, url, label));
   await updateDoc(doc(db, 'quotes', item.id), updates);
   Object.assign(item.data, updates);
   return url ? 'The outline picture is on the quote\'s photos, so it goes in their quote email.' : 'The outline picture was taken off the quote\'s photos.';
@@ -18298,8 +18305,9 @@ async function manualOutlineSendPicture(item, address, out){
    never below 5 for a line that has any length, and so does the outline's total. Feet she types are
    kept as typed, because a sure line (a 16 ft garage door) is what sets the picture's scale. */
 function manualOutlineTo5(f){ const n = Number(f); return isFinite(n) && n > 0 ? Math.max(5, Math.round(n / 5) * 5) : 0; }
-function manualOutlineSavePlan(out, inline){
-  const lines = (out && out.lines) || [];
+function manualOutlineSavePlan(out, inline, other){
+  /* MR-86: the other outline's lines count too, so a photo's feet add to the Google picture's feet. */
+  const lines = ((out && out.lines) || []).concat((other && other.lines) || []);
   const pieces = lines.filter(function(l){ return l.feet > 0; }).map(function(l){ return l.feet; });
   const missing = lines.length - pieces.length;
   const total = manualOutlineTo5(pieces.reduce(function(s, f){ return s + f; }, 0));
@@ -18329,7 +18337,46 @@ function openManualOutline(quoteId, address, onFeet, onSaved){
     onFeet: onFeet, onSaved: onSaved, onClose: function(){ overlay.remove(); }, closeLabel: 'Cancel'
   });
 }
-function manualOutlineWork(item){ return {st: manualOutlineClean(item.data.manualOutline), current: [], pic: null}; }
+/* ⭐ MR-86: Addie, "If I add a photo from the house picture it should add on top of the other picture" and
+   "should add the feet on top of other feet already there." A quote keeps TWO outlines: the one on Google's
+   picture (`manualOutline`, street or from above) and the one on her own photo (`manualOutlinePhoto`).
+   Adding a photo never clears the Google lines, each gets its own picture for the customer, and the feet
+   of the two add up. An outline saved on a photo before this (MR-84, `manualOutline.view === 'photo'`)
+   is read as the photo outline, and moves to its own field the next time the quote is saved. */
+function manualOutlinePair(d){
+  const raw = (d && d.manualOutline) || null;
+  const legacyPhoto = !!(raw && raw.view === 'photo' && manualOutlinePhotoUrl(raw.photo));
+  const google = manualOutlineClean(legacyPhoto ? {view: 'street', zoom: raw.zoom, lines: []} : raw);
+  delete google.photo;
+  let photo = null;
+  const pRaw = d && d.manualOutlinePhoto && manualOutlinePhotoUrl(d.manualOutlinePhoto.photo) ? d.manualOutlinePhoto : (legacyPhoto ? raw : null);
+  if(pRaw){ photo = manualOutlineClean(Object.assign({}, pRaw, {view: 'photo'})); delete photo.cam; }
+  return {google: google, photo: photo};
+}
+/* Lines on both outlines, for the card's "N lines drawn". */
+function manualOutlineLineCount(d){
+  const pr = manualOutlinePair(d);
+  return pr.google.lines.length + (pr.photo ? pr.photo.lines.length : 0);
+}
+/* MR-86: her eye for the whole house is both outlines added up, and only when every line on each one that
+   has lines carries feet (MR-80's rule, a half-finished outline is not an answer). */
+function manualOutlineQuoteEye(d){
+  const outs = [d && d.manualOutline, d && d.manualOutlinePhoto].filter(function(o){ return o && Array.isArray(o.lines) && o.lines.length; });
+  let all = [];
+  for(let i = 0; i < outs.length; i++){
+    const pc = manualOutlineEyePieces(outs[i]);
+    if(!pc.length) return [];
+    all = all.concat(pc);
+  }
+  return all;
+}
+function manualOutlineWork(item){
+  const pr = manualOutlinePair(item.data);
+  const emptyPhoto = {view: 'photo', zoom: 20, lines: []};
+  /* Open on whichever outline has lines, Google's first. */
+  if(!pr.google.lines.length && pr.photo && pr.photo.lines.length) return {st: pr.photo, other: pr.google, current: [], pic: null};
+  return {st: pr.google, other: pr.photo || emptyPhoto, current: [], pic: null};
+}
 /* ⭐ MR-75: MOVE AROUND, THEN FREEZE. Addie, with trees across the default street picture: "I need to be
    able to move around and then freeze it so it doesnt move when I have it were I want it."
    The live Street View is only for choosing; Freeze stores the camera (panorama id, heading, pitch,
@@ -18502,10 +18549,24 @@ function mountManualOutline(host, quoteId, address, opts){
   if(!String(address || '').trim()){ host.innerHTML = '<div style="font-size:13px; color:var(--slate); padding:8px 0;">This quote has no address yet, so there is no picture to trace.</div>'; return; }
   const ws = opts.work || manualOutlineWork(item);
   const st = ws.st;
+  if(!ws.other) ws.other = st.view === 'photo' ? {view: 'street', zoom: 20, lines: []} : {view: 'photo', zoom: 20, lines: []};
+  /* MR-86: step from one outline to the other without clearing either. */
+  function swapOutline(){
+    finishLine();
+    const mine = {view: st.view, zoom: st.zoom, lines: st.lines, cam: st.cam, photo: st.photo};
+    const o = ws.other;
+    st.view = o.view; st.zoom = o.zoom; st.lines = o.lines || [];
+    if(o.cam) st.cam = o.cam; else delete st.cam;
+    if(o.photo) st.photo = o.photo; else delete st.photo;
+    ws.other = mine;
+    current = []; live = null; tape = tape ? {} : null; ws.camScale = null;
+  }
+  function photoUrlNow(){ return st.view === 'photo' ? st.photo : ws.other.photo; }
+  function photoLinesNow(){ return st.view === 'photo' ? st.lines.length + current.length : (ws.other.lines || []).length; }
   let current = ws.current;
   const overlay = host;
   overlay.innerHTML = ''+
-    '<div style="font-size:12.5px; color:var(--slate); margin-bottom:8px;">Trace Google\'s picture, or press Use my own photo to upload one or take one on your phone. Click along the roofline to draw a line, then press Finish this line. Type the feet of one line you are sure of (a garage door is about 16 ft, or the front edge) and the other lines on this picture are worked out from it. With nothing typed yet, Google\'s pictures fill in the feet from how far the camera is from the house; your own photo needs one typed line. Measuring tape lets you drag across the picture to measure anything.</div>'+
+    '<div style="font-size:12.5px; color:var(--slate); margin-bottom:8px;">Trace Google\'s picture, or press Use my own photo to upload one or take one on your phone. Click along the roofline to draw a line, then press Finish this line. Type the feet of one line you are sure of (a garage door is about 16 ft, or the front edge) and the other lines on this picture are worked out from it. With nothing typed yet, Google\'s pictures fill in the feet from how far the camera is from the house; your own photo needs one typed line. Measuring tape lets you drag across the picture to measure anything. Your photo is added beside Google\'s picture, not in place of it: the lines on each are kept, each goes to the customer as its own picture, and their feet add up.</div>'+
     '<div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px;">'+
       '<button type="button" class="btn btn-outline" data-moview="street">From the street</button>'+
       '<button type="button" class="btn btn-outline" data-moview="sky">From above</button>'+
@@ -18610,8 +18671,8 @@ function mountManualOutline(host, quoteId, address, opts){
       (ownTyped().length ? 'Feet come from the line you typed on this picture.' : (camRate() ? ws.camScale.note : (ws.camScale && ws.camScale.key === picKey() ? 'Google gave nothing to work the feet out from on this picture, so type one line you are sure of.' : 'Working out the feet from Google\'s camera…')));
     overlay.querySelectorAll('[data-moview]').forEach(function(b){ b.classList.toggle('btn-gold', b.dataset.moview === st.view); b.classList.toggle('btn-outline', b.dataset.moview !== st.view); });
     $('moZoom').style.display = st.view === 'sky' ? '' : 'none';
-    overlay.querySelector('[data-moview="photo"]').style.display = st.photo ? '' : 'none';
-    $('moPhoto').textContent = st.photo ? 'Use a different photo' : 'Use my own photo';
+    overlay.querySelector('[data-moview="photo"]').style.display = photoUrlNow() ? '' : 'none';
+    $('moPhoto').textContent = photoUrlNow() ? 'Use a different photo' : 'Use my own photo';
     $('moZoom').textContent = st.zoom <= MM_SKY_ZOOMS[MM_SKY_ZOOMS.length - 1] ? 'Zoom in' : 'Zoom out';
     $('moMove').style.display = st.view === 'street' ? '' : 'none';
     $('moMove').textContent = live ? 'Freeze this view' : 'Move around';
@@ -18702,14 +18763,25 @@ function mountManualOutline(host, quoteId, address, opts){
     $('moStatus').textContent = 'Line ' + (at + 1) + ' is open again: click to add points, Undo or Backspace to take the last one off, then Finish this line or Enter.';
   }
   overlay.querySelectorAll('[data-moview]').forEach(function(b){
-    b.addEventListener('click', function(){ if(b.dataset.moview !== st.view) changePicture(function(){ st.view = b.dataset.moview; }); });
+    b.addEventListener('click', function(){
+      const to = b.dataset.moview;
+      if(to === st.view) return;
+      /* MR-86: between Google's picture and her photo is a swap of outlines, never a clear. */
+      if((to === 'photo') !== (st.view === 'photo')){
+        swapOutline();
+        draw(); loadPic(); loadScale();
+        if(to === st.view || to === 'photo') return;
+      }
+      changePicture(function(){ st.view = to; });
+    });
   });
   /* MR-84: Addie, "is there a way I can take a picture add it and then mark it up from there instead and
      it will add feet and everything". On a phone the picker offers the camera as well as the library.
      The photo is fitted into the tracing frame (never stretched) and uploaded once, then traced exactly
      like Google's pictures: the one-sure-line feet, the nearest 5, and the red picture for the customer. */
   $('moPhoto').addEventListener('click', function(){
-    if((st.lines.length || current.length) && !confirm('Changing the picture clears the lines drawn on this one. Go ahead?')) return;
+    /* MR-86: a new photo replaces only the lines on the OLD photo; the Google picture's lines stay. */
+    if(photoLinesNow() && !confirm('A different photo clears the lines drawn on your last photo. The lines on Google\'s picture stay. Go ahead?')) return;
     $('moPhotoFile').value = '';
     $('moPhotoFile').click();
   });
@@ -18722,6 +18794,7 @@ function mountManualOutline(host, quoteId, address, opts){
     try{
       const url = manualOutlinePhotoUrl(await uploadOneToCloudinary(new File([await manualOutlineFitPhoto(f)], 'house-photo.jpg', {type: 'image/jpeg'})));
       if(!url) throw new Error('the upload gave back no picture');
+      if(st.view !== 'photo') swapOutline();
       st.lines = []; current = []; live = null; reopen = null; tape = tape ? {} : null;
       st.photo = url; st.view = 'photo';
       draw(); loadPic(); loadScale();
@@ -18779,20 +18852,39 @@ function mountManualOutline(host, quoteId, address, opts){
   $('moSave').addEventListener('click', async function(){
     finishLine();
     const out = manualOutlineClean({view: st.view, zoom: st.zoom, lines: st.lines, cam: st.cam, photo: st.photo});
-    const plan = manualOutlineSavePlan(out, !!opts.inline);
+    /* MR-86: the other outline is saved beside this one, and its feet count too. */
+    const otherOut = ws.other && (ws.other.view !== 'photo' || manualOutlinePhotoUrl(ws.other.photo)) ? manualOutlineClean(ws.other) : null;
+    const plan = manualOutlineSavePlan(out, !!opts.inline, otherOut);
     this.disabled = true;
     $('moStatus').textContent = 'Saving…';
     try{
-      const value = Object.assign({}, out, {savedAt: Timestamp.now()});
-      const updates = Object.assign({manualOutline: value}, plan.updates);
+      const before = manualOutlinePair(item.data);
+      const isPhoto = out.view === 'photo';
+      const gOut = isPhoto ? (otherOut || {view: 'street', zoom: 20, lines: []}) : out;
+      const pOut = isPhoto ? out : otherOut;
+      const now = Timestamp.now();
+      const gVal = Object.assign({}, gOut, {savedAt: now});
+      delete gVal.photo;
+      const pVal = pOut && pOut.photo ? Object.assign({}, pOut, {savedAt: now}) : null;
+      if(pVal) delete pVal.cam;
+      const updates = Object.assign({manualOutline: gVal, manualOutlinePhoto: pVal}, plan.updates);
       await updateDoc(doc(db, 'quotes', quoteId), updates);
-      item.data.manualOutline = value;
+      const legacy = item.data.manualOutline && item.data.manualOutline.view === 'photo';
+      item.data.manualOutline = gVal; item.data.manualOutlinePhoto = pVal;
       if('estimatedFeet' in plan.updates) item.data.estimatedFeet = plan.updates.estimatedFeet;
-      /* MR-82: the picture for the customer, after the outline is safely saved. */
+      /* MR-82: the picture for the customer, after the outline is safely saved - one per outline that
+         changed, each under its own label (MR-86), so neither replaces the other. */
       let picNote = '';
-      if(out.lines.length) $('moStatus').textContent = 'Making the picture for the customer…';
-      try{ picNote = await manualOutlineSendPicture(item, address, out); }
-      catch(err){ console.error('Could not put the outline picture on the quote:', err); picNote = 'The outline is saved, but its picture could not be put on the quote — ' + ((err && err.message) || err); }
+      const same = function(a, b){ return JSON.stringify(a ? {v: a.view, z: a.zoom, l: a.lines, c: a.cam || null, p: a.photo || ''} : null) === JSON.stringify(b ? {v: b.view, z: b.zoom, l: b.lines, c: b.cam || null, p: b.photo || ''} : null); };
+      const sends = [];
+      if(legacy || !same(before.google, manualOutlinePair(item.data).google)) sends.push(manualOutlinePair(item.data).google);
+      if(pVal && (legacy || !same(before.photo, manualOutlinePair(item.data).photo))) sends.push(manualOutlinePair(item.data).photo);
+      if(!pVal && before.photo) sends.push({view: 'photo', zoom: 20, lines: []});
+      if(sends.some(function(o){ return o.lines.length; })) $('moStatus').textContent = 'Making the picture for the customer…';
+      for(const o of sends){
+        try{ const n = await manualOutlineSendPicture(item, address, o); if(n) picNote = picNote ? picNote + ' ' + n : n; }
+        catch(err){ console.error('Could not put the outline picture on the quote:', err); picNote = 'The outline is saved, but its picture could not be put on the quote — ' + ((err && err.message) || err); }
+      }
       if(opts.onSaved) opts.onSaved();
       if(!opts.inline) close();
       if(plan.pieces.length && typeof opts.onFeet === 'function') opts.onFeet(plan.pieces);
@@ -20178,7 +20270,7 @@ function renderQuoteRows(filtered){
            traced so that we don't have to do a lot of openening." The outline tool, opened right on the card. */
         '<div class="quote-outline-section'+(quoteOutlineOpenIds.has(item.id) ? ' open' : '')+'" style="margin-top:8px; border:1px solid var(--line); border-radius:10px; background:var(--paper);">'+
           '<div class="quote-outline-header" data-outlinetoggle="'+item.id+'" style="cursor:pointer; padding:9px 12px; font-size:13px; font-weight:600;">House picture &mdash; trace &amp; feet'+
-            ((d.manualOutline && Array.isArray(d.manualOutline.lines) && d.manualOutline.lines.length) ? ' <span style="font-weight:400; color:var(--slate); font-size:12px;">&mdash; '+d.manualOutline.lines.length+' line'+(d.manualOutline.lines.length === 1 ? '' : 's')+' drawn</span>' : '')+
+            (manualOutlineLineCount(d) ? ' <span style="font-weight:400; color:var(--slate); font-size:12px;">&mdash; '+manualOutlineLineCount(d)+' line'+(manualOutlineLineCount(d) === 1 ? '' : 's')+' drawn</span>' : '')+
           '</div>'+
           '<div data-outlinehost="'+item.id+'" style="padding:0 12px 12px; display:'+(quoteOutlineOpenIds.has(item.id) ? 'block' : 'none')+';"></div>'+
         '</div>'+
@@ -41206,7 +41298,7 @@ function rmEyeCalibration(quotes, skipId){
     if(!m) return;
     /* MR-80: no "by eye" box filled in Automatic, but a finished Manual outline on the same quote is her eye. */
     let eye = Number(m.eyeFeet);
-    if(!(eye > 0)) eye = rmEyeTotal(manualOutlineEyePieces(q.data.manualOutline));
+    if(!(eye > 0)) eye = rmEyeTotal(manualOutlineQuoteEye(q.data));
     const traced = Number(m.tracedFeet);
     if(!(eye > 0) || !(traced >= 10)) return;
     const r = eye / traced;
@@ -41860,7 +41952,7 @@ async function rmLoadAddress(){
      the house here too and the save keeps them beside the trace for the learning. */
   if(!(rmEyeTotal(rmEyePieces) > 0)){
     const oq = (typeof quotesCache !== 'undefined' ? quotesCache : []).find(function(q){ return q.id === rmQuoteId; });
-    const op = oq ? manualOutlineEyePieces(oq.data.manualOutline) : [];
+    const op = oq ? manualOutlineQuoteEye(oq.data) : [];
     if(op.length) rmSetEyePieces(op);
   }
   rmSetDrawing(false);   /* [[MR-61]]: the locks and hint follow whatever the restore decided */
