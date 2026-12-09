@@ -71308,3 +71308,12 @@ suite('457. Measure Roof - Automatic or Manual, and peaks on the quote card (MR-
   check('S457', 'MR-67: Save, then trace it too saves first and then opens the picture',
     /id="mmSaveTrace"/.test(man) && man.indexOf('await updateDoc(') < man.indexOf('openRoofMeasure(quoteId)') && /rmManualHandoff = \{/.test(man));
 }
+{
+  /* MR-68: "Want those things on main page so I can easily see them without opening something up each time" */
+  const q = admin.indexOf("'<div class=\"quote-quickprice\"");
+  const body = admin.indexOf("'<div class=\"quote-section-body\"", q);
+  const seg = q === -1 || body === -1 ? '' : admin.slice(q, body);
+  check('S457', 'MR-68: Feet, Difficulty, Peaks and the estimate sit on the card face, above the closed Pricing & Approval bar',
+    q !== -1 && /class="quoteFeetInput"/.test(seg) && /class="quoteGradeSelect"/.test(seg) && /class="quotePeaksInput"/.test(seg) && /Estimated Price:/.test(seg) &&
+    (admin.match(/class="quoteGradeSelect"/g) || []).length === 1 && (admin.match(/class="quotePeaksInput"/g) || []).length === 1);
+}
