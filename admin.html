@@ -18060,6 +18060,19 @@ function manualOutlineRefs(quotes, view, zoom, skipQuoteId){
    (feet x new length / its length); only references whose scaled answer stays within
    MO_MATCH_FT of their own feet count as close, and the closest three are combined by
    their median, so one odd line cannot pull the answer. Nothing close -> null, left for her to type. */
+/* MR-74: the picture's own scale. Addie, on why lines from other houses cannot be trusted: "we can't see
+   all the edges peaks, and different curves" - so she types the feet of one line she is sure of on THIS
+   picture (a garage door, the front edge) and every other line on it is worked out from that line's feet
+   per pixel. Two or more typed lines: the median feet-per-pixel, so one slip cannot skew the rest.
+   Every line on one picture shares one camera, which is why this beats matching other houses. */
+function manualOutlineScaleGuess(px, own){
+  if(!(px > 0)) return null;
+  const rates = (own || []).filter(function(r){ return r && r.px > 0 && r.feet > 0; })
+    .map(function(r){ return r.feet / r.px; }).sort(function(a, b){ return a - b; });
+  if(!rates.length) return null;
+  const mid = rates.length % 2 ? rates[(rates.length - 1) / 2] : (rates[rates.length / 2 - 1] + rates[rates.length / 2]) / 2;
+  return {feet: Math.max(1, Math.round(px * mid)), from: rates.length, how: 'scale'};
+}
 function manualOutlineGuess(px, refs){
   if(!(px > 0)) return null;
   const close = (refs || []).map(function(r){
@@ -18133,7 +18146,7 @@ function mountManualOutline(host, quoteId, address, opts){
   let current = ws.current;
   const overlay = host;
   overlay.innerHTML = ''+
-    '<div style="font-size:12.5px; color:var(--slate); margin-bottom:8px;">Click along the roofline to draw a line, then press Finish this line. Type the feet for each line below. When a line is within '+MO_MATCH_FT+' ft of one you typed before (on any quote, same kind of picture), its feet are filled in for you.</div>'+
+    '<div style="font-size:12.5px; color:var(--slate); margin-bottom:8px;">Click along the roofline to draw a line, then press Finish this line. Type the feet of one line you are sure of (a garage door is about 16 ft, or the front edge) and the other lines on this picture are worked out from it. With nothing typed here yet, a line within '+MO_MATCH_FT+' ft of one you typed on an earlier quote is filled in.</div>'+
     '<div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px;">'+
       '<button type="button" class="btn btn-outline" data-moview="street">From the street</button>'+
       '<button type="button" class="btn btn-outline" data-moview="sky">From above</button>'+
@@ -18156,15 +18169,17 @@ function mountManualOutline(host, quoteId, address, opts){
   const $ = function(id){ return overlay.querySelector('#' + id); };
   $('moClose').textContent = opts.closeLabel || 'Close';
   const pic = overlay.querySelector('[data-mopic]');
-  /* References: every TYPED line on other quotes, plus this quote's own typed lines as they are now. */
-  function refsNow(){
-    const own = st.lines.filter(function(l){ return l.feetBy === 'typed' && l.feet > 0; })
+  /* MR-74: a line typed on THIS picture sets its scale and wins; only with none typed here yet does the
+     tool fall back to lines from other quotes within MO_MATCH_FT (MR-72). */
+  function ownTyped(){
+    return st.lines.filter(function(l){ return l.feetBy === 'typed' && l.feet > 0; })
       .map(function(l){ return {px: manualOutlineLinePx(l.pts), feet: l.feet}; }).filter(function(r){ return r.px > 0; });
-    return manualOutlineRefs(quotesCache, st.view, st.zoom, quoteId).concat(own);
   }
   function guessFor(line){
-    const g = manualOutlineGuess(manualOutlineLinePx(line.pts), refsNow());
-    if(g){ line.feet = g.feet; line.feetBy = 'auto'; } else { delete line.feet; delete line.feetBy; }
+    const px = manualOutlineLinePx(line.pts);
+    const g = manualOutlineScaleGuess(px, ownTyped()) || manualOutlineGuess(px, manualOutlineRefs(quotesCache, st.view, st.zoom, quoteId));
+    if(g){ line.feet = g.feet; line.feetBy = 'auto'; line.feetHow = g.how === 'scale' ? 'scale' : 'match'; }
+    else { delete line.feet; delete line.feetBy; delete line.feetHow; }
   }
   /* A typed line can make a better guess for lines the tool filled; never touches a typed one. */
   function refreshAuto(){ st.lines.forEach(function(l){ if(l.feetBy !== 'typed') guessFor(l); }); }
@@ -18176,7 +18191,7 @@ function mountManualOutline(host, quoteId, address, opts){
     box.innerHTML = st.lines.map(function(l, i){
       return '<label style="display:inline-flex; align-items:center; gap:4px; margin:0 12px 6px 0;">Line '+(i + 1)+
         ' <input type="number" min="0" step="1" data-mofeet="'+i+'" value="'+(l.feet > 0 ? l.feet : '')+'" style="width:70px;"> ft'+
-        (l.feetBy === 'auto' ? ' <span title="Filled in from your earlier lines. Type over it to change it." style="font-size:11px; background:#FFF3C4; border-radius:6px; padding:1px 5px;">auto</span>' : '')+
+        (l.feetBy === 'auto' ? ' <span title="'+(l.feetHow === 'scale' ? 'Worked out from the line you typed on this picture.' : 'Filled in from close lines on earlier quotes.')+' Type over it to change it." style="font-size:11px; background:#FFF3C4; border-radius:6px; padding:1px 5px;">auto</span>' : '')+
         '</label>';
     }).join('') +
       '<div style="margin-top:4px; font-weight:700;">Total: '+(Math.round(totalFeet() * 10) / 10)+' ft'+
@@ -18187,6 +18202,7 @@ function mountManualOutline(host, quoteId, address, opts){
         const v = Number(inp.value);
         if(isFinite(v) && v > 0){ l.feet = Math.round(v * 10) / 10; l.feetBy = 'typed'; }
         else { delete l.feet; delete l.feetBy; }
+        delete l.feetHow;
         refreshAuto(); draw();
       });
     });

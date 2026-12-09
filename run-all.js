@@ -71420,6 +71420,17 @@ suite('457. Measure Roof - Automatic or Manual, and peaks on the quote card (MR-
   check('S457', 'MR-73: an open dropdown and its unsaved lines survive the list re-rendering',
     /quoteOutlineState\.get\(id\)/.test(admin) && /if\(quoteOutlineOpenIds\.has\(host\.dataset\.outlinehost\)\) quoteOutlineMount\(host\)/.test(admin) && /ws\.current = current/.test(ol));
   check('S457', 'MR-73: the outline and the feet are one write', /Object\.assign\(\{manualOutline: value\}, plan\.updates\)/.test(ol));
+  /* MR-74: "we can't see all the edges peaks, and different curves" - one line she is sure of sets the picture's scale. */
+  const scSrc = extractFn(admin, 'manualOutlineScaleGuess');
+  check('S457', 'MR-74: the picture-scale rule is findable', !!scSrc);
+  if(scSrc){
+    const sc = new Function(scSrc + LF2 + 'return manualOutlineScaleGuess;')();
+    check('S457', 'MR-74 RUN: a 16 ft garage door drawn 80 px long makes a 300 px edge 60 ft', sc(300, [{px: 80, feet: 16}]).feet === 60);
+    check('S457', 'MR-74 RUN: with three typed lines, one slip cannot skew the rest (median)', sc(100, [{px: 100, feet: 20}, {px: 50, feet: 10}, {px: 100, feet: 90}]).feet === 20);
+    check('S457', 'MR-74 RUN: nothing typed on this picture gives no scale', sc(100, []) === null);
+  }
+  check('S457', 'MR-74: a line typed on this picture is asked first, and earlier quotes only as the fallback',
+    /manualOutlineScaleGuess\(px, ownTyped\(\)\) \|\| manualOutlineGuess\(px, manualOutlineRefs\(/.test(ol));
 }
 {
   /* MR-68: "Want those things on main page so I can easily see them without opening something up each time" */
