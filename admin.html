@@ -17925,7 +17925,7 @@ function askMeasureMode(quoteId){
       '<button type="button" class="btn btn-outline" id="mmAuto" style="text-align:left;">Automatic'+
         '<span style="display:block; font-weight:500; font-size:12px; opacity:.85; margin-top:2px;">Trace the roof on the satellite and street pictures.</span></button>'+
       '<button type="button" class="btn btn-gold" id="mmManual" style="text-align:left;">Manual'+
-        '<span style="display:block; font-weight:500; font-size:12px; opacity:.85; margin-top:2px;">Type the feet, pick Easy / Medium / Hard and the peaks. No pictures.</span></button>'+
+        '<span style="display:block; font-weight:500; font-size:12px; opacity:.85; margin-top:2px;">Type the feet, pick Easy / Medium / Hard and the peaks while you look at the house, and outline it for the customer.</span></button>'+
       '<button type="button" class="btn btn-outline" id="mmCancel">Cancel</button>'+
     '</div></div>';
   document.body.appendChild(overlay);
@@ -18004,6 +18004,116 @@ function manualMeasureLoadHouse(overlay, address){
     manualMeasureShow(sky, manualMeasureHouseUrls(address, MM_SKY_ZOOMS[z]).sky, 'The house from above');
   });
 }
+/* MR-71: an outline of the house for the customer, drawn on a STILL picture.
+   Points are stored as fractions of the picture (0..1), with which picture and zoom they
+   were drawn on, so reopening shows the same picture with the lines exactly where they were. */
+const MO_W = 640, MO_H = 420;
+function manualOutlineClean(o){
+  const views = {street: 1, sky: 1};
+  const src = o && typeof o === 'object' ? o : {};
+  const lines = (Array.isArray(src.lines) ? src.lines : []).map(function(ln){
+    return (Array.isArray(ln && ln.pts) ? ln.pts : []).filter(function(p){
+      return p && isFinite(p.x) && isFinite(p.y) && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1;
+    }).map(function(p){ return {x: Math.round(p.x * 10000) / 10000, y: Math.round(p.y * 10000) / 10000}; });
+  }).filter(function(pts){ return pts.length >= 2; }).map(function(pts){ return {pts: pts}; });
+  return {view: views[src.view] ? src.view : 'street', zoom: MM_SKY_ZOOMS.indexOf(Number(src.zoom)) !== -1 ? Number(src.zoom) : 20, lines: lines};
+}
+function manualOutlineSvg(lines, current){
+  const poly = function(pts, colour){
+    return '<polyline points="' + pts.map(function(p){ return (p.x * MO_W).toFixed(1) + ',' + (p.y * MO_H).toFixed(1); }).join(' ') +
+      '" fill="none" stroke="' + colour + '" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>';
+  };
+  const dots = function(pts){ return pts.map(function(p){ return '<circle cx="' + (p.x * MO_W).toFixed(1) + '" cy="' + (p.y * MO_H).toFixed(1) + '" r="4" fill="#FFD54A" stroke="#000" stroke-width="1"/>'; }).join(''); };
+  return (lines || []).map(function(l){ return poly(l.pts, '#FFD54A'); }).join('') +
+    (current && current.length ? poly(current, '#FFFFFF') + dots(current) : '');
+}
+function openManualOutline(quoteId, address){
+  const item = quotesCache.find(function(q){ return q.id === quoteId; });
+  if(!item) return toast('That quote is no longer on file.');
+  if(!String(address || '').trim()) return toast('This quote has no address yet, so there is no picture to outline.');
+  const st = manualOutlineClean(item.data.manualOutline);
+  let current = [];
+  const overlay = document.createElement('div');
+  overlay.className = 'needsfix-popup-overlay';
+  overlay.innerHTML = '<div class="needsfix-popup" style="max-width:900px; width:94vw;">'+
+    '<h3 style="color:var(--dusk);">Outline — '+esc(item.data.name || 'this quote')+'</h3>'+
+    '<div style="font-size:12.5px; color:var(--slate); margin-bottom:8px;">Click along the roofline to draw. The picture stays still, so the lines stay on the house. This draws only — it does not measure.</div>'+
+    '<div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px;">'+
+      '<button type="button" class="btn btn-outline" data-moview="street">From the street</button>'+
+      '<button type="button" class="btn btn-outline" data-moview="sky">From above</button>'+
+      '<button type="button" class="btn btn-outline" id="moZoom">Zoom out</button>'+
+      '<span style="flex:1"></span>'+
+      '<button type="button" class="btn btn-outline" id="moNewLine">Start a new line</button>'+
+      '<button type="button" class="btn btn-outline" id="moUndo">Undo</button>'+
+      '<button type="button" class="btn btn-outline" id="moClear">Clear all</button>'+
+    '</div>'+
+    '<div id="moStage" style="position:relative; background:var(--paper); border-radius:10px; overflow:hidden; aspect-ratio:'+MO_W+'/'+MO_H+';">'+
+      '<div data-mopic="1" style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:13px; color:var(--slate);">Loading the picture…</div>'+
+      '<svg id="moSvg" viewBox="0 0 '+MO_W+' '+MO_H+'" style="position:absolute; inset:0; width:100%; height:100%; cursor:crosshair;"></svg>'+
+    '</div>'+
+    '<div style="display:flex; gap:8px; margin-top:12px;">'+
+      '<button type="button" class="btn btn-gold" id="moSave">Save the outline</button>'+
+      '<button type="button" class="btn btn-outline" id="moClose">Cancel</button>'+
+      '<span id="moStatus" style="font-size:12.5px; color:var(--slate); align-self:center;"></span>'+
+    '</div></div>';
+  document.body.appendChild(overlay);
+  const $ = function(id){ return overlay.querySelector('#' + id); };
+  const pic = overlay.querySelector('[data-mopic]');
+  function allLines(){ return st.lines.concat(current.length >= 2 ? [{pts: current}] : []); }
+  function draw(){
+    $('moSvg').innerHTML = manualOutlineSvg(st.lines, current);
+    overlay.querySelectorAll('[data-moview]').forEach(function(b){ b.classList.toggle('btn-gold', b.dataset.moview === st.view); b.classList.toggle('btn-outline', b.dataset.moview !== st.view); });
+    $('moZoom').style.display = st.view === 'sky' ? '' : 'none';
+    $('moZoom').textContent = st.zoom <= MM_SKY_ZOOMS[MM_SKY_ZOOMS.length - 1] ? 'Zoom in' : 'Zoom out';
+  }
+  function loadPic(){
+    const u = manualMeasureHouseUrls(address, st.zoom);
+    manualMeasureShow(pic, st.view === 'sky' ? u.sky : u.street, st.view === 'sky' ? 'The house from above' : 'The house from the street');
+  }
+  function changePicture(apply){
+    if((st.lines.length || current.length) && !confirm('Changing the picture clears the lines drawn on this one. Go ahead?')) return;
+    st.lines = []; current = [];
+    apply(); draw(); loadPic();
+  }
+  overlay.querySelectorAll('[data-moview]').forEach(function(b){
+    b.addEventListener('click', function(){ if(b.dataset.moview !== st.view) changePicture(function(){ st.view = b.dataset.moview; }); });
+  });
+  $('moZoom').addEventListener('click', function(){
+    changePicture(function(){ const i = MM_SKY_ZOOMS.indexOf(st.zoom); st.zoom = MM_SKY_ZOOMS[(i + 1) % MM_SKY_ZOOMS.length]; });
+  });
+  $('moSvg').addEventListener('click', function(e){
+    const r = this.getBoundingClientRect();
+    if(!r.width || !r.height) return;
+    current.push({x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))});
+    draw();
+  });
+  $('moNewLine').addEventListener('click', function(){ if(current.length >= 2) st.lines.push({pts: current}); current = []; draw(); });
+  $('moUndo').addEventListener('click', function(){
+    if(current.length) current.pop(); else if(st.lines.length) current = st.lines.pop().pts.slice(0, -1);
+    draw();
+  });
+  $('moClear').addEventListener('click', function(){ st.lines = []; current = []; draw(); });
+  function close(){ overlay.remove(); }
+  $('moClose').addEventListener('click', close);
+  $('moSave').addEventListener('click', async function(){
+    const out = manualOutlineClean({view: st.view, zoom: st.zoom, lines: allLines()});
+    this.disabled = true;
+    $('moStatus').textContent = 'Saving…';
+    try{
+      const value = Object.assign({}, out, {savedAt: Timestamp.now()});
+      await updateDoc(doc(db, 'quotes', quoteId), {manualOutline: value});
+      item.data.manualOutline = value;
+      close();
+      toast(out.lines.length ? 'Outline saved on the quote.' : 'Outline cleared.');
+    }catch(err){
+      this.disabled = false;
+      console.error('Could not save the outline:', err);
+      $('moStatus').textContent = 'Could not save — ' + ((err && err.message) || err);
+    }
+  });
+  draw();
+  loadPic();
+}
 function openManualMeasure(quoteId){
   const item = quotesCache.find(function(q){ return q.id === quoteId; });
   if(!item) return toast('That quote is no longer on file.');
@@ -18032,7 +18142,7 @@ function openManualMeasure(quoteId){
     (locked ? '<div style="font-size:12px; color:#8A6100; margin-top:8px;">'+esc(locked)+' Saving here still changes it.</div>' : '')+
     '<div style="display:flex; gap:8px; margin-top:14px;">'+
       '<button type="button" class="btn btn-gold" id="mmSave" disabled>Save to the quote</button>'+
-      '<button type="button" class="btn btn-outline" id="mmSaveTrace" disabled title="Saves these numbers, then opens the picture with your feet already typed in, so you can draw the lights on the house">Save, then trace it too</button>'+
+      '<button type="button" class="btn btn-outline" id="mmOutline" title="Opens a still picture of the house so you can draw its outline for the customer. It measures nothing.">Outline the house</button>'+
       '<button type="button" class="btn btn-outline" id="mmClose">Cancel</button>'+
     '</div></div></div></div>';
   document.body.appendChild(overlay);
@@ -18047,15 +18157,15 @@ function openManualMeasure(quoteId){
   function paint(){
     const r = read();
     const box = $('mmWorking');
-    if(!perFootRate){ box.textContent = 'Set a rate under Finance → Per Foot Pricing first.'; $('mmSave').disabled = $('mmSaveTrace').disabled = true; return; }
-    if(!(r.feet > 0)){ box.textContent = 'Type the feet and the price appears here.'; $('mmSave').disabled = $('mmSaveTrace').disabled = true; return; }
+    if(!perFootRate){ box.textContent = 'Set a rate under Finance → Per Foot Pricing first.'; $('mmSave').disabled = true; return; }
+    if(!(r.feet > 0)){ box.textContent = 'Type the feet and the price appears here.'; $('mmSave').disabled = true; return; }
     const mult = RM_DIFFICULTY_RATE[r.grade] || 1;
     const base = r.feet * perFootRate * mult;
     box.innerHTML = rmFmtFeet(r.feet) + ' &times; ' + fmtMoney(perFootRate * mult) + '/ft (' + esc(r.grade) + ') = ' + fmtMoney(base) +
       (housePriceIsMinimum(r.feet, mult) ? '<br>Under the ' + fmtMoney(houseMinimumPrice) + ' minimum, raised to ' + fmtMoney(houseMinimumPrice) : '') +
       (r.peaks ? '<br>+ ' + r.peaks + (r.peaks === 1 ? ' peak' : ' peaks') + ' &times; ' + fmtMoney(RM_PEAK_FEE) + ' = ' + fmtMoney(r.peaks * RM_PEAK_FEE) : '') +
       '<div style="font-weight:700; margin-top:6px; font-size:15px;">Price ' + fmtMoney(r.price) + '</div>';
-    $('mmSave').disabled = $('mmSaveTrace').disabled = false;
+    $('mmSave').disabled = false;
   }
   ['mmFeet', 'mmGrade', 'mmPeaks'].forEach(function(id){
     $(id).addEventListener('input', paint);
@@ -18065,12 +18175,14 @@ function openManualMeasure(quoteId){
   function close(){ overlay.remove(); }
   $('mmClose').addEventListener('click', close);
   overlay.addEventListener('click', function(e){ if(e.target === overlay) close(); });
-  /* MR-67: "while able to trace it so it saves for costumer to see". Tracing after a manual
-     save hands the typed pieces, grade and peaks to the tool (rmManualHandoff), so the
-     typed feet stay the price (MR-64) and the drawing is added on top. */
-  $('mmSave').addEventListener('click', function(){ saveManual.call(this, false); });
-  $('mmSaveTrace').addEventListener('click', function(){ saveManual.call(this, true); });
-  async function saveManual(thenTrace){
+  /* MR-71 (supersedes MR-67's "Save, then trace it too"): "When tracing the houses I just want
+     to outline them for the costumers for manual ... currently the lines move when I move the
+     house." The outline is drawn on a STILL picture, so nothing can slide under the lines, and
+     it measures nothing - the typed feet stay the price. It opens over this popup, unsaved
+     numbers and all. */
+  $('mmSave').addEventListener('click', function(){ saveManual.call(this); });
+  $('mmOutline').addEventListener('click', function(){ openManualOutline(quoteId, houseAddr); });
+  async function saveManual(){
     const r = read();
     if(!(r.feet > 0) || r.price === null) return;
     this.disabled = true;
@@ -18084,10 +18196,6 @@ function openManualMeasure(quoteId){
       close();
       toast('Saved — ' + payload.estimatedFeet + ' ft, ' + r.grade + ', ' + fmtMoney(r.price) + '.');
       renderQuotesList();
-      if(thenTrace){
-        rmManualHandoff = {pieces: rmParseEyePieces($('mmFeet').value), grade: r.grade, peaks: r.peaks};
-        openRoofMeasure(quoteId);
-      }
     }catch(err){
       this.disabled = false;
       console.error('Could not save the manual measure:', err);

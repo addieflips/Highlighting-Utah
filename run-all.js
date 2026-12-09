@@ -71338,9 +71338,26 @@ suite('457. Measure Roof - Automatic or Manual, and peaks on the quote card (MR-
   const loadSrc = admin.slice(admin.indexOf('const pending = rmPendingMeasurement;'));
   check('S457', 'MR-67: the handoff runs after the saved drawing is put back',
     loadSrc.indexOf('rmRestoreMeasurement(pending)') !== -1 && loadSrc.indexOf('rmRestoreMeasurement(pending)') < loadSrc.indexOf('rmApplyManualHandoff();'));
+  /* MR-71 supersedes MR-67's button: Manual outlines on a still picture instead of opening the tracing tool. */
   const man = extractFn(admin, 'openManualMeasure') || '';
-  check('S457', 'MR-67: Save, then trace it too saves first and then opens the picture',
-    /id="mmSaveTrace"/.test(man) && man.indexOf('await updateDoc(') < man.indexOf('openRoofMeasure(quoteId)') && /rmManualHandoff = \{/.test(man));
+  check('S457', 'MR-71: Manual offers Outline the house, which opens the still-picture outline, not the tracing tool',
+    /id="mmOutline"/.test(man) && /openManualOutline\(quoteId, houseAddr\)/.test(man) && !/mmSaveTrace/.test(admin) && !/openRoofMeasure\(/.test(man));
+  const LF2 = String.fromCharCode(10);
+  const oNames = ['manualOutlineClean', 'manualOutlineSvg'];
+  const oMissing = oNames.filter(function(n){ return !extractFn(admin, n); });
+  check('S457', 'MR-71: the outline rules are findable', !oMissing.length, oMissing.join(', '));
+  if(!oMissing.length){
+    const o = new Function('const MM_SKY_ZOOMS = [21, 20, 19], MO_W = 640, MO_H = 420;' + LF2 + oNames.map(function(n){ return extractFn(admin, n); }).join(LF2) +
+      LF2 + 'return {clean: manualOutlineClean, svg: manualOutlineSvg};')();
+    const c = o.clean({view: 'sky', zoom: 19, lines: [{pts: [{x: 0.1, y: 0.2}, {x: 0.5, y: 0.25}]}, {pts: [{x: 0.3, y: 0.3}]}, {pts: [{x: 2, y: 0.1}, {x: 0.4, y: 0.4}, {x: 0.6, y: 0.4}]}]});
+    check('S457', 'MR-71 RUN: an outline keeps its picture and zoom, drops one-point lines and points off the picture',
+      c.view === 'sky' && c.zoom === 19 && c.lines.length === 2 && c.lines[0].pts.length === 2 && c.lines[1].pts.length === 2, JSON.stringify(c));
+    check('S457', 'MR-71 RUN: nothing saved reads as an empty street outline', JSON.stringify(o.clean(undefined)) === JSON.stringify({view: 'street', zoom: 20, lines: []}));
+    check('S457', 'MR-71 RUN: points are drawn where they were placed on the picture', /points="64\.0,84\.0 320\.0,105\.0"/.test(o.svg(c.lines, [])));
+  }
+  const ol = extractFn(admin, 'openManualOutline') || '';
+  check('S457', 'MR-71: the outline is drawn over a still picture and measures nothing',
+    /manualMeasureShow\(pic/.test(ol) && !/google\.maps\.|StreetViewPanorama|estimatedFeet|quotedPrice/.test(ol) && /\{manualOutline: value\}/.test(ol));
 }
 {
   /* MR-68: "Want those things on main page so I can easily see them without opening something up each time" */
