@@ -71008,6 +71008,42 @@ suite('452. Public site - the quote form is closed until 1 October 2027 and open
     /document\.querySelectorAll\('a\.btn\[href="#\/quote"\]'\)/.test(apply));
 }
 
+suite('458. Website quotes - an office switch opens or closes the public form, and wins over the date (QT-67)');
+{
+  /* Addie: "we should be able to close our quotes on the admin page with just a switch and turn it
+     back on." Both copies of the rule are RUN over the same inputs, then the wiring is read. */
+  const idx458 = read('index.html');
+  const pub = extractFn(idx458, 'quotesClosedNow') || '';
+  const off = extractFn(admin, 'quotesSwitchState') || '';
+  check('S458', 'both copies of the rule are findable', !!pub && !!off);
+  if (pub && off) {
+    const closedFn = new Function(pub + '\nreturn quotesClosedNow;')();
+    const stateFn = new Function(off + '\nreturn quotesSwitchState;')();
+    const days = [new Date(2026, 11, 8), new Date(2027, 8, 30, 23, 59), new Date(2027, 9, 1), new Date(2028, 0, 2)];
+    let agree = true, onWins = true, offWins = true;
+    [undefined, null, 'yes', true, false].forEach(flag => days.forEach(d => {
+      closedFn._open = (flag === true || flag === false) ? flag : undefined;
+      const pubClosed = closedFn(d);
+      if (pubClosed !== !stateFn(flag, d).open) agree = false;
+      if (flag === true && pubClosed) onWins = false;
+      if (flag === false && !pubClosed) offWins = false;
+    }));
+    closedFn._open = undefined;
+    check('S458', 'RUN: the website and the admin switch agree on every day and every switch value', agree);
+    check('S458', 'RUN: switched ON is open even in the closed months', onWins);
+    check('S458', 'RUN: switched OFF is closed even after 1 October', offWins);
+    check('S458', 'RUN: never touched, the QT-66 date still decides', closedFn(new Date(2026, 11, 8)) === true && closedFn(new Date(2027, 9, 2)) === false);
+  }
+  check('S458', 'the website reads quotesOpen off the public siteContent document and re-applies',
+    /quotesClosedNow\._open = qOpen;\s*applyQuotesClosed\(\);/.test(idx458));
+  check('S458', 'the switch is held on the function, not a var a first navigate() reads as undefined',
+    !/var\s+quotesOpen\b/.test(idx458));
+  check('S458', 'the admin switch exists on the Quotes tab', /<input type="checkbox" id="quotesOpenSwitch"/.test(admin));
+  check('S458', 'the admin switch writes quotesOpen to siteContent/main',
+    /setDoc\(doc\(db,'siteContent','main'\), \{ quotesOpen: want/.test(admin));
+  check('S458', 'a failed write puts the box back', /box\.checked = !want;/.test(admin));
+}
+
 suite('453. Measure Roof - your feet by eye set the price and teach the tool (MR-60)');
 {
   /* Addie: "can you teach the sites how we see feet if I type in ... what I think each part of
@@ -71274,4 +71310,13 @@ suite('457. Measure Roof - Automatic or Manual, and peaks on the quote card (MR-
   const man = extractFn(admin, 'openManualMeasure') || '';
   check('S457', 'MR-67: Save, then trace it too saves first and then opens the picture',
     /id="mmSaveTrace"/.test(man) && man.indexOf('await updateDoc(') < man.indexOf('openRoofMeasure(quoteId)') && /rmManualHandoff = \{/.test(man));
+}
+{
+  /* MR-68: "Want those things on main page so I can easily see them without opening something up each time" */
+  const q = admin.indexOf("'<div class=\"quote-quickprice\"");
+  const body = admin.indexOf("'<div class=\"quote-section-body\"", q);
+  const seg = q === -1 || body === -1 ? '' : admin.slice(q, body);
+  check('S457', 'MR-68: Feet, Difficulty, Peaks and the estimate sit on the card face, above the closed Pricing & Approval bar',
+    q !== -1 && /class="quoteFeetInput"/.test(seg) && /class="quoteGradeSelect"/.test(seg) && /class="quotePeaksInput"/.test(seg) && /Estimated Price:/.test(seg) &&
+    (admin.match(/class="quoteGradeSelect"/g) || []).length === 1 && (admin.match(/class="quotePeaksInput"/g) || []).length === 1);
 }

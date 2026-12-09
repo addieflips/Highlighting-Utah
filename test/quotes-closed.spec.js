@@ -84,3 +84,34 @@ test.describe('The public quote form while quotes are closed', () => {
     await stub.assertNoRealCalls();
   });
 });
+
+/* QT-67: the office switch, written to siteContent/main.quotesOpen, wins over the date both ways. */
+test.describe('The office quote switch (QT-67)', () => {
+  test.describe.configure({ timeout: 60000 });
+  const { SETTINGS } = require('./fixtures');
+  const withSwitch = v => ({ settings: { main: Object.assign({}, SETTINGS.main, { quotesOpen: v }) } });
+
+  test('switched ON during the closed months: the form is back and the buttons say Get a Free Quote', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-08T10:00:00'));
+    const stub = await installFirebaseStub(page, withSwitch(true));
+    await page.goto('/index.html#/quote');
+    await expect(page.locator('#quoteForm')).toBeVisible();
+    await expect(page.locator('#quoteClosedNote')).toBeHidden();
+    const labels = await page.locator('a.btn[href="#/quote"]').allTextContents();
+    for (const t of labels) expect(t.trim()).toBe('Get a Free Quote');
+    await stub.assertNoRealCalls();
+  });
+
+  test('switched OFF after 1 October: closed, and no reopening date is promised', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2027-10-05T10:00:00'));
+    const stub = await installFirebaseStub(page, withSwitch(false));
+    await page.goto('/index.html#/quote');
+    await expect(page.locator('#quoteClosedNote')).toBeVisible();
+    await expect(page.locator('#quoteForm')).toBeHidden();
+    await expect(page.locator('#quoteClosedNote')).not.toContainText('October 1');
+    await expect(page.locator('#quotePageLead')).toContainText('check back soon');
+    const labels = await page.locator('a.btn[href="#/quote"]').allTextContents();
+    for (const t of labels) expect(t.trim()).toBe('Quotes closed');
+    await stub.assertNoRealCalls();
+  });
+});
