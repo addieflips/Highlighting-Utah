@@ -18051,6 +18051,8 @@ function manualMeasureLoadHouse(overlay, address, getOutline){
    Points are stored as fractions of the picture (0..1), with which picture and zoom they
    were drawn on, so reopening shows the same picture with the lines exactly where they were. */
 const MO_W = 640, MO_H = 420;
+/* MR-83: the outline is red, on screen and on the customer's picture. */
+const MO_LINE_COLOUR = '#E53935';
 /* MR-72: how close a learned line must be. Addie: "if it is only off by 3 feet then it's not a big deal and just add it." */
 const MO_MATCH_FT = 3;
 function manualOutlineClean(o){
@@ -18139,9 +18141,66 @@ function manualOutlineSvg(lines, current){
     const text = String(i + 1);
     return '<text x="' + x + '" y="' + y + '" text-anchor="middle" font-size="14" font-weight="700" fill="#FFD54A" stroke="#000" stroke-width="3" paint-order="stroke">' + text + '</text>';
   };
-  return (lines || []).map(function(l){ return poly(l.pts, '#FFD54A'); }).join('') +
+  /* MR-83: Addie, "can we change outline to red". */
+  return (lines || []).map(function(l){ return poly(l.pts, MO_LINE_COLOUR); }).join('') +
     (lines || []).map(label).join('') +
     (current && current.length ? poly(current, '#FFFFFF') + dots(current) : '');
+}
+/* MR-82: Addie, "it still looks like the house isn't saving to pictures to send to person." Save turns the
+   outline into a real picture - the same Google picture it was drawn on, the lines and the 1, 2, 3 numbers,
+   no feet (MR-81) - and puts it on the quote's photos under the label "House outline". The quote emails
+   already carry the quote's photos, so the customer sees it there. One outline picture per quote: a new
+   Save replaces it, and clearing the outline takes it off. Her own photos are never touched or reordered. */
+const MO_PHOTO_LABEL = 'House outline';
+function manualOutlinePaint(ctx, lines, w, h){
+  const k = w / MO_W;
+  const xy = function(p){ return [p.x * w, p.y * h]; };
+  (lines || []).forEach(function(l){
+    [{c: 'rgba(0,0,0,.6)', lw: 6 * k}, {c: MO_LINE_COLOUR, lw: 3 * k}].forEach(function(pass){
+      ctx.beginPath();
+      l.pts.forEach(function(p, i){ const q = xy(p); if(i === 0) ctx.moveTo(q[0], q[1]); else ctx.lineTo(q[0], q[1]); });
+      ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      ctx.strokeStyle = pass.c; ctx.lineWidth = pass.lw; ctx.stroke();
+    });
+  });
+  /* MR-83: Addie, "I actually dont want the numbers to send the the members just the outline." The customer's
+     picture carries the lines only; the numbers stay on her own screens (MR-81). */
+}
+/* The quote's photos with the outline picture put in (url) or taken out (no url). Anything else stays as it was. */
+function manualOutlinePhotos(photos, url){
+  const kept = (photos || []).filter(function(p){ return p && p.label !== MO_PHOTO_LABEL; });
+  if(url) kept.push({url: url, original: url, markup: [], label: MO_PHOTO_LABEL});
+  return kept;
+}
+async function manualOutlinePicture(address, out){
+  if(!out || !out.lines || !out.lines.length || !String(address || '').trim()) return {error: 'nothing'};
+  const urls = manualMeasureHouseUrls(address, out.zoom, out.view === 'street' ? out.cam : null);
+  const r = await rmFetchStatic(urls[out.view === 'sky' ? 'sky' : 'street']);
+  if(!r.blob) return {error: r.error === 'nokey' ? 'no maps key is set' : 'Google has no picture for this address'};
+  const bmp = await createImageBitmap(r.blob);
+  const canvas = document.createElement('canvas');
+  canvas.width = bmp.width; canvas.height = bmp.height;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(bmp, 0, 0);
+  manualOutlinePaint(ctx, out.lines, canvas.width, canvas.height);
+  const blob = await new Promise(function(res){ canvas.toBlob(res, 'image/jpeg', .9); });
+  return blob ? {blob: blob} : {error: 'the picture could not be made'};
+}
+/* After the outline itself is saved: make the picture and put it on the quote. Never fails the Save -
+   it answers what to tell her. */
+async function manualOutlineSendPicture(item, address, out){
+  const before = quotePhotoList(item.data);
+  const had = before.some(function(p){ return p.label === MO_PHOTO_LABEL; });
+  let url = '';
+  if(out.lines.length){
+    const pic = await manualOutlinePicture(address, out);
+    if(!pic.blob) return 'The outline is saved, but the picture for the customer could not be made (' + pic.error + ').';
+    url = await uploadOneToCloudinary(new File([pic.blob], 'house-outline.jpg', {type: 'image/jpeg'}));
+  } else if(!had) return '';
+  const updates = quotePhotoUpdates(manualOutlinePhotos(before, url));
+  await updateDoc(doc(db, 'quotes', item.id), updates);
+  Object.assign(item.data, updates);
+  return url ? 'The numbered outline picture is on the quote\'s photos, so it goes in their quote email.' : 'The outline picture was taken off the quote\'s photos.';
 }
 /* MR-73: what Save does with the line feet. On the card (inline) a complete set of line feet becomes
    the quote's Estimated Feet in the same write as the outline, so the price on the card follows;
@@ -18418,12 +18477,17 @@ function mountManualOutline(host, quoteId, address, opts){
       await updateDoc(doc(db, 'quotes', quoteId), updates);
       item.data.manualOutline = value;
       if('estimatedFeet' in plan.updates) item.data.estimatedFeet = plan.updates.estimatedFeet;
+      /* MR-82: the picture for the customer, after the outline is safely saved. */
+      let picNote = '';
+      if(out.lines.length) $('moStatus').textContent = 'Making the picture for the customer…';
+      try{ picNote = await manualOutlineSendPicture(item, address, out); }
+      catch(err){ console.error('Could not put the outline picture on the quote:', err); picNote = 'The outline is saved, but its picture could not be put on the quote — ' + ((err && err.message) || err); }
       if(opts.onSaved) opts.onSaved();
       if(!opts.inline) close();
       if(plan.pieces.length && typeof opts.onFeet === 'function') opts.onFeet(plan.pieces);
       this.disabled = false;
-      $('moStatus').textContent = '';
-      toast(plan.message);
+      $('moStatus').textContent = picNote;
+      toast(plan.message + (picNote ? ' ' + picNote : ''));
     }catch(err){
       this.disabled = false;
       console.error('Could not save the outline:', err);
