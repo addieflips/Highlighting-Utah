@@ -783,9 +783,9 @@
     .editcust-popup.expanded{ max-width:100%; }
     .editcust-popup.expanded .ec-grid{ grid-template-columns:1fr; }
   }
-  .quote-section-header::after{ content:'\25BE'; float:right; color:var(--slate); font-size:11px; transition:transform .15s; }
-  .quote-section.open > .quote-section-header::after{ content:'\25B4'; }
-  .quote-section-header:hover{ background:var(--snow); border-radius:9px; }
+  .quote-section-header::after, .quote-outline-header::after{ content:'\25BE'; float:right; color:var(--slate); font-size:11px; transition:transform .15s; }
+  .quote-section.open > .quote-section-header::after, .quote-outline-section.open > .quote-outline-header::after{ content:'\25B4'; }
+  .quote-section-header:hover, .quote-outline-header:hover{ background:var(--snow); border-radius:9px; }
   .et-popup-overlay{
     display:none; position:fixed; inset:0; background:rgba(30,20,15,.55); z-index:1000;
     align-items:center; justify-content:center; padding:20px;
@@ -17000,6 +17000,10 @@ function renderQuotesList(){
 // id so it survives the re-render a save triggers instead of collapsing
 // mid-edit (native <details> loses its open state when innerHTML is rebuilt).
 const quotePricingOpenIds = new Set();
+/* MR-73: which cards have the House picture dropdown open, and the drawing in progress on each,
+   so a re-render of the list keeps the open panel, the unsaved lines and the picture. */
+const quoteOutlineOpenIds = new Set();
+const quoteOutlineState = new Map();
 /* Which cards have the Edit contact row open. Same reason as above: saving
    anything on a card re-renders the whole list, and a row that collapsed
    mid-typing would be unusable. */
@@ -18008,15 +18012,64 @@ function manualMeasureLoadHouse(overlay, address){
    Points are stored as fractions of the picture (0..1), with which picture and zoom they
    were drawn on, so reopening shows the same picture with the lines exactly where they were. */
 const MO_W = 640, MO_H = 420;
+/* MR-72: how close a learned line must be. Addie: "if it is only off by 3 feet then it's not a big deal and just add it." */
+const MO_MATCH_FT = 3;
 function manualOutlineClean(o){
   const views = {street: 1, sky: 1};
   const src = o && typeof o === 'object' ? o : {};
-  const lines = (Array.isArray(src.lines) ? src.lines : []).map(function(ln){
-    return (Array.isArray(ln && ln.pts) ? ln.pts : []).filter(function(p){
+  const lines = [];
+  (Array.isArray(src.lines) ? src.lines : []).forEach(function(ln){
+    const pts = (Array.isArray(ln && ln.pts) ? ln.pts : []).filter(function(p){
       return p && isFinite(p.x) && isFinite(p.y) && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1;
     }).map(function(p){ return {x: Math.round(p.x * 10000) / 10000, y: Math.round(p.y * 10000) / 10000}; });
-  }).filter(function(pts){ return pts.length >= 2; }).map(function(pts){ return {pts: pts}; });
+    if(pts.length < 2) return;
+    const out = {pts: pts};
+    const ft = Number(ln.feet);
+    if(isFinite(ft) && ft > 0){
+      out.feet = Math.round(ft * 10) / 10;
+      out.feetBy = ln.feetBy === 'auto' ? 'auto' : 'typed';
+    }
+    lines.push(out);
+  });
   return {view: views[src.view] ? src.view : 'street', zoom: MM_SKY_ZOOMS.indexOf(Number(src.zoom)) !== -1 ? Number(src.zoom) : 20, lines: lines};
+}
+/* The drawn length of a line in picture pixels (640 x 420), corner to corner along it. */
+function manualOutlineLinePx(pts){
+  let px = 0;
+  for(let i = 1; i < (pts || []).length; i++){
+    px += Math.hypot((pts[i].x - pts[i - 1].x) * MO_W, (pts[i].y - pts[i - 1].y) * MO_H);
+  }
+  return px;
+}
+/* MR-72: every line Addie TYPED feet on, on any quote, is a reference - never one the tool
+   filled itself, or a guess would teach the next guess. Only the same kind of picture counts
+   (street with street; from above at the same zoom), because the two are different scales. */
+function manualOutlineRefs(quotes, view, zoom, skipQuoteId){
+  const refs = [];
+  (quotes || []).forEach(function(q){
+    if(!q || q.id === skipQuoteId || !q.data || !q.data.manualOutline) return;
+    const o = manualOutlineClean(q.data.manualOutline);
+    if(o.view !== view || (view === 'sky' && o.zoom !== zoom)) return;
+    o.lines.forEach(function(l){
+      if(l.feetBy === 'typed' && l.feet > 0){ const px = manualOutlineLinePx(l.pts); if(px > 0) refs.push({px: px, feet: l.feet}); }
+    });
+  });
+  return refs;
+}
+/* MR-72: "as accurate as possible". Each reference is scaled to the new line's length
+   (feet x new length / its length); only references whose scaled answer stays within
+   MO_MATCH_FT of their own feet count as close, and the closest three are combined by
+   their median, so one odd line cannot pull the answer. Nothing close -> null, left for her to type. */
+function manualOutlineGuess(px, refs){
+  if(!(px > 0)) return null;
+  const close = (refs || []).map(function(r){
+    return {est: r.feet * px / r.px, gap: Math.abs(px - r.px), feet: r.feet};
+  }).filter(function(c){ return isFinite(c.est) && Math.abs(c.est - c.feet) <= MO_MATCH_FT; })
+    .sort(function(a, b){ return a.gap - b.gap; }).slice(0, 3);
+  if(!close.length) return null;
+  const ests = close.map(function(c){ return c.est; }).sort(function(a, b){ return a - b; });
+  const mid = ests.length % 2 ? ests[(ests.length - 1) / 2] : (ests[ests.length / 2 - 1] + ests[ests.length / 2]) / 2;
+  return {feet: Math.max(1, Math.round(mid)), from: close.length};
 }
 function manualOutlineSvg(lines, current){
   const poly = function(pts, colour){
@@ -18024,26 +18077,69 @@ function manualOutlineSvg(lines, current){
       '" fill="none" stroke="' + colour + '" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>';
   };
   const dots = function(pts){ return pts.map(function(p){ return '<circle cx="' + (p.x * MO_W).toFixed(1) + '" cy="' + (p.y * MO_H).toFixed(1) + '" r="4" fill="#FFD54A" stroke="#000" stroke-width="1"/>'; }).join(''); };
+  const label = function(l, i){
+    const a = l.pts[Math.floor((l.pts.length - 1) / 2)], b = l.pts[Math.floor((l.pts.length - 1) / 2) + 1] || a;
+    const x = ((a.x + b.x) / 2 * MO_W).toFixed(1), y = ((a.y + b.y) / 2 * MO_H - 6).toFixed(1);
+    const text = (i + 1) + (l.feet > 0 ? ': ' + l.feet + ' ft' : '');
+    return '<text x="' + x + '" y="' + y + '" text-anchor="middle" font-size="14" font-weight="700" fill="#FFD54A" stroke="#000" stroke-width="3" paint-order="stroke">' + text + '</text>';
+  };
   return (lines || []).map(function(l){ return poly(l.pts, '#FFD54A'); }).join('') +
+    (lines || []).map(label).join('') +
     (current && current.length ? poly(current, '#FFFFFF') + dots(current) : '');
 }
-function openManualOutline(quoteId, address){
+/* MR-73: what Save does with the line feet. On the card (inline) a complete set of line feet becomes
+   the quote's Estimated Feet in the same write as the outline, so the price on the card follows;
+   a line still missing its feet changes no feet at all - a short total would under-price the house.
+   From Manual the pieces go back into Manual's Feet box instead (MR-72). */
+function manualOutlineSavePlan(out, inline){
+  const lines = (out && out.lines) || [];
+  const pieces = lines.filter(function(l){ return l.feet > 0; }).map(function(l){ return l.feet; });
+  const missing = lines.length - pieces.length;
+  const total = Math.round(pieces.reduce(function(s, f){ return s + f; }, 0) * 2) / 2;
+  const updates = {};
+  let message;
+  if(!lines.length) message = 'Outline cleared.';
+  else if(!pieces.length) message = 'Outline saved on the quote.';
+  else if(missing) message = 'Outline saved. ' + missing + ' line' + (missing === 1 ? '' : 's') + ' still need feet, so ' + (inline ? 'Estimated Feet was not changed.' : 'the feet sent to Manual are short.');
+  else if(inline){ updates.estimatedFeet = total; message = 'Outline saved — Estimated Feet is now ' + total + ' ft.'; }
+  else message = 'Outline saved — ' + pieces.length + ' line' + (pieces.length === 1 ? '' : 's') + ' of feet sent to Manual.';
+  return {pieces: inline ? [] : pieces, missing: missing, total: total, updates: updates, message: message};
+}
+/* MR-73: the popup (from Manual) and the House picture dropdown on the quote card are one tool.
+   Addie: "is there a way to put a picture as a dropdown to be traced so that we don't have to do a lot of openening."
+   `ws` is the drawing in progress; the card keeps it in quoteOutlineState so a re-render of the
+   list (any quote saving) puts the same unsaved lines - and the same picture - back. */
+function openManualOutline(quoteId, address, onFeet){
   const item = quotesCache.find(function(q){ return q.id === quoteId; });
   if(!item) return toast('That quote is no longer on file.');
   if(!String(address || '').trim()) return toast('This quote has no address yet, so there is no picture to outline.');
-  const st = manualOutlineClean(item.data.manualOutline);
-  let current = [];
   const overlay = document.createElement('div');
   overlay.className = 'needsfix-popup-overlay';
   overlay.innerHTML = '<div class="needsfix-popup" style="max-width:900px; width:94vw;">'+
-    '<h3 style="color:var(--dusk);">Outline — '+esc(item.data.name || 'this quote')+'</h3>'+
-    '<div style="font-size:12.5px; color:var(--slate); margin-bottom:8px;">Click along the roofline to draw. The picture stays still, so the lines stay on the house. This draws only — it does not measure.</div>'+
+    '<h3 style="color:var(--dusk);">Outline — '+esc(item.data.name || 'this quote')+'</h3><div data-outlinemount="1"></div></div>';
+  document.body.appendChild(overlay);
+  mountManualOutline(overlay.querySelector('[data-outlinemount]'), quoteId, address, {
+    onFeet: onFeet, onClose: function(){ overlay.remove(); }, closeLabel: 'Cancel'
+  });
+}
+function manualOutlineWork(item){ return {st: manualOutlineClean(item.data.manualOutline), current: [], pic: null}; }
+function mountManualOutline(host, quoteId, address, opts){
+  opts = opts || {};
+  const item = quotesCache.find(function(q){ return q.id === quoteId; });
+  if(!item || !host) return;
+  if(!String(address || '').trim()){ host.innerHTML = '<div style="font-size:13px; color:var(--slate); padding:8px 0;">This quote has no address yet, so there is no picture to trace.</div>'; return; }
+  const ws = opts.work || manualOutlineWork(item);
+  const st = ws.st;
+  let current = ws.current;
+  const overlay = host;
+  overlay.innerHTML = ''+
+    '<div style="font-size:12.5px; color:var(--slate); margin-bottom:8px;">Click along the roofline to draw a line, then press Finish this line. Type the feet for each line below. When a line is within '+MO_MATCH_FT+' ft of one you typed before (on any quote, same kind of picture), its feet are filled in for you.</div>'+
     '<div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px;">'+
       '<button type="button" class="btn btn-outline" data-moview="street">From the street</button>'+
       '<button type="button" class="btn btn-outline" data-moview="sky">From above</button>'+
       '<button type="button" class="btn btn-outline" id="moZoom">Zoom out</button>'+
       '<span style="flex:1"></span>'+
-      '<button type="button" class="btn btn-outline" id="moNewLine">Start a new line</button>'+
+      '<button type="button" class="btn btn-outline" id="moNewLine">Finish this line</button>'+
       '<button type="button" class="btn btn-outline" id="moUndo">Undo</button>'+
       '<button type="button" class="btn btn-outline" id="moClear">Clear all</button>'+
     '</div>'+
@@ -18051,29 +18147,74 @@ function openManualOutline(quoteId, address){
       '<div data-mopic="1" style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:13px; color:var(--slate);">Loading the picture…</div>'+
       '<svg id="moSvg" viewBox="0 0 '+MO_W+' '+MO_H+'" style="position:absolute; inset:0; width:100%; height:100%; cursor:crosshair;"></svg>'+
     '</div>'+
+    '<div id="moFeet" style="margin-top:10px; font-size:13px;"></div>'+
     '<div style="display:flex; gap:8px; margin-top:12px;">'+
-      '<button type="button" class="btn btn-gold" id="moSave">Save the outline</button>'+
+      '<button type="button" class="btn btn-gold" id="moSave">'+(opts.inline ? 'Save the outline and feet' : 'Save the outline')+'</button>'+
       '<button type="button" class="btn btn-outline" id="moClose">Cancel</button>'+
       '<span id="moStatus" style="font-size:12.5px; color:var(--slate); align-self:center;"></span>'+
-    '</div></div>';
-  document.body.appendChild(overlay);
+    '</div>';
   const $ = function(id){ return overlay.querySelector('#' + id); };
+  $('moClose').textContent = opts.closeLabel || 'Close';
   const pic = overlay.querySelector('[data-mopic]');
-  function allLines(){ return st.lines.concat(current.length >= 2 ? [{pts: current}] : []); }
+  /* References: every TYPED line on other quotes, plus this quote's own typed lines as they are now. */
+  function refsNow(){
+    const own = st.lines.filter(function(l){ return l.feetBy === 'typed' && l.feet > 0; })
+      .map(function(l){ return {px: manualOutlineLinePx(l.pts), feet: l.feet}; }).filter(function(r){ return r.px > 0; });
+    return manualOutlineRefs(quotesCache, st.view, st.zoom, quoteId).concat(own);
+  }
+  function guessFor(line){
+    const g = manualOutlineGuess(manualOutlineLinePx(line.pts), refsNow());
+    if(g){ line.feet = g.feet; line.feetBy = 'auto'; } else { delete line.feet; delete line.feetBy; }
+  }
+  /* A typed line can make a better guess for lines the tool filled; never touches a typed one. */
+  function refreshAuto(){ st.lines.forEach(function(l){ if(l.feetBy !== 'typed') guessFor(l); }); }
+  function totalFeet(){ return st.lines.reduce(function(s, l){ return s + (l.feet > 0 ? l.feet : 0); }, 0); }
+  function drawFeet(){
+    const box = $('moFeet');
+    if(!st.lines.length){ box.innerHTML = '<span style="color:var(--slate);">No finished lines yet.</span>'; return; }
+    const missing = st.lines.filter(function(l){ return !(l.feet > 0); }).length;
+    box.innerHTML = st.lines.map(function(l, i){
+      return '<label style="display:inline-flex; align-items:center; gap:4px; margin:0 12px 6px 0;">Line '+(i + 1)+
+        ' <input type="number" min="0" step="1" data-mofeet="'+i+'" value="'+(l.feet > 0 ? l.feet : '')+'" style="width:70px;"> ft'+
+        (l.feetBy === 'auto' ? ' <span title="Filled in from your earlier lines. Type over it to change it." style="font-size:11px; background:#FFF3C4; border-radius:6px; padding:1px 5px;">auto</span>' : '')+
+        '</label>';
+    }).join('') +
+      '<div style="margin-top:4px; font-weight:700;">Total: '+(Math.round(totalFeet() * 10) / 10)+' ft'+
+      (missing ? ' <span style="font-weight:400; color:#B23B3B;">— '+missing+' line'+(missing === 1 ? '' : 's')+' still need feet</span>' : '')+'</div>';
+    box.querySelectorAll('[data-mofeet]').forEach(function(inp){
+      inp.addEventListener('change', function(){
+        const l = st.lines[Number(inp.dataset.mofeet)];
+        const v = Number(inp.value);
+        if(isFinite(v) && v > 0){ l.feet = Math.round(v * 10) / 10; l.feetBy = 'typed'; }
+        else { delete l.feet; delete l.feetBy; }
+        refreshAuto(); draw();
+      });
+    });
+  }
   function draw(){
+    ws.current = current;
     $('moSvg').innerHTML = manualOutlineSvg(st.lines, current);
     overlay.querySelectorAll('[data-moview]').forEach(function(b){ b.classList.toggle('btn-gold', b.dataset.moview === st.view); b.classList.toggle('btn-outline', b.dataset.moview !== st.view); });
     $('moZoom').style.display = st.view === 'sky' ? '' : 'none';
     $('moZoom').textContent = st.zoom <= MM_SKY_ZOOMS[MM_SKY_ZOOMS.length - 1] ? 'Zoom in' : 'Zoom out';
+    drawFeet();
   }
-  function loadPic(){
+  async function loadPic(){
+    const key = st.view + '|' + st.zoom + '|' + address;
+    if(ws.pic && ws.pic.key === key && ws.pic.node){ pic.innerHTML = ''; pic.appendChild(ws.pic.node); return; }
     const u = manualMeasureHouseUrls(address, st.zoom);
-    manualMeasureShow(pic, st.view === 'sky' ? u.sky : u.street, st.view === 'sky' ? 'The house from above' : 'The house from the street');
+    await manualMeasureShow(pic, st.view === 'sky' ? u.sky : u.street, st.view === 'sky' ? 'The house from above' : 'The house from the street');
+    const img = pic.querySelector('img');
+    if(img && st.view + '|' + st.zoom + '|' + address === key) ws.pic = {key: key, node: img};
   }
   function changePicture(apply){
     if((st.lines.length || current.length) && !confirm('Changing the picture clears the lines drawn on this one. Go ahead?')) return;
     st.lines = []; current = [];
     apply(); draw(); loadPic();
+  }
+  function finishLine(){
+    if(current.length >= 2){ const l = {pts: current}; guessFor(l); st.lines.push(l); }
+    current = [];
   }
   overlay.querySelectorAll('[data-moview]').forEach(function(b){
     b.addEventListener('click', function(){ if(b.dataset.moview !== st.view) changePicture(function(){ st.view = b.dataset.moview; }); });
@@ -18087,24 +18228,32 @@ function openManualOutline(quoteId, address){
     current.push({x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))});
     draw();
   });
-  $('moNewLine').addEventListener('click', function(){ if(current.length >= 2) st.lines.push({pts: current}); current = []; draw(); });
+  $('moNewLine').addEventListener('click', function(){ finishLine(); draw(); });
   $('moUndo').addEventListener('click', function(){
     if(current.length) current.pop(); else if(st.lines.length) current = st.lines.pop().pts.slice(0, -1);
     draw();
   });
   $('moClear').addEventListener('click', function(){ st.lines = []; current = []; draw(); });
-  function close(){ overlay.remove(); }
+  function close(){ if(opts.onClose) opts.onClose(); }
   $('moClose').addEventListener('click', close);
   $('moSave').addEventListener('click', async function(){
-    const out = manualOutlineClean({view: st.view, zoom: st.zoom, lines: allLines()});
+    finishLine();
+    const out = manualOutlineClean({view: st.view, zoom: st.zoom, lines: st.lines});
+    const plan = manualOutlineSavePlan(out, !!opts.inline);
     this.disabled = true;
     $('moStatus').textContent = 'Saving…';
     try{
       const value = Object.assign({}, out, {savedAt: Timestamp.now()});
-      await updateDoc(doc(db, 'quotes', quoteId), {manualOutline: value});
+      const updates = Object.assign({manualOutline: value}, plan.updates);
+      await updateDoc(doc(db, 'quotes', quoteId), updates);
       item.data.manualOutline = value;
-      close();
-      toast(out.lines.length ? 'Outline saved on the quote.' : 'Outline cleared.');
+      if('estimatedFeet' in plan.updates) item.data.estimatedFeet = plan.updates.estimatedFeet;
+      if(opts.onSaved) opts.onSaved();
+      if(!opts.inline) close();
+      if(plan.pieces.length && typeof opts.onFeet === 'function') opts.onFeet(plan.pieces);
+      this.disabled = false;
+      $('moStatus').textContent = '';
+      toast(plan.message);
     }catch(err){
       this.disabled = false;
       console.error('Could not save the outline:', err);
@@ -18142,7 +18291,7 @@ function openManualMeasure(quoteId){
     (locked ? '<div style="font-size:12px; color:#8A6100; margin-top:8px;">'+esc(locked)+' Saving here still changes it.</div>' : '')+
     '<div style="display:flex; gap:8px; margin-top:14px;">'+
       '<button type="button" class="btn btn-gold" id="mmSave" disabled>Save to the quote</button>'+
-      '<button type="button" class="btn btn-outline" id="mmOutline" title="Opens a still picture of the house so you can draw its outline for the customer. It measures nothing.">Outline the house</button>'+
+      '<button type="button" class="btn btn-outline" id="mmOutline" title="Opens a still picture of the house so you can outline it and type feet on each line. The line feet come back into the Feet box.">Outline the house</button>'+
       '<button type="button" class="btn btn-outline" id="mmClose">Cancel</button>'+
     '</div></div></div></div>';
   document.body.appendChild(overlay);
@@ -18181,7 +18330,14 @@ function openManualMeasure(quoteId){
      it measures nothing - the typed feet stay the price. It opens over this popup, unsaved
      numbers and all. */
   $('mmSave').addEventListener('click', function(){ saveManual.call(this); });
-  $('mmOutline').addEventListener('click', function(){ openManualOutline(quoteId, houseAddr); });
+  /* MR-72: the outline's line feet come back here as pieces, so the price follows them. */
+  $('mmOutline').addEventListener('click', function(){
+    openManualOutline(quoteId, houseAddr, function(pieces){
+      if(!overlay.isConnected) return;
+      $('mmFeet').value = pieces.join(', ');
+      paint();
+    });
+  });
   async function saveManual(){
     const r = read();
     if(!(r.feet > 0) || r.price === null) return;
@@ -19430,6 +19586,14 @@ function renderQuoteRows(filtered){
             '<div class="form-row" style="margin-top:8px; width:150px; margin-right:10px;"><label style="font-size:11.5px;">Peaks (+'+fmtMoney(RM_PEAK_FEE)+' each)</label><input type="number" class="quotePeaksInput" data-id="'+item.id+'" min="0" step="1" value="'+(quotePeakCount(d) || '')+'" placeholder="0" style="font-size:13px; padding:8px 10px;"></div>'+
           '</div>'+
             (d.estimatedFeet ? '<div class="rtext" style="font-weight:600; color:var(--dusk); margin-top:4px;">Estimated Price: '+(perFootRate ? fmtMoney(quoteEstimatedPrice(d))+quoteDifficultyNote(d)+quotePeaksNote(d) : 'Set a per-foot rate under Finance > Per Foot Pricing first.')+'</div>' : '')+
+        /* ⭐ HOUSE PICTURE DROPDOWN (2026-12-09, MR-73). Addie: "is there a way to put a picture as a dropdown to be
+           traced so that we don't have to do a lot of openening." The outline tool, opened right on the card. */
+        '<div class="quote-outline-section'+(quoteOutlineOpenIds.has(item.id) ? ' open' : '')+'" style="margin-top:8px; border:1px solid var(--line); border-radius:10px; background:var(--paper);">'+
+          '<div class="quote-outline-header" data-outlinetoggle="'+item.id+'" style="cursor:pointer; padding:9px 12px; font-size:13px; font-weight:600;">House picture &mdash; trace &amp; feet'+
+            ((d.manualOutline && Array.isArray(d.manualOutline.lines) && d.manualOutline.lines.length) ? ' <span style="font-weight:400; color:var(--slate); font-size:12px;">&mdash; '+d.manualOutline.lines.length+' line'+(d.manualOutline.lines.length === 1 ? '' : 's')+' drawn</span>' : '')+
+          '</div>'+
+          '<div data-outlinehost="'+item.id+'" style="padding:0 12px 12px; display:'+(quoteOutlineOpenIds.has(item.id) ? 'block' : 'none')+';"></div>'+
+        '</div>'+
         '<div class="quote-section'+(quotePricingOpenIds.has(item.id) ? ' open' : '')+'" style="margin-top:8px; border:1px solid var(--line); border-radius:10px; background:var(--paper);">'+
           '<div class="quote-section-header" data-pricingtoggle="'+item.id+'" style="cursor:pointer; padding:9px 12px; font-size:13px; font-weight:600;">Pricing &amp; Approval'+
             (typeof d.quotedPrice === 'number' ? ' <span style="font-weight:400; color:var(--slate); font-size:12px;">&mdash; '+fmtMoney(d.quotedPrice)+((d.approvalStatus === 'approved') ? ', approved' : (d.approvalStatus === 'declined' ? ', declined' : (d.approvalStatus === 'maybe_next_year' ? ', said maybe next year' : ', awaiting response')))+'</span>' : ' <span style="font-weight:400; color:var(--slate); font-size:12px;">&mdash; not priced yet</span>')+
@@ -21074,6 +21238,38 @@ function renderQuoteRows(filtered){
     cb.addEventListener('change', function(){
       updateDoc(doc(db,'quotes',cb.dataset.id), {chargeSetupFee: cb.checked});
     });
+  });
+  /* MR-73: the House picture dropdown. Opening mounts the outline tool in the card; the drawing in
+     progress lives in quoteOutlineState, so the re-render a save triggers puts it straight back. */
+  function quoteOutlineMount(host){
+    const id = host.dataset.outlinehost;
+    const item = quotesCache.find(function(q){ return q.id === id; });
+    if(!item) return;
+    if(!quoteOutlineState.has(id)) quoteOutlineState.set(id, manualOutlineWork(item));
+    mountManualOutline(host, id, manualMeasureAddress(item.data || {}), {
+      inline: true, work: quoteOutlineState.get(id),
+      onClose: function(){ quoteOutlineOpenIds.delete(id); host.style.display = 'none'; host.closest('.quote-outline-section').classList.remove('open'); }
+    });
+  }
+  list.querySelectorAll('[data-outlinetoggle]').forEach(function(header){
+    header.addEventListener('click', function(){
+      const id = header.dataset.outlinetoggle;
+      const section = header.closest('.quote-outline-section');
+      const host = section.querySelector('[data-outlinehost]');
+      if(quoteOutlineOpenIds.has(id)){
+        quoteOutlineOpenIds.delete(id);
+        section.classList.remove('open');
+        host.style.display = 'none';
+      } else {
+        quoteOutlineOpenIds.add(id);
+        section.classList.add('open');
+        host.style.display = 'block';
+        quoteOutlineMount(host);
+      }
+    });
+  });
+  list.querySelectorAll('[data-outlinehost]').forEach(function(host){
+    if(quoteOutlineOpenIds.has(host.dataset.outlinehost)) quoteOutlineMount(host);
   });
   list.querySelectorAll('[data-pricingtoggle]').forEach(function(header){
     header.addEventListener('click', function(){
