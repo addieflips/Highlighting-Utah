@@ -1419,6 +1419,9 @@ check('the path still has every step in it',
        is a step above, and historySeasonWords already reads it as "They told us their
        address changed". Listing both would put two rows on the history for one event, and
        the second would carry no words of its own. */
+    manualMeasuredAt: 'when the office priced a quote by hand in Measure Roof\'s Manual box ' +
+      '([[MR-66]]) — an office working date on the quote, not a stage of the customer\'s journey; ' +
+      'the step is the quote being sent (quoteSentAt)',
     pendingAddressAt: 'the moment a customer tells the portal they have moved — the same ' +
       'update sets seasonStatus to address_changed, so seasonStatusAt is the step and the ' +
       'history already names it; this is the bookkeeping date on the pending request',
