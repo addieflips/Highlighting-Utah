@@ -71404,7 +71404,7 @@ suite('457. Measure Roof - Automatic or Manual, and peaks on the quote card (MR-
   check('S457', 'MR-71: Manual offers Outline the house, which opens the still-picture outline, not the tracing tool',
     /id="mmOutline"/.test(man) && /openManualOutline\(quoteId, houseAddr/.test(man) && !/mmSaveTrace/.test(admin) && !/openRoofMeasure\(/.test(man));
   const LF2 = String.fromCharCode(10);
-  const oNames = ['manualOutlineClean', 'manualOutlineSvg'];
+  const oNames = ['manualOutlinePhotoUrl', 'manualOutlineClean', 'manualOutlineSvg'];
   const oMissing = oNames.filter(function(n){ return !extractFn(admin, n); });
   check('S457', 'MR-71: the outline rules are findable', !oMissing.length, oMissing.join(', '));
   if(!oMissing.length){
@@ -71422,7 +71422,7 @@ suite('457. Measure Roof - Automatic or Manual, and peaks on the quote card (MR-
   check('S457', 'MR-71: the outline is drawn over a still picture, and never writes the price',
     /manualMeasureShow\(pic/.test(ol) && !/google\.maps\.|StreetViewPanorama|quotedPrice|estimatedFeet:/.test(ol) && /\{manualOutline: value\}/.test(ol));
   /* MR-72: "if a line is close to a line I already added then it should automatically put in feet ... However it should be as accurate as possible." */
-  const fNames = ['manualOutlineClean', 'manualOutlineLinePx', 'manualOutlineRefs', 'manualOutlineGuess'];
+  const fNames = ['manualOutlinePhotoUrl', 'manualOutlineClean', 'manualOutlineLinePx', 'manualOutlineRefs', 'manualOutlineGuess'];
   const fMissing = fNames.filter(function(n){ return !extractFn(admin, n); });
   check('S457', 'MR-72: the line-feet rules are findable', !fMissing.length && /const MO_MATCH_FT = 3;/.test(admin), fMissing.join(', '));
   if(!fMissing.length){
@@ -71478,7 +71478,7 @@ suite('457. Measure Roof - Automatic or Manual, and peaks on the quote card (MR-
   check('S457', 'MR-74: a line typed on this picture is asked first, and earlier quotes only as the fallback',
     /manualOutlineScaleGuess\(px, ownTyped\(\)\) \|\| manualOutlineGuess\(px, manualOutlineRefs\(/.test(ol));
   /* MR-75: "I need to be able to move around and then freeze it so it doesnt move when I have it were I want it." */
-  const camN = ['manualOutlineCamClean', 'manualOutlineFovFromZoom', 'manualMeasureHouseUrls', 'manualOutlineClean'];
+  const camN = ['manualOutlinePhotoUrl', 'manualOutlineCamClean', 'manualOutlineFovFromZoom', 'manualMeasureHouseUrls', 'manualOutlineClean'];
   const camMiss = camN.filter(function(n){ return !extractFn(admin, n); });
   check('S457', 'MR-75: the frozen-camera rules are findable', camMiss.length === 0 && !!extractFn(admin, 'manualOutlineLiveStreet') && !!extractFn(admin, 'manualOutlineCamOf'), camMiss.join(', '));
   if(!camMiss.length){
@@ -71531,7 +71531,7 @@ suite('457. Measure Roof - Automatic or Manual, and peaks on the quote card (MR-
       !!extractFn(admin, 'manualOutlineOverlay') && /if\(o\.view === 'street'\) manualOutlineOverlay\(street, o\.lines\)/.test(lh) &&
       /o\.view === 'sky' && o\.zoom === MM_SKY_ZOOMS\[z\]\) manualOutlineOverlay\(sky, o\.lines\)/.test(lh) && /o\.view === 'street' \? o\.cam : null/.test(lh) &&
       /function\(\)\{ if\(overlay\.isConnected\) reloadPics\(\); \}\);/.test(man) && /onSaved: onSaved/.test(ol));
-    check('S457', 'MR-81: Save keeps the frozen camera with the outline', /manualOutlineClean\(\{view: st\.view, zoom: st\.zoom, lines: st\.lines, cam: st\.cam\}\)/.test(ol));
+    check('S457', 'MR-81: Save keeps the frozen camera with the outline (and MR-84 her photo)', /manualOutlineClean\(\{view: st\.view, zoom: st\.zoom, lines: st\.lines, cam: st\.cam, photo: st\.photo\}\)/.test(ol));
   }
   /* MR-82: "it still looks like the house isn't saving to pictures to send to person." */
   {
@@ -71559,6 +71559,38 @@ suite('457. Measure Roof - Automatic or Manual, and peaks on the quote card (MR-
     const so = ol.indexOf("await updateDoc(doc(db, 'quotes', quoteId), updates);"), sp = ol.indexOf('manualOutlineSendPicture(item, address, out)');
     check('S457', 'MR-82: Save makes the picture only after the outline itself is saved, and a picture failure never fails the Save',
       so !== -1 && sp > so && /try\{ picNote = await manualOutlineSendPicture\(item, address, out\); \}\s*catch\(err\)/.test(ol));
+  }
+  /* MR-84: "is there a way I can take a picture add it and then mark it up from there instead and it will add feet and everything" */
+  {
+    const puSrc = extractFn(admin, 'manualOutlinePhotoUrl'), fbSrc = extractFn(admin, 'manualOutlineFitBox');
+    const clSrc = extractFn(admin, 'manualOutlineClean'), ccSrc = extractFn(admin, 'manualOutlineCamClean'), rfSrc = extractFn(admin, 'manualOutlineRefs'), pxSrc = extractFn(admin, 'manualOutlineLinePx');
+    check('S457', 'MR-84: the own-photo helpers are findable', !!puSrc && !!fbSrc && !!extractFn(admin, 'manualOutlineFitPhoto'));
+    if(puSrc && fbSrc && clSrc && ccSrc && rfSrc && pxSrc){
+      const api = new Function("const MO_W = 640, MO_H = 420, MO_PHOTO_W = 1280, MO_PHOTO_H = 840, MM_SKY_ZOOMS = [21, 20, 19];" + LF2 + puSrc + LF2 + fbSrc + LF2 + ccSrc + LF2 + clSrc + LF2 + pxSrc + LF2 + rfSrc + LF2 +
+        'return {pu: manualOutlinePhotoUrl, fb: manualOutlineFitBox, cl: manualOutlineClean, rf: manualOutlineRefs};')();
+      const ok = 'https://res.cloudinary.com/highlighting-utah/image/upload/v1/house-photo.jpg';
+      check('S457', 'MR-84 RUN: only a picture on our own Cloudinary account is kept as her photo',
+        api.pu(ok) === ok && api.pu('http://res.cloudinary.com/x.jpg') === '' && api.pu('https://evil.example/x.jpg') === '' &&
+        api.pu('https://res.cloudinary.com/x/a.jpg" onerror="x') === '' && api.pu('') === '');
+      const tall = api.fb(600, 1000), wide = api.fb(4000, 3000);
+      check('S457', 'MR-84 RUN: a photo is fitted whole into the tracing frame - never stretched, never cropped, centred',
+        tall.dh === 840 && tall.dw === 504 && tall.dx === 388 && tall.dy === 0 && wide.dw === 1120 && wide.dh === 840 && wide.dx === 80 &&
+        Math.abs(tall.dw / tall.dh - 0.6) < 0.01 && api.fb(0, 10) === null, JSON.stringify([tall, wide]));
+      const line = {pts: [{x: 0.1, y: 0.1}, {x: 0.5, y: 0.1}], feet: 16, feetBy: 'typed'};
+      const kept = api.cl({view: 'photo', photo: ok, lines: [line]});
+      check('S457', 'MR-84 RUN: an outline on her photo keeps the photo and its view; a bad photo falls back to the street view',
+        kept.view === 'photo' && kept.photo === ok && kept.lines.length === 1 && api.cl({view: 'photo', photo: 'https://x.y/z.jpg', lines: [line]}).view === 'street' &&
+        api.cl({view: 'street', photo: ok}).photo === ok);
+      const quotes = [{id: 'a', data: {manualOutline: {view: 'photo', photo: ok, lines: [line]}}}];
+      check('S457', 'MR-84 RUN: lines on one photo never fill in feet on another photo (each is its own camera)',
+        api.rf(quotes, 'photo', 20, 'b').length === 0 && api.rf([{id: 'a', data: {manualOutline: {view: 'street', lines: [line]}}}], 'street', 20, 'b').length === 1);
+    }
+    check('S457', 'MR-84: the tool offers her own photo (upload, or the phone camera), fits it, uploads it once and traces on it',
+      /id="moPhotoFile" accept="image\/\*"/.test(ol) && /data-moview="photo"/.test(ol) &&
+      /uploadOneToCloudinary\(new File\(\[await manualOutlineFitPhoto\(f\)\]/.test(ol) && /st\.photo = url; st\.view = 'photo';/.test(ol));
+    const picSrc = extractFn(admin, 'manualOutlinePicture') || '';
+    check('S457', 'MR-84: the customer picture for a photo outline is drawn on her photo, not on Google',
+      /if\(out\.view === 'photo'\)\{[\s\S]*?fetch\(out\.photo\)/.test(picSrc));
   }
   check('S457', 'MR-79: a popup taller than the window scrolls inside itself, so Save is reachable', /max-height:calc\(100vh - 40px\)/.test(popCss) && /overflow-y:auto/.test(popCss), popCss);
 }
