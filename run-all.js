@@ -2068,7 +2068,7 @@ if (JSDOM) {
   global.extractCleanCity = real('extractCleanCity');
   global.serviceAreaMemo = null;
   global.SERVICE_AREA_MIN_SHARE = Number((admin.match(/const SERVICE_AREA_MIN_SHARE = ([^;]+);/) || [])[1]);
-  ['serviceAreaCounts', 'quoteTownOf', 'quoteAreaCheck', 'quoteAreaWords', 'quoteAreaPillHtml', 'quoteAreaWarningHtml'].forEach(n =>
+  ['serviceAreaAlwaysIn', 'serviceAreaKey', 'serviceAreaCounts', 'quoteTownOf', 'quoteAreaCheck', 'quoteAreaWords', 'quoteAreaPillHtml', 'quoteAreaWarningHtml'].forEach(n =>
     eval(extractFn(admin, n) + '\nglobal.' + n + ' = ' + n + ';'));
   /* ⚠ THE PRICING HELPERS THE CARD NOW ASKS (added 2026-08-25). The Estimated
      Price line used to be `d.estimatedFeet * perFootRate` inline; it goes
@@ -2100,7 +2100,7 @@ if (JSDOM) {
      the live-record path is checked on its own below. */
   global.custById = new Map();
   eval(extractFn(admin, 'requoteOnFile') + '\nglobal.requoteOnFile = requoteOnFile;');
-  /* QT-70: the card asks whether an address-change link is really the same house. Lifted, never stubbed. */
+  /* QT-71: the card asks whether an address-change link is really the same house. Lifted, never stubbed. */
   eval(extractFn(admin, 'requoteSameHouse') + '\nglobal.requoteSameHouse = requoteSameHouse;');
   eval(extractFn(admin, 'quoteLastPrice') + '\nglobal.quoteLastPrice = quoteLastPrice;');
 
@@ -23121,7 +23121,7 @@ suite('Suite 65. Re-quotes have their own folder and update the customer');
       /if\(\([^)]*feetRaisesRequote[^)]*\) && !requoteBeingConverted\)/.test(body),
       'the re-quote in hand IS this change; raising another for it never terminates');
     check('S65', 'and a price change is never even asked about while one is being applied',
-      /* QT-70: addressMoved (a different house), not addressChanged (any retyping). */
+      /* QT-71: addressMoved (a different house), not addressChanged (any retyping). */
       /if\(priceChanged && !feetRaisesRequote && !addressMoved && !requoteBeingConverted\)/.test(body),
       'a dialog on top of a conversion is a question she has already answered');
 
@@ -28807,7 +28807,7 @@ suite('Suite 107. Pricing a re-quote from the popup');
         'the form fills itself from the record; touching it would fake a change');
     }
     check('S117', 'and only when the quote really carries a different one',
-      /* QT-70: compared as a HOUSE (quoteMatchAddress), so a retyped spelling is not a move either. */
+      /* QT-71: compared as a HOUSE (quoteMatchAddress), so a retyped spelling is not a move either. */
       /quoteMatchAddress\(quoteAddress\) !== quoteMatchAddress\(ed\.address \|\| ''\)/.test(src),
       'an ordinary re-quote copies the address across unchanged, and writing it back ' +
       'would look like a move to every rule watching for one');
@@ -28834,7 +28834,7 @@ suite('Suite 107. Pricing a re-quote from the popup');
       'somebody who never touches the box still has to be able to finish');
     check('S117', 'and it writes the price the box was showing',
       /\{quotedPrice: price\}/.test(btnBlk) &&
-      /* QT-70: the box, the label and the button all read quoteLastPrice now. */
+      /* QT-71: the box, the label and the button all read quoteLastPrice now. */
       /const price = quoteLastPrice\(d\) \|\|/.test(btnBlk),
       'a button that sets a different number from the one on screen is worse than none');
     check('S117', 'and refuses cleanly when there is no price to use',
@@ -69110,6 +69110,30 @@ suite('388. An address always opens a map');
   check('S388', 'a house with no pin is told so and still offered Google Maps',
     /locate this address/.test(noPin.box.innerHTML) && /maps\.google\.com/.test(noPin.box.innerHTML) && opened.length === 1);
 
+  /* 2026-12-09, Addie on the Quotes page: from the second address on the map box stayed empty. The
+     "Locating..." line replaced the box's contents (Google's drawing with it) and the old map was moved
+     instead of being made again. */
+  {
+    const made = [];
+    const g2 = {maps: {
+      Map: function(el, o){ made.push(o); el.innerHTML = '<div class="gm">map</div>'; this.setCenter = function(){}; this.setZoom = function(){}; },
+      Marker: function(){ this.setMap = function(){}; }, SymbolPath: {CIRCLE: 0}
+    }};
+    const box = {innerHTML: '', scrollIntoView: function(){},
+      querySelector: function(sel){ return sel === '.map-preview-placeholder' && this.innerHTML.indexOf('map-preview-placeholder') !== -1 ? {} : null; }};
+    const doc = {getElementById: () => box};
+    const inst = {};
+    const fns = new Function('window', 'document', 'esc', 'mapPreviewInstances', 'google', 'mapsInstanceIsCurrent',
+      src + ';return {showMapPreview};')({google: g2}, doc, esc, inst, g2, () => true);
+    fns.showMapPreview('quoteListMap', 40.39, -111.85, 'A');
+    box.innerHTML = '<div class="map-preview-placeholder">Locating…</div>';
+    fns.showMapPreview('quoteListMap', 40.4, -111.8, 'B');
+    check('S388', 'a map wiped by the Locating line is made again, so the second address shows (blank-box fix)',
+      made.length === 2 && box.innerHTML.indexOf('gm') !== -1);
+    fns.showMapPreview('quoteListMap', 40.41, -111.81, 'C');
+    check('S388', 'and a map still on the page is moved, not made again', made.length === 2);
+  }
+
   /* The by-address door decides before its await, or the new tab is a blocked popup. */
   const byAddr = extractFn(admin, 'showMapPreviewByAddress') || '';
   check('S388', 'the quote-card door checks for the library BEFORE it awaits the geocoder',
@@ -69758,7 +69782,7 @@ suite('436. A quote from outside where we work is said on the card');
      on the regular." The boundary is READ OFF THE BOOK — a town is ours when it holds at least
      SERVICE_AREA_MIN_SHARE of the customers — so the check RUNS the rule over a fixture book rather than
      matching a list of towns. Her three examples hold 0, 1 and 5 houses on the live book of 964. */
-  const names = ['serviceAreaCounts', 'quoteTownOf', 'quoteAreaCheck', 'quoteAreaWords', 'quoteAreaPillHtml', 'quoteAreaWarningHtml'];
+  const names = ['serviceAreaAlwaysIn', 'serviceAreaKey', 'serviceAreaCounts', 'quoteTownOf', 'quoteAreaCheck', 'quoteAreaWords', 'quoteAreaPillHtml', 'quoteAreaWarningHtml'];
   const srcs = names.map(n => extractFn(admin, n));
   const ecc = extractFn(admin, 'extractCleanCity');
   const shareSrc = (admin.match(/const SERVICE_AREA_MIN_SHARE = [^;]+;/) || [''])[0];
@@ -69788,6 +69812,18 @@ suite('436. A quote from outside where we work is said on the card');
       F.check({ city: 'lehi' }, book) === null && F.check({ city: 'Lehi, UT 84043' }, book) === null && F.check({ address: '1 Main St, Lehi 84043' }, book) === null);
     check('S436', 'RUN: a town exactly on the line is inside, one just under it is outside (Vineyard 10 in, Lindon 9 out)',
       F.check({ city: 'Vineyard' }, book) === null && F.check({ city: 'Lindon' }, book) !== null);
+    /* [[QT-70]], 2026-12-09. Addie: "we do cottonwood heights houses and thats not outside our area".
+       The fixture book holds NO Cottonwood Heights houses at all, so only the named-town list can
+       keep it in — the book rule alone would call it outside. */
+    check('S436', 'RUN: Cottonwood Heights is inside even with no houses on the book (QT-70), however it is spelled',
+      F.check({ city: 'Cottonwood Heights' }, book) === null && F.check({ city: 'Cottonwood Hts' }, book) === null &&
+      F.check({ city: 'cottonwood heights, UT 84121' }, book) === null && F.check({ address: '7 Oak Rd, Cottonwood Heights 84121' }, book) === null);
+    check('S436', 'RUN: the named-town list keeps Cottonwood Heights in and nobody else — Salem and Tooele are still outside',
+      F.check({ city: 'Salem' }, book) !== null && F.check({ city: 'Tooele' }, book) !== null);
+    F.reset();
+    const hts = book.concat([{ id: 'h1', data: { city: 'Cottonwood Hts' } }, { id: 'h2', data: { city: 'Cottonwood Heights' } }]);
+    check('S436', 'RUN: the book counts Hts and Heights as one town', F.counts(hts).counts['cottonwood heights'] === 2);
+    F.reset();
     check('S436', 'RUN: the city on the quote wins over the address when both are there',
       (F.check({ city: 'Salem', address: '1 Main St, Lehi' }, book) || {}).town === 'Salem');
     check('S436', 'RUN: no town anywhere on the quote → nothing said (never a warning about a blank)',
@@ -71611,7 +71647,7 @@ suite('459. Measure Roof - the front picture turns while marking, and its marks 
   check('S459', 'the marks still measure nothing', !/rmStreetDots/.test(extractFn(admin, 'rmTotals') || ''));
 }
 
-suite('460. Quotes - a member quoting the house they already have is not an address change (QT-70)');
+suite('460. Quotes - a member quoting the house they already have is not an address change (QT-71)');
 {
   /* Lorean Schroeder #641: "2112 w 12190 so, Riverton, UT 84065" on file, "2112 W 12190 S,
      Riverton 84065" on the website quote. One house; the card called it a move with no price. */

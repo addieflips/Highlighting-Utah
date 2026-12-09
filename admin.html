@@ -7951,7 +7951,7 @@ function quoteHasBeenSent(d){
    owner's ruling on 2026-08-19 was that a re-quote IS awaiting a response,
    because the new price still needs approving. isRequote is checked first. */
 function quoteMatchAddress(a){
-  /* ⭐ ONE HOUSE, HOWEVER IT WAS TYPED (2026-12-09, [[QT-70]]). Lowercase, punctuation out,
+  /* ⭐ ONE HOUSE, HOWEVER IT WAS TYPED (2026-12-09, [[QT-71]]). Lowercase, punctuation out,
      the compass words to one letter (south / so / s are all "s"), and the state dropped —
      so "2112 w 12190 so, Riverton, UT 84065" and "2112 W 12190 S, Riverton 84065" are the
      same house. Before this they were not, and a member asking again about the house they
@@ -8058,7 +8058,7 @@ function quoteLinkToCustomerUpdates(c){
     linkedToCustomerAt: Date.now()
   };
 }
-/* ⭐ AN "ADDRESS CHANGE" TO THE HOUSE THEY ALREADY HAVE IS NOT A MOVE (2026-12-09, [[QT-70]]).
+/* ⭐ AN "ADDRESS CHANGE" TO THE HOUSE THEY ALREADY HAVE IS NOT A MOVE (2026-12-09, [[QT-71]]).
    Addie, on Lorean Schroeder #641, whose card read Address change from "2112 w 12190 so,
    Riverton, UT 84065" to "2112 W 12190 S, Riverton 84065": the same house, typed two ways.
    Before quoteMatchAddress learned that "so" is "s" and that the state is not part of the
@@ -18878,7 +18878,7 @@ function showApplyRequoteChoice(quoteId, d, existingItem){
      building a new set or pulling the old one back would both be work nobody wants done.
      Offered as the selected answer rather than forced, because the office may have
      raised it as a price change and then found something else as well. */
-  /* [[QT-70]]: a same-house "address change" is nothing for the warehouse to do either. */
+  /* [[QT-71]]: a same-house "address change" is nothing for the warehouse to do either. */
   const priceOnly = statedKind === 'price' || requoteSameHouse(d);
   const savedPrice = typeof d.quotedPrice === 'number' ? d.quotedPrice : null;
   const feetPrice = (newFeet && perFootRate) ? Math.round(housePriceFromFeet(newFeet)) : null;
@@ -19147,7 +19147,7 @@ function showApplyRequoteChoice(quoteId, d, existingItem){
        price copies the address across unchanged, and writing it back would look like a
        move to every rule that watches for one. */
     const quoteAddress = String(d.address || '').trim();
-    /* [[QT-70]]: the same house typed differently is not a different one. */
+    /* [[QT-71]]: the same house typed differently is not a different one. */
     if(quoteAddress && quoteMatchAddress(quoteAddress) !== quoteMatchAddress(ed.address || '')){
       const addrEl = document.getElementById('editCustAddress');
       if(addrEl) addrEl.value = quoteAddress;
@@ -19505,6 +19505,19 @@ function showConvertQuoteChoice(quoteId, d){
    renderQuoteRows): ~960 customers per card over a list of fifty cards is the shape that
    has locked this page up before. */
 const SERVICE_AREA_MIN_SHARE = 0.01;
+/* ⭐ TOWNS SHE HAS SAID ARE OURS, WHATEVER THE BOOK SAYS ([[QT-70]], 2026-12-09). Addie: "for
+   future reference we do cottonwood heights houses and thats not outside our area", then
+   "Yeah quotes come in as outside the area." Cottonwood Heights held 6 houses on the book
+   the day QT-60 was built — under the one-in-a-hundred line — so every quote from there
+   read Outside our area. The book is still the rule for every other town; this list is
+   ONLY for towns she has named herself, each with its ruling. Lower case, full spelling.
+   ⚠ "Cottonwood Hts" is how the book and the nearby-towns list spell it, so a town is
+   compared through serviceAreaKey, which reads Hts as Heights — on the book too, so the
+   two spellings are counted as one town. */
+function serviceAreaAlwaysIn(){ return ['cottonwood heights']; }
+function serviceAreaKey(town){
+  return String(town || '').toLowerCase().replace(/\bhts\b\.?/g, 'heights').replace(/\s+/g, ' ').trim();
+}
 let serviceAreaMemo = null;
 function serviceAreaCounts(customers){
   const list = Array.isArray(customers) ? customers : [];
@@ -19514,7 +19527,7 @@ function serviceAreaCounts(customers){
   list.forEach(function(a){
     const d = a && a.data;
     if(!d) return;
-    const town = extractCleanCity(d.city || '').toLowerCase();
+    const town = serviceAreaKey(extractCleanCity(d.city || ''));
     if(!town) return;
     counts[town] = (counts[town] || 0) + 1;
     total++;
@@ -19533,7 +19546,9 @@ function quoteAreaCheck(d, customers){
   if(!town) return null;
   const book = serviceAreaCounts(customers);
   if(!book.total) return null;
-  const count = book.counts[town.toLowerCase()] || 0;
+  const key = serviceAreaKey(town);
+  if(serviceAreaAlwaysIn().indexOf(key) !== -1) return null;
+  const count = book.counts[key] || 0;
   const share = count / book.total;
   if(share >= SERVICE_AREA_MIN_SHARE) return null;
   return {town: town, count: count, total: book.total, share: share};
@@ -19596,7 +19611,7 @@ function quoteKindLabel(d){
      it takes the $30 change fee and goes to the Warehouse queue to be rebuilt,
      and never becomes a quote at all. A label for a row that can never exist
      is a label somebody will one day try to explain. */
-  /* [[QT-70]]: the same house typed differently is not a move. */
+  /* [[QT-71]]: the same house typed differently is not a move. */
   if(requoteSameHouse(q)) return 'Existing customer';
   if(what === 'address' || q.existingCustomerAddressChange) return 'Address change';
   if(what === 'feet') return 'Feet changed';
@@ -19747,7 +19762,7 @@ function renderQuoteRows(filtered){
                 '</div>'+
                 '</div>'
               : requoteSameHouse(d)
-              /* [[QT-70]]: same house, typed differently. Nothing moved, so nothing to re-geocode. */
+              /* [[QT-71]]: same house, typed differently. Nothing moved, so nothing to re-geocode. */
               ? '<div style="margin-top:4px;">Same house as on file (<strong>'+esc(d.changed.oldAddress || '')+'</strong>), just typed differently &mdash; they have <strong>not</strong> moved. '+
                 (quoteLastPrice(d)
                   ? 'Their price on file is <strong>'+fmtMoney(quoteLastPrice(d))+'</strong>, and they keep it unless you change it.'
@@ -45580,7 +45595,11 @@ function showMapPreview(containerId, lat, lng, label){
     try{ box.scrollIntoView({block: 'nearest', behavior: 'smooth'}); }catch(err){ /* an old browser without options still drew the message */ }
     return;
   }
-  if(box.querySelector('.map-preview-placeholder')) box.innerHTML = '';
+  /* ⭐ 2026-12-09, Addie on the Quotes page: the map on the right stayed EMPTY from the second address on.
+     The "Locating…" line replaces what is in the box, which throws away the map Google drew there, and the
+     next address then moved that thrown-away map, so nothing showed. A placeholder in the box means the
+     old map is gone, so it is made again. */
+  if(box.querySelector('.map-preview-placeholder')){ box.innerHTML = ''; mapPreviewInstances[containerId] = null; }
   try{ box.scrollIntoView({block: 'nearest', behavior: 'smooth'}); }catch(err){ /* an old browser without options still gets the map */ }
   if(mapPreviewInstances[containerId] && !mapsInstanceIsCurrent(mapPreviewInstances[containerId].map)){
     mapPreviewInstances[containerId] = null;
@@ -68268,7 +68287,7 @@ document.getElementById('editCustSaveBtn').addEventListener('click', async funct
       houseSidesListFromValue(d.houseSidesList), houseSideCount(d.houseSides),
       houseSidesListFromValue(addrUpdates.houseSidesList), newHouseSides);
     const addressChanged = String(d.address || '').trim().toLowerCase() !== String(newAddress || '').trim().toLowerCase();
-    /* [[QT-70]]: only a DIFFERENT house raises an address re-quote. Retyping "so" as "S" or
+    /* [[QT-71]]: only a DIFFERENT house raises an address re-quote. Retyping "so" as "S" or
        adding ", UT" changes the text (addressChanged, which still saves it) but not where
        they live, and must not send a customer back to Quotes with no price. */
     const addressMoved = addressChanged && quoteMatchAddress(d.address || '') !== quoteMatchAddress(newAddress || '');

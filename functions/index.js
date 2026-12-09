@@ -3965,7 +3965,7 @@ async function pullCustomerFromSeason(customerId) {
    trivial and asserted identical by run-all.js, because this is a second copy
    of a rule that lives in two places and those drift (see money-parity). */
 function quoteMatchAddressServer(a){
-  /* ⭐ ONE HOUSE, HOWEVER IT WAS TYPED (2026-12-09, [[QT-70]]). Lowercase, punctuation out,
+  /* ⭐ ONE HOUSE, HOWEVER IT WAS TYPED (2026-12-09, [[QT-71]]). Lowercase, punctuation out,
      the compass words to one letter (south / so / s are all "s"), and the state dropped —
      so "2112 w 12190 so, Riverton, UT 84065" and "2112 W 12190 S, Riverton 84065" are the
      same house. Before this they were not, and a member asking again about the house they
