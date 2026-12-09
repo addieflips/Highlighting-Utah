@@ -18051,6 +18051,8 @@ function manualMeasureLoadHouse(overlay, address, getOutline){
    Points are stored as fractions of the picture (0..1), with which picture and zoom they
    were drawn on, so reopening shows the same picture with the lines exactly where they were. */
 const MO_W = 640, MO_H = 420;
+/* MR-83: the outline is red, on screen and on the customer's picture. */
+const MO_LINE_COLOUR = '#E53935';
 /* MR-72: how close a learned line must be. Addie: "if it is only off by 3 feet then it's not a big deal and just add it." */
 const MO_MATCH_FT = 3;
 function manualOutlineClean(o){
@@ -18139,7 +18141,8 @@ function manualOutlineSvg(lines, current){
     const text = String(i + 1);
     return '<text x="' + x + '" y="' + y + '" text-anchor="middle" font-size="14" font-weight="700" fill="#FFD54A" stroke="#000" stroke-width="3" paint-order="stroke">' + text + '</text>';
   };
-  return (lines || []).map(function(l){ return poly(l.pts, '#FFD54A'); }).join('') +
+  /* MR-83: Addie, "can we change outline to red". */
+  return (lines || []).map(function(l){ return poly(l.pts, MO_LINE_COLOUR); }).join('') +
     (lines || []).map(label).join('') +
     (current && current.length ? poly(current, '#FFFFFF') + dots(current) : '');
 }
@@ -18153,23 +18156,15 @@ function manualOutlinePaint(ctx, lines, w, h){
   const k = w / MO_W;
   const xy = function(p){ return [p.x * w, p.y * h]; };
   (lines || []).forEach(function(l){
-    [{c: 'rgba(0,0,0,.6)', lw: 6 * k}, {c: '#FFD54A', lw: 3 * k}].forEach(function(pass){
+    [{c: 'rgba(0,0,0,.6)', lw: 6 * k}, {c: MO_LINE_COLOUR, lw: 3 * k}].forEach(function(pass){
       ctx.beginPath();
       l.pts.forEach(function(p, i){ const q = xy(p); if(i === 0) ctx.moveTo(q[0], q[1]); else ctx.lineTo(q[0], q[1]); });
       ctx.lineJoin = 'round'; ctx.lineCap = 'round';
       ctx.strokeStyle = pass.c; ctx.lineWidth = pass.lw; ctx.stroke();
     });
   });
-  ctx.font = '700 ' + Math.round(16 * k) + 'px system-ui, -apple-system, sans-serif';
-  ctx.textAlign = 'center';
-  (lines || []).forEach(function(l, i){
-    const a = l.pts[Math.floor((l.pts.length - 1) / 2)], b = l.pts[Math.floor((l.pts.length - 1) / 2) + 1] || a;
-    const x = (a.x + b.x) / 2 * w, y = (a.y + b.y) / 2 * h - 7 * k;
-    /* The number only, as on screen (MR-81). */
-    const text = String(i + 1);
-    ctx.lineWidth = 4 * k; ctx.strokeStyle = '#000'; ctx.strokeText(text, x, y);
-    ctx.fillStyle = '#FFD54A'; ctx.fillText(text, x, y);
-  });
+  /* MR-83: Addie, "I actually dont want the numbers to send the the members just the outline." The customer's
+     picture carries the lines only; the numbers stay on her own screens (MR-81). */
 }
 /* The quote's photos with the outline picture put in (url) or taken out (no url). Anything else stays as it was. */
 function manualOutlinePhotos(photos, url){

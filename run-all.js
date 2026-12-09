@@ -71372,7 +71372,7 @@ suite('457. Measure Roof - Automatic or Manual, and peaks on the quote card (MR-
   const oMissing = oNames.filter(function(n){ return !extractFn(admin, n); });
   check('S457', 'MR-71: the outline rules are findable', !oMissing.length, oMissing.join(', '));
   if(!oMissing.length){
-    const o = new Function('const MM_SKY_ZOOMS = [21, 20, 19], MO_W = 640, MO_H = 420;' + LF2 + oNames.map(function(n){ return extractFn(admin, n); }).join(LF2) +
+    const o = new Function('const MM_SKY_ZOOMS = [21, 20, 19], MO_W = 640, MO_H = 420, MO_LINE_COLOUR = "#E53935";' + LF2 + oNames.map(function(n){ return extractFn(admin, n); }).join(LF2) +
       LF2 + 'return {clean: manualOutlineClean, svg: manualOutlineSvg};')();
     const c = o.clean({view: 'sky', zoom: 19, lines: [{pts: [{x: 0.1, y: 0.2}, {x: 0.5, y: 0.25}]}, {pts: [{x: 0.3, y: 0.3}]}, {pts: [{x: 2, y: 0.1}, {x: 0.4, y: 0.4}, {x: 0.6, y: 0.4}]}]});
     check('S457', 'MR-71 RUN: an outline keeps its picture and zoom, drops one-point lines and points off the picture',
@@ -71390,7 +71390,7 @@ suite('457. Measure Roof - Automatic or Manual, and peaks on the quote card (MR-
   const fMissing = fNames.filter(function(n){ return !extractFn(admin, n); });
   check('S457', 'MR-72: the line-feet rules are findable', !fMissing.length && /const MO_MATCH_FT = 3;/.test(admin), fMissing.join(', '));
   if(!fMissing.length){
-    const g = new Function('const MM_SKY_ZOOMS = [21, 20, 19], MO_W = 640, MO_H = 420, MO_MATCH_FT = 3;' + LF2 + fNames.map(function(n){ return extractFn(admin, n); }).join(LF2) +
+    const g = new Function('const MM_SKY_ZOOMS = [21, 20, 19], MO_W = 640, MO_H = 420, MO_MATCH_FT = 3, MO_LINE_COLOUR = "#E53935";' + LF2 + fNames.map(function(n){ return extractFn(admin, n); }).join(LF2) +
       LF2 + 'return {clean: manualOutlineClean, px: manualOutlineLinePx, refs: manualOutlineRefs, guess: manualOutlineGuess};')();
     check('S457', 'MR-72 RUN: a line is measured in picture pixels', Math.abs(g.px([{x: 0, y: 0}, {x: 0.5, y: 0}, {x: 0.5, y: 0.5}]) - 530) < 0.01);
     check('S457', 'MR-72 RUN: typed feet survive saving, and a tool guess stays marked as a guess',
@@ -71446,7 +71446,7 @@ suite('457. Measure Roof - Automatic or Manual, and peaks on the quote card (MR-
   const camMiss = camN.filter(function(n){ return !extractFn(admin, n); });
   check('S457', 'MR-75: the frozen-camera rules are findable', camMiss.length === 0 && !!extractFn(admin, 'manualOutlineLiveStreet') && !!extractFn(admin, 'manualOutlineCamOf'), camMiss.join(', '));
   if(!camMiss.length){
-    const cm = new Function('const MM_SKY_ZOOMS = [21, 20, 19]; const MO_W = 640, MO_H = 420;' + LF2 + camN.map(function(n){ return extractFn(admin, n); }).join(LF2) +
+    const cm = new Function('const MM_SKY_ZOOMS = [21, 20, 19]; const MO_W = 640, MO_H = 420, MO_LINE_COLOUR = "#E53935";' + LF2 + camN.map(function(n){ return extractFn(admin, n); }).join(LF2) +
       LF2 + 'return {clean: manualOutlineCamClean, fov: manualOutlineFovFromZoom, urls: manualMeasureHouseUrls, out: manualOutlineClean};')();
     const c = cm.clean({pano: 'AbC_d-123xyz', heading: -30, pitch: 140, fov: 300});
     check('S457', 'MR-75 RUN: a frozen camera is kept tidy (heading 0-360, pitch within 90, view 10-120)', c && c.heading === 330 && c.pitch === 90 && c.fov === 120);
@@ -71485,9 +71485,11 @@ suite('457. Measure Roof - Automatic or Manual, and peaks on the quote card (MR-
   /* MR-81: "the outline didn't save to pictures after I said save and I don't want it to save with all the footage but it can save with the 1,2,3 4 etc." */
   {
     const svgSrc = extractFn(admin, 'manualOutlineSvg');
-    const sv = new Function('const MO_W = 640, MO_H = 420;' + LF2 + svgSrc + LF2 + 'return manualOutlineSvg;')();
+    const sv = new Function("const MO_W = 640, MO_H = 420, MO_LINE_COLOUR = '#E53935';" + LF2 + svgSrc + LF2 + 'return manualOutlineSvg;')();
+    check('S457', 'MR-83: the outline colour is red, declared once and used for every finished line',
+      /const MO_LINE_COLOUR = '#E53935';/.test(admin) && /poly\(l\.pts, MO_LINE_COLOUR\)/.test(svgSrc));
     const drawn = sv([{pts: [{x: 0.1, y: 0.2}, {x: 0.5, y: 0.25}], feet: 35}, {pts: [{x: 0.6, y: 0.2}, {x: 0.9, y: 0.25}]}], []);
-    check('S457', 'MR-81 RUN: the drawing carries line numbers only, never the feet', />1<\/text>/.test(drawn) && />2<\/text>/.test(drawn) && !/ft/.test(drawn) && !/35/.test(drawn.replace(/points="[^"]*"/g, '').replace(/ (x|y)="[^"]*"/g, '')), drawn);
+    check('S457', 'MR-81 RUN: the drawing carries line numbers only, never the feet', />1<\/text>/.test(drawn) && />2<\/text>/.test(drawn) && !/ft/.test(drawn) && !/35/.test(drawn.replace(/points="[^"]*"/g, '').replace(/ (x|y|stroke|fill)="[^"]*"/g, '')), drawn);
     const lh = extractFn(admin, 'manualMeasureLoadHouse') || '';
     check('S457', 'MR-81: Manual draws the saved outline over the picture it was traced on (frozen camera, same zoom), and reloads after a Save',
       !!extractFn(admin, 'manualOutlineOverlay') && /if\(o\.view === 'street'\) manualOutlineOverlay\(street, o\.lines\)/.test(lh) &&
@@ -71500,17 +71502,19 @@ suite('457. Measure Roof - Automatic or Manual, and peaks on the quote card (MR-
     const phSrc = extractFn(admin, 'manualOutlinePhotos'), paSrc = extractFn(admin, 'manualOutlinePaint');
     check('S457', 'MR-82: the outline picture helpers are findable', !!phSrc && !!paSrc && /const MO_PHOTO_LABEL = 'House outline';/.test(admin));
     if(phSrc && paSrc){
-      const api = new Function("const MO_W = 640, MO_H = 420, MO_PHOTO_LABEL = 'House outline';" + LF2 + phSrc + LF2 + paSrc + LF2 + 'return {ph: manualOutlinePhotos, pa: manualOutlinePaint};')();
+      const api = new Function("const MO_W = 640, MO_H = 420, MO_PHOTO_LABEL = 'House outline', MO_LINE_COLOUR = '#E53935';" + LF2 + phSrc + LF2 + paSrc + LF2 + 'return {ph: manualOutlinePhotos, pa: manualOutlinePaint};')();
       const mine = [{url: 'a', label: 'Front of house'}, {url: 'old', label: 'House outline'}, {url: 'b', label: ''}];
       const put = api.ph(mine, 'new');
       check('S457', 'MR-82 RUN: Save replaces the one outline picture and leaves her own photos in their order',
         put.map(function(p){ return p.url; }).join(',') === 'a,b,new' && put[2].label === 'House outline' && put[2].original === 'new');
       check('S457', 'MR-82 RUN: a cleared outline takes its picture off and nothing else', api.ph(mine, '').map(function(p){ return p.url; }).join(',') === 'a,b');
-      const texts = [], moves = [];
-      const ctx = {beginPath(){}, stroke(){}, lineTo(){}, moveTo(x, y){ moves.push([x, y]); }, strokeText(){}, fillText(t){ texts.push(t); }};
+      const texts = [], moves = [], colours = [];
+      const ctx = {beginPath(){}, stroke(){ colours.push(this.strokeStyle); }, lineTo(){}, moveTo(x, y){ moves.push([x, y]); }, strokeText(t){ texts.push(t); }, fillText(t){ texts.push(t); }};
       api.pa(ctx, [{pts: [{x: 0.5, y: 0.5}, {x: 1, y: 1}], feet: 35}, {pts: [{x: 0, y: 0}, {x: 0.2, y: 0.2}], feet: 40}], 1280, 840);
-      check('S457', 'MR-82 RUN: the picture carries the numbers 1, 2 and never the feet, drawn at the picture size',
-        texts.join(',') === '1,2' && moves.some(function(m){ return m[0] === 640 && m[1] === 420; }), texts.join(','));
+      /* MR-83 narrows MR-82: "I actually dont want the numbers to send the the members just the outline." */
+      check('S457', 'MR-83 RUN: the customer picture carries the outline only - no numbers, no feet - drawn at the picture size',
+        texts.length === 0 && moves.some(function(m){ return m[0] === 640 && m[1] === 420; }), texts.join(','));
+      check('S457', 'MR-83 RUN: the outline is drawn in red', colours.indexOf('#E53935') !== -1 && colours.indexOf('#FFD54A') === -1, colours.join(','));
     }
     const send = (admin.match(/async function manualOutlineSendPicture\([\s\S]*?\r?\n\}/) || [''])[0];
     check('S457', 'MR-82: the picture goes on the quote photos (so the quote emails carry it), from the same picture and camera the outline was drawn on',
