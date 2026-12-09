@@ -114,8 +114,16 @@ suite('3. A map-key swap forgets every map on the refused library');
   const swap = stripComments(fn('rmTryOtherMapsKey'));
   const onload = swap.slice(swap.indexOf('next.onload'), swap.indexOf('next.onerror'));
   /* Bare variables only: `pane.map = new …` is the Schedule's own panes, rebuilt by scheduleMapsRebuild (checked below). */
+  /* A `const` declared INSIDE a function (an indented line) is a fresh map made on one press - Manual's
+     Move around view (MR-75) builds one each time it opens, from whatever library is loaded then - so no
+     key swap can leave it on the refused library, and a const could not be let go of anyway. Every
+     long-lived map is a module-level `let`, which is what the swap must forget; those all still count. */
   const builders = [];
-  admin.replace(/(^|[^.\w])(\w+)\s*=\s*new google\.maps\.(?:Map|StreetViewPanorama)\(/g, function (m, pre, name) { builders.push(name); return m; });
+  admin.replace(/(^|[^.\w])(\w+)\s*=\s*new google\.maps\.(?:Map|StreetViewPanorama)\(/g, function (m, pre, name, at) {
+    const lineStart = admin.lastIndexOf('\n', at) + 1;
+    if (/^[ \t]+const\s+$/.test(admin.slice(lineStart, at + pre.length))) return m;
+    builders.push(name); return m;
+  });
   check('the page still builds its maps into named variables (vacuity guard)', builders.length >= 5, builders.join(', '));
   builders.forEach(function (name) {
     check('the swap lets go of ' + name, new RegExp('\\b' + name + '\\s*=\\s*null').test(onload));
