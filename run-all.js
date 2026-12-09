@@ -71317,3 +71317,32 @@ suite('457. Measure Roof - Automatic or Manual, and peaks on the quote card (MR-
     q !== -1 && /class="quoteFeetInput"/.test(seg) && /class="quoteGradeSelect"/.test(seg) && /class="quotePeaksInput"/.test(seg) && /Estimated Price:/.test(seg) &&
     (admin.match(/class="quoteGradeSelect"/g) || []).length === 1 && (admin.match(/class="quotePeaksInput"/g) || []).length === 1);
 }
+{
+  /* MR-69: "I can't give a bid if I don't see the house so the house needs to be open while I'm filling everything out" */
+  const LF_ = String.fromCharCode(10);
+  const NAMES = ['manualMeasureHouseUrls', 'manualMeasureHouseHtml', 'manualMeasureAddress'];
+  const missing = NAMES.filter(function(n){ return !extractFn(admin, n); });
+  check('S457', 'MR-69: the house pictures for Manual are findable', missing.length === 0, missing.join(', '));
+  if(!missing.length){
+    const api = new Function('function esc(s){ return String(s).replace(/[&<>"]/g, function(c){ return "&#" + c.charCodeAt(0) + ";"; }); }' + LF_ +
+      NAMES.map(function(n){ return extractFn(admin, n); }).join(LF_) + LF_ +
+      'return {urls: manualMeasureHouseUrls, html: manualMeasureHouseHtml, addr: manualMeasureAddress};')();
+    check('S457', 'MR-69 RUN: the town is added when the address line lacks it, and not twice', api.addr({address: '1 Main', city: 'Lehi'}) === '1 Main, Lehi' && api.addr({address: '1 Main, Lehi, UT', city: 'Lehi'}) === '1 Main, Lehi, UT' && api.addr({city: 'Lehi'}) === '');
+    const u = api.urls('209 S 850 W, Lehi, UT', 20);
+    check('S457', 'MR-69 RUN: the satellite picture is asked for by the quote address, satellite, at the zoom asked',
+      /maps\/api\/staticmap\?center=209%20S%20850%20W%2C%20Lehi%2C%20UT&zoom=20&/.test(u.sky('K')) && /maptype=satellite/.test(u.sky('K')) && /&key=K$/.test(u.sky('K')));
+    check('S457', 'MR-69 RUN: the street picture is asked for by the same address',
+      /maps\/api\/streetview\?size=640x420&location=209%20S%20850%20W%2C%20Lehi%2C%20UT&/.test(u.street('K')) && /&key=K$/.test(u.street('K')));
+    const h = api.html('209 S 850 W, Lehi, UT');
+    check('S457', 'MR-69 RUN: the popup draws both picture boxes and a Google Maps link',
+      /data-mmpic="sky"/.test(h) && /data-mmpic="street"/.test(h) && /google\.com\/maps\/search/.test(h));
+    check('S457', 'MR-69 RUN: a quote with no address says so instead of a blank picture',
+      /no address on it yet/.test(api.html('')) && !/data-mmpic/.test(api.html('')));
+  }
+  const om = extractFn(admin, 'openManualMeasure') || '';
+  check('S457', 'MR-69: Manual draws the house beside the boxes and loads the pictures',
+    /manualMeasureAddress\(d\)/.test(om) && /manualMeasureHouseHtml\(houseAddr\)/.test(om) && /manualMeasureLoadHouse\(overlay, houseAddr\)/.test(om) &&
+    om.indexOf('manualMeasureHouseHtml(') < om.indexOf('id="mmFeet"'));
+  const show = extractFn(admin, 'manualMeasureShow') || '';
+  check('S457', 'MR-69: the pictures go through rmFetchStatic, the same key rule the tracing tool uses', /rmFetchStatic\(makeUrl\)/.test(show));
+}

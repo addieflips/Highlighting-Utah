@@ -17877,6 +17877,75 @@ function askMeasureMode(quoteId){
   overlay.querySelector('#mmAuto').addEventListener('click', function(){ close(); openRoofMeasure(quoteId); });
   overlay.querySelector('#mmManual').addEventListener('click', function(){ close(); openManualMeasure(quoteId); });
 }
+/* MR-69: the house, beside the Manual boxes. Both pictures are asked for by the
+   ADDRESS itself (Google places it), through rmFetchStatic so the same key rule the
+   tracing tool uses decides which key works. A picture that cannot load says so. */
+const MM_SKY_ZOOMS = [21, 20, 19];
+function manualMeasureHouseUrls(address, zoom){
+  const a = encodeURIComponent(String(address || '').trim());
+  return {
+    sky: function(k){ return 'https://maps.googleapis.com/maps/api/staticmap?center=' + a + '&zoom=' + (zoom || 20) +
+      '&size=640x420&scale=2&maptype=satellite&markers=size:tiny%7Ccolor:red%7C' + a + '&key=' + k; },
+    street: function(k){ return 'https://maps.googleapis.com/maps/api/streetview?size=640x420&location=' + a +
+      '&fov=80&pitch=10&source=outdoor&key=' + k; },
+    maps: 'https://www.google.com/maps/search/?api=1&query=' + a
+  };
+}
+/* The quote's own address, with its town added when the address line does not already carry it. */
+function manualMeasureAddress(d){
+  const addr = String((d && d.address) || '').trim(), city = String((d && d.city) || '').trim();
+  if(!addr) return '';
+  return city && addr.toLowerCase().indexOf(city.toLowerCase()) === -1 ? addr + ', ' + city : addr;
+}
+function manualMeasureHouseHtml(address){
+  const addr = String(address || '').trim();
+  if(!addr) return '<div style="flex:2 1 520px; background:var(--paper); border-radius:10px; padding:14px; font-size:13px;">'+
+    'This quote has no address on it yet, so there is no picture to show. Add the address to the quote first.</div>';
+  const u = manualMeasureHouseUrls(addr);
+  const pane = function(id, label){
+    return '<div style="flex:1 1 300px; min-width:260px;">'+
+      '<div style="font-size:11.5px; font-weight:700; color:var(--slate); margin-bottom:4px;">'+label+'</div>'+
+      '<div data-mmpic="'+id+'" style="background:var(--paper); border-radius:10px; min-height:220px; display:flex; align-items:center; justify-content:center; font-size:12.5px; color:var(--slate); overflow:hidden;">Loading the picture…</div>'+
+    '</div>';
+  };
+  return '<div style="flex:2 1 560px; min-width:280px;">'+
+    '<div style="font-size:12.5px; margin-bottom:6px;">'+esc(addr)+
+      ' · <a href="'+esc(u.maps)+'" target="_blank" rel="noopener">Open in Google Maps</a></div>'+
+    '<div style="display:flex; flex-wrap:wrap; gap:10px;">'+
+      pane('sky', 'From above <button type="button" class="btn btn-outline" id="mmSkyZoom" style="padding:1px 8px; font-size:11px; margin-left:6px;">Zoom out</button>')+
+      pane('street', 'From the street')+
+    '</div></div>';
+}
+async function manualMeasureShow(box, makeUrl, alt){
+  if(!box) return;
+  box.textContent = 'Loading the picture…';
+  const r = await rmFetchStatic(makeUrl);
+  if(!box.isConnected) return;
+  if(r.error || !r.blob){
+    box.textContent = r.error === 'nokey' ? 'No maps key is set, so the picture cannot load.'
+      : 'Google has no picture for this address' + (r.status ? ' (' + r.status + ')' : '') + '. Use Open in Google Maps above.';
+    return;
+  }
+  const img = document.createElement('img');
+  img.src = URL.createObjectURL(r.blob);
+  img.alt = alt;
+  img.style.cssText = 'width:100%; height:auto; display:block;';
+  box.innerHTML = '';
+  box.appendChild(img);
+}
+function manualMeasureLoadHouse(overlay, address){
+  if(!String(address || '').trim()) return;
+  const sky = overlay.querySelector('[data-mmpic="sky"]'), street = overlay.querySelector('[data-mmpic="street"]');
+  let z = 1;
+  manualMeasureShow(sky, manualMeasureHouseUrls(address, MM_SKY_ZOOMS[z]).sky, 'The house from above');
+  manualMeasureShow(street, manualMeasureHouseUrls(address).street, 'The house from the street');
+  const zb = overlay.querySelector('#mmSkyZoom');
+  if(zb) zb.addEventListener('click', function(){
+    z = (z + 1) % MM_SKY_ZOOMS.length;
+    zb.textContent = z === MM_SKY_ZOOMS.length - 1 ? 'Zoom in' : (z === 0 ? 'Zoom out' : 'Zoom out more');
+    manualMeasureShow(sky, manualMeasureHouseUrls(address, MM_SKY_ZOOMS[z]).sky, 'The house from above');
+  });
+}
 function openManualMeasure(quoteId){
   const item = quotesCache.find(function(q){ return q.id === quoteId; });
   if(!item) return toast('That quote is no longer on file.');
@@ -17885,8 +17954,14 @@ function openManualMeasure(quoteId){
   const overlay = document.createElement('div');
   overlay.className = 'needsfix-popup-overlay';
   const locked = quotePriceClearRefusal(d);
-  overlay.innerHTML = '<div class="needsfix-popup" style="max-width:480px;">'+
+  const houseAddr = manualMeasureAddress(d);
+  /* MR-69: "I can't give a bid if I don't see the house so the house needs to be open while
+     I'm filling everything out". The satellite and street pictures sit beside the boxes. */
+  overlay.innerHTML = '<div class="needsfix-popup" style="max-width:1100px; width:96vw;">'+
     '<h3 style="color:var(--dusk);">Manual — '+esc(d.name || 'this quote')+'</h3>'+
+    '<div style="display:flex; flex-wrap:wrap; gap:14px; align-items:flex-start;">'+
+    manualMeasureHouseHtml(houseAddr)+
+    '<div style="flex:1 1 300px; min-width:280px;">'+
     '<div class="form-row"><label style="font-size:11.5px;">Feet — one number, or each piece (e.g. 5, 40, 40, 10, 20)</label>'+
       '<input type="text" id="mmFeet" inputmode="decimal" autocomplete="off" value="'+(Number(d.estimatedFeet) > 0 ? Number(d.estimatedFeet) : '')+'"></div>'+
     '<div class="form-row" style="margin-top:8px;"><label style="font-size:11.5px;">Difficulty</label>'+
@@ -17901,9 +17976,10 @@ function openManualMeasure(quoteId){
       '<button type="button" class="btn btn-gold" id="mmSave" disabled>Save to the quote</button>'+
       '<button type="button" class="btn btn-outline" id="mmSaveTrace" disabled title="Saves these numbers, then opens the picture with your feet already typed in, so you can draw the lights on the house">Save, then trace it too</button>'+
       '<button type="button" class="btn btn-outline" id="mmClose">Cancel</button>'+
-    '</div></div>';
+    '</div></div></div></div>';
   document.body.appendChild(overlay);
   const $ = function(id){ return overlay.querySelector('#' + id); };
+  manualMeasureLoadHouse(overlay, houseAddr);
   function read(){
     const feet = rmEyeTotal(rmParseEyePieces($('mmFeet').value));
     const grade = $('mmGrade').value;
