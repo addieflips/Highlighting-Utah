@@ -7157,8 +7157,15 @@ suite('12. Season prep — customer portal (§3)');
     /noInvoiceYet/.test(idx) && /knownRecord/.test(idx),
     'a customer added before being priced was told "we couldn\'t find an account"');
   check('season', 'a customer with no bill is not offered a $0.00 payment',
-    /\(isPaid \|\| noInvoiceYet\) \? 'none' : 'block'/.test(idx),
+    /\(isPaid \|\| noInvoiceYet \|\| nothingDue\) \? 'none' : 'block'/.test(idx),
     'offering a card payment to somebody with no bill is worse than showing nothing');
+  /* 2026-12-09: an invoice that EXISTS and bills nothing is the third nothing-to-pay state.
+     A customer pressed the card button on a zero balance twice and was told the payment had
+     failed. test/not-billed-yet.spec.js drives it in a browser; this holds the wiring. */
+  check('season', 'a bill that charges nothing hides the pay buttons and the tip box',
+    /var nothingDue = dueCents <= 0 && !isPaid && !noInvoiceYet;/.test(idx) &&
+    /if\(noInvoiceYet \|\| nothingDue\)\{/.test(idx),
+    'a zero bill with the card button showing answers "Nothing due to charge" and reads as a failed payment');
   check('season', 'the sign-in error shows what the server actually said',
     /function showLookupError/.test(idx) && /resource-exhausted/.test(idx),
     '"too many attempts, wait 15 minutes" was thrown away and reported as a wrong name');

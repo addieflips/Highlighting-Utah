@@ -217,3 +217,31 @@ test.describe('Your price, before the bill goes out — on RSVP Approve', () => 
     await expect(page.locator('#invAmountLabel')).toHaveText(/Current Balance/i);
   });
 });
+
+/* ⭐ A BILL THAT CHARGES NOTHING OFFERS NO WAY TO PAY IT (2026-12-09). From the Errors
+   folder: on 9 November a customer pressed the card button twice on a $0.00 balance and was
+   told "Something went wrong starting the payment" — the server correctly answers "Nothing
+   due to charge." An invoice that exists and bills nothing is neither Paid in Full nor the
+   no-bill-yet stand-in, so it fell through to Balance Due with every button showing. */
+test.describe('An invoice that bills nothing', () => {
+  test('shows no pay buttons, no tip box, and does not say Balance Due', async ({ page }) => {
+    const stub = await openPortal(page, invoiceWith({
+      install: 0, removal: 0, changeFees: 0, credits: 0, deposit: 0,
+      lastPaymentAt: null, lastPaymentMethod: null
+    }));
+    await expect(page.locator('#invStatus')).toHaveText(/Nothing Due/i, { timeout: 8000 });
+    await expect(page.locator('#payButtonsWrap')).toBeHidden();
+    await expect(page.locator('#invTipRow')).toBeHidden();
+    await expect(page.locator('#invPaidMsg')).toBeHidden();
+    expect(stub.thrown).toEqual([]);
+    stub.assertNoRealCalls();
+  });
+
+  /* The other direction: a bill with money on it still offers every way to pay. */
+  test('a real balance still shows the pay buttons', async ({ page }) => {
+    const stub = await openPortal(page, invoiceWith({ deposit: 0, lastPaymentAt: null, lastPaymentMethod: null }));
+    await expect(page.locator('#invStatus')).toHaveText(/Balance Due/i, { timeout: 8000 });
+    await expect(page.locator('#payButtonsWrap')).toBeVisible();
+    stub.assertNoRealCalls();
+  });
+});

@@ -7260,7 +7260,8 @@ import {
   getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
-  getFirestore, collection, doc, addDoc, setDoc, updateDoc, deleteDoc, writeBatch,
+  getFirestore, collection, doc, addDoc as addDocRaw, setDoc as setDocRaw, updateDoc as updateDocRaw,
+  deleteDoc as deleteDocRaw, writeBatch as writeBatchRaw,
   onSnapshot as onSnapshotRaw, query, orderBy, where, serverTimestamp, getDoc, getDocFromServer, getDocs, limit, Timestamp, increment, arrayUnion
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js";
@@ -7291,6 +7292,52 @@ import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/
  * a real fault and still reaches the console. Only the denial that arrives after
  * sign-out is treated as expected, because at that point it means the detach
  * raced the refusal, which is normal and is not news. */
+/* ⭐ EVERY WRITE THIS TAB MAKES IS COUNTED, BY COLLECTION (2026-12-09). Firestore refused this
+ * project's writes four times in the 2026 season ("exceeded their maximum bandwidth for
+ * writes" — 14, 19 and 27 October, 16 November). The census added on 20 October named six
+ * writers by hand, and the last two refusals both came back "none from this tab": either
+ * another computer was writing, or this one was through a door nobody had thought to name.
+ * A hand-kept list can never rule the second out, so the five write calls are aliased at the
+ * import — the onSnapshot trick directly below — and every existing call site is counted
+ * without being edited.
+ * ⚠ A COUNT AND NOTHING ELSE. Each wrapper tallies and hands straight on to the real call
+ * with the same arguments and returns what it returns; huTallyWrite cannot throw into a save.
+ * ⚠ IN MEMORY ONLY. Counting writes by writing would be the fault it is looking for.
+ * ⚠ A BATCH IS COUNTED AS IT IS FILLED, not when it commits: an attempted write is what
+ * presses on the quota, whether or not Firestore then takes it. */
+const HU_WRITE_TALLY = {};
+function huTallyWrite(ref, n){
+  try{
+    const coll = String((ref && ref.path) || '').split('/')[0] || 'unknown';
+    const minute = Math.floor(Date.now() / 60000);
+    const k = coll + '|' + minute;
+    HU_WRITE_TALLY[k] = (HU_WRITE_TALLY[k] || 0) + (Number(n) || 1);
+    const keys = Object.keys(HU_WRITE_TALLY);
+    if(keys.length > 300) keys.forEach(function(x){ if(Number(x.split('|')[1]) < minute - 10) delete HU_WRITE_TALLY[x]; });
+  }catch(err){ /* quiet on purpose: this is a counter riding on every save in the page, and a
+                  counter that can throw would take the save down with it. */ }
+}
+/* ⚠ CONSTS, NOT function DECLARATIONS, AND SAID PLAINLY WHY. run-all.js fakes Firestore under
+   these very names (global.updateDoc = …) and its shadow gate refuses a fake that shares a
+   name with a function DECLARED in this file — rightly, for a rule. These are not rules: they
+   are the SDK's own calls with a counter in front, and a sandbox faking Firestore is faking
+   exactly the thing it means to. Every use is inside a function that runs long after this
+   line, so nothing can reach them before they are set. */
+function huCounted(raw){ return function(){ huTallyWrite(arguments[0]); return raw.apply(null, arguments); }; }
+const addDoc = huCounted(addDocRaw), setDoc = huCounted(setDocRaw),
+      updateDoc = huCounted(updateDocRaw), deleteDoc = huCounted(deleteDocRaw);
+const writeBatch = function(){
+  const b = writeBatchRaw.apply(null, arguments);
+  try{
+    ['set', 'update', 'delete'].forEach(function(m){
+      const raw = b[m];
+      if(typeof raw !== 'function') return;
+      /* The SDK's own methods return the batch for chaining; so does this. */
+      b[m] = function(){ huTallyWrite(arguments[0]); raw.apply(b, arguments); return b; };
+    });
+  }catch(err){ /* quiet on purpose: an uncounted batch still commits, which is the half that matters. */ }
+  return b;
+};
 const LIVE_LISTENERS = [];
 let HU_SIGNED_OUT = false;
 function onSnapshot(ref, a, b){
@@ -28702,7 +28749,39 @@ function huWriteCensusTextFrom(log, now){
   });
   return parts.length ? parts.join('; ') : 'none from this tab';
 }
-function huWriteCensusText(now){ return huWriteCensusTextFrom(huWriteLog, now || Date.now()); }
+/* ⭐ AND EVERY OTHER WRITE, BY COLLECTION (2026-12-09) — see HU_WRITE_TALLY beside the import.
+   Pure over a tally, so a suite can run it. '' when this tab wrote nothing in the window. */
+function huWriteTallyFrom(tally, now){
+  const minute = Math.floor(now / 60000), from = Math.floor((now - HU_WRITE_CENSUS_MS) / 60000);
+  const sums = {};
+  let total = 0;
+  Object.keys(tally || {}).forEach(function(k){
+    const cut = k.lastIndexOf('|'), m = Number(k.slice(cut + 1)), n = Number(tally[k]) || 0;
+    if(cut < 1 || !(m >= from && m <= minute) || n <= 0) return;
+    const c = k.slice(0, cut);
+    sums[c] = (sums[c] || 0) + n; total += n;
+  });
+  const text = Object.keys(sums).sort(function(a, b){ return sums[b] - sums[a] || (a < b ? -1 : 1); })
+    .map(function(c){ return c + ' ' + sums[c]; }).join(', ');
+  return {total: total, text: text};
+}
+/* ⚠ HOW MANY WRITES MAKE A TAB WORTH HEARING FROM. A refusal is reported by whichever
+   computer sees it first, and the repeat check then silences every other one for hours —
+   so the one row filed has twice been from a tab that was writing nothing, while the tab
+   that WAS writing said nothing at all. A tab at or over this in the window files its own
+   row regardless. Twenty is well above an idle tab (a clock check, an activity line) and
+   far below any bulk writer. */
+const HU_WRITE_BUSY_DOCS = 20;
+function huWriteCensusText(now){
+  now = now || Date.now();
+  const named = huWriteCensusTextFrom(huWriteLog, now);
+  const all = huWriteTallyFrom(HU_WRITE_TALLY, now);
+  if(!all.total) return named;
+  return (named === 'none from this tab' ? '' : named + '. ') + 'Every write, by collection: ' + all.text;
+}
+function huTabIsWritingHeavily(now){
+  return huWriteTallyFrom(HU_WRITE_TALLY, now || Date.now()).total >= HU_WRITE_BUSY_DOCS;
+}
 window.huNoteWrite = huNoteWrite;
 function adminErrorIsWriteRefusal(text){
   return /resource-exhausted|maximum bandwidth|maximum backoff/i.test(String(text || ''));
@@ -28721,7 +28800,12 @@ function reportAdminError(text, whoAtCatch){
     if(adminErrorKeysSent.has(key)) return;
     adminErrorKeysSent.add(key);
     if(adminErrorsWritten >= ADMIN_ERROR_MAX_PER_SESSION) return;
-    if(errorAlreadyReported(ADMIN_ERROR_TOPIC, key)) return;
+    /* ⚠ A WRITE REFUSAL IS FILED AGAIN BY A TAB THAT WAS WRITING (2026-12-09). The quota is
+       the whole database's, so the row that names the cause is the one from the computer
+       doing the writing — and that is exactly the row the repeat check used to drop. Still
+       once per session (adminErrorKeysSent above) and still under the session cap. */
+    const writerSpeaking = adminErrorIsWriteRefusal(text) && huTabIsWritingHeavily(Date.now());
+    if(!writerSpeaking && errorAlreadyReported(ADMIN_ERROR_TOPIC, key)) return;
     adminErrorsWritten++;
     /* Synchronous only, and it is about re-entry rather than concurrency: the wrapped
        console.error comes straight back in here if anything below logs. */
@@ -70989,6 +71073,14 @@ function forecastWarmthBand(temp){
 /* Fetch the whole book's forecast, at most once every half hour. Returns a promise
    that ALWAYS resolves — never rejects — so a caller can await it without wrapping
    it, and a caller that forgets to is still safe. */
+/* What the three browser engines say when a fetch never reached the server at all: Chrome
+   "Failed to fetch", Safari "Load failed", Firefox "NetworkError when attempting to fetch
+   resource." Anything else — an HTTP status we threw ourselves, a body that would not
+   parse — is the service answering badly, which is a different thing. Pure, so a test runs it. */
+function forecastFailIsNetwork(err){
+  const msg = String((err && err.message) || err || '');
+  return /^(TypeError: )?(Failed to fetch|Load failed|NetworkError when attempting to fetch resource\.?)$/i.test(msg.trim());
+}
 function loadSeasonForecast(force){
   const fresh = !force && SEASON_FORECAST.at &&
     (Date.now() - SEASON_FORECAST.at) < FORECAST_FRESH_MS && SEASON_FORECAST.towns > 0;
@@ -71041,7 +71133,15 @@ function loadSeasonForecast(force){
     /* ⚠ REPORTED, NOT SWALLOWED, AND THE TABLE IS EMPTIED. Keeping yesterday's
        forecast after a failure is worse than having none: the office would be shown a
        cold-weather note for dates the numbers no longer cover. */
-    console.error('[HU] could not load the forecast', err);
+    /* ⚠ A DROPPED CONNECTION IS A WARNING, NOT AN ADMIN ERROR (2026-12-09). About twenty rows
+       in the Errors folder between 12 November and 3 December were this line saying "Failed
+       to fetch" — the browser not reaching the weather service at that moment, which is the
+       Wi-Fi rather than a fault in the page, and the next half-hourly read simply asks again.
+       The Schedule still says on screen that the plan was laid out without the weather.
+       ⚠ ONLY THAT. The service ANSWERING with a refusal (forecast HTTP 400) or with something
+       unreadable is a real fault that will not mend itself, and is still reported. */
+    if(forecastFailIsNetwork(err)) console.warn('[HU] could not reach the weather service for the forecast', err);
+    else console.error('[HU] could not load the forecast', err);
     SEASON_FORECAST = {at: Date.now(), byTown: {}, towns: 0, days: 0,
       error: 'The weather service could not be reached, so the plan was laid out without it.',
       pending: null};
