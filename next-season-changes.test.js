@@ -146,6 +146,44 @@ check('the changes are applied after the customer reset and before the referral 
 check('the finish line says how many were applied', /New season started — ' \+ nsLine/.test(code));
 check('the dry run names them before anything is written', code.indexOf("' changes saved for next season (Warehouse") > 0);
 
+
+head('[[SCH-172]] Start New Season clears last season\'s "closest to" dates, except 30 Oct – 1 Nov');
+const cdSrc = ['ssnKeepClosestDate', 'ssnClosestDateUpdate', 'ssnClosestDateHouses', 'ssnClosestDateCountsText'].map(lift).join('');
+check('the closest-to rules are in admin.html', /ssnClosestDateHouses/.test(cdSrc) && /ssnClosestDateCountsText/.test(cdSrc));
+const CD = new Function(cdSrc + 'return {ssnKeepClosestDate, ssnClosestDateUpdate, ssnClosestDateHouses, ssnClosestDateCountsText};')();
+const pressDec = new Date(2026, 11, 15);   // pressed in December, after the season
+const pressAug = new Date(2027, 7, 20);    // pressed the summer before the next one
+const ts = (y, m, d) => ({ toDate: () => new Date(y, m, d) });
+const day = (u) => u && u.earliestInstallDate ? [u.earliestInstallDate.getFullYear(), u.earliestInstallDate.getMonth() + 1, u.earliestInstallDate.getDate()].join('-') : String(u && u.earliestInstallDate);
+check('a date outside 30 Oct – 1 Nov is cleared to null', JSON.stringify(CD.ssnClosestDateUpdate({ earliestInstallDate: ts(2026, 9, 12) }, pressDec)) === '{"earliestInstallDate":null}');
+check('the day before and the day after the range are cleared too',
+  CD.ssnClosestDateUpdate({ earliestInstallDate: ts(2026, 9, 29) }, pressDec).earliestInstallDate === null &&
+  CD.ssnClosestDateUpdate({ earliestInstallDate: ts(2026, 10, 2) }, pressDec).earliestInstallDate === null);
+check('30 Oct, 31 Oct and 1 Nov are kept and moved to the coming season, pressed in December',
+  day(CD.ssnClosestDateUpdate({ earliestInstallDate: ts(2026, 9, 30) }, pressDec)) === '2027-10-30' &&
+  day(CD.ssnClosestDateUpdate({ earliestInstallDate: ts(2026, 9, 31) }, pressDec)) === '2027-10-31' &&
+  day(CD.ssnClosestDateUpdate({ earliestInstallDate: ts(2026, 10, 1) }, pressDec)) === '2027-11-1');
+check('…and to the same season when pressed the summer before it',
+  day(CD.ssnClosestDateUpdate({ earliestInstallDate: ts(2026, 9, 31) }, pressAug)) === '2027-10-31');
+check('a kept date already in the coming season needs nothing, so a second press writes nothing',
+  CD.ssnClosestDateUpdate({ earliestInstallDate: ts(2027, 9, 31) }, pressDec) === null &&
+  CD.ssnClosestDateUpdate({ earliestInstallDate: new Date(2027, 9, 31) }, pressDec) === null);
+check('a customer with no date is left alone', CD.ssnClosestDateUpdate({}, pressDec) === null &&
+  CD.ssnClosestDateUpdate({ earliestInstallDate: null }, pressDec) === null);
+const cdBook = [
+  { id: 'a', data: { earliestInstallDate: ts(2026, 9, 12) } },
+  { id: 'b', data: { earliestInstallDate: ts(2026, 9, 31) } },
+  { id: 'c', data: {} },
+  { id: 'd', data: { earliestInstallDate: ts(2026, 10, 20), rsvpStatus: 'no' } }];
+check('every customer with a date is in the list, whatever their answer', CD.ssnClosestDateHouses(cdBook, pressDec).map(a => a.id).join() === 'a,b,d');
+const cdText = CD.ssnClosestDateCountsText(CD.ssnClosestDateHouses(cdBook, new Date()));
+check('the dry-run line counts the cleared and the kept apart', /2 customers have/.test(cdText) && /1 on 30 Oct/.test(cdText), cdText);
+const cdAt = code.indexOf('ssnClosestDateUpdate(a.data, cdNow)', ssn);
+check('the press clears them after the customer reset and before the referral links', cdAt > resetAt && refAt > cdAt);
+check('the finish line names them', /New season started — ' \+ nsLine \+ cdLine/.test(code));
+check('the dry run and the confirm both name them before anything is written',
+  (code.match(/ssnClosestDateCountsText\(ssnClosestDateHouses\(null, new Date\(\)\)\)/g) || []).length === 2);
+
 head('The tab');
 check('Warehouse has the tab and its list', /data-whtab="nextseason"/.test(admin) && /id="whtab-nextseason"/.test(admin) && /id="warehouseNextSeasonList"/.test(admin));
 check('the tab is drawn with the rest of the warehouse', /safeRender\('warehouseNextSeason', typeof renderWarehouseNextSeason/.test(code));

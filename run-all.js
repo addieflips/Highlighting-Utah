@@ -5991,7 +5991,9 @@ suite('10a. Start New Season keeps the books');
     check('season-reset', 'the Check First handler was found to run', !!body);
     /* [[WH-51]] the report names how many have changes saved for next season — the REAL
        rule is lifted, never stubbed, and run against an empty book so the counts above are unchanged. */
-    const nsLift = ['nextSeasonHasChanges', 'nextSeasonHouses'].map((n) => extractFn(admin, n) || '').join('\n') + '\n';
+    const nsLift = ['nextSeasonHasChanges', 'nextSeasonHouses',
+      /* [[SCH-172]] the closest-to dates the dry run names, lifted for the same reason */
+      'ssnKeepClosestDate', 'ssnClosestDateUpdate', 'ssnClosestDateHouses', 'ssnClosestDateCountsText'].map((n) => extractFn(admin, n) || '').join('\n') + '\n';
     if (body) {
       const els = {};
       const el = (id) => els[id] || (els[id] = { id: id, innerHTML: '', textContent: '', style: {} });

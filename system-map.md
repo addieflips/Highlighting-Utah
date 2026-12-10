@@ -3647,6 +3647,8 @@ agree; each says it where it actually ranks.
 are untouched by any of them, so a November customer who is rushed, or who was missed, is
 taken first on the first **November** day and not one day earlier. The box says so on screen.
 
+⭐ **The office date is cleared by Start New Season, except 30 October to 1 November** ([[SCH-172]], 2026-12-10). Addie: *"clear of the closest to dates on the costumers except for people that have closest to within the dates of October 30- November 1 ... not today but when we start next season."* Nothing changes until Start New Season is pressed. Then every customer's `earliestInstallDate` is set to null, whatever their RSVP answer, unless it falls on 30 Oct, 31 Oct or 1 Nov. Those are kept and moved to the same day of the coming season (`ssnClosestDateUpdate`), because a date left on last year would act as a ceiling in the past. Check First and the confirm both count them; the finish line says how many were cleared and kept. `next-season-changes.test.js` runs it.
+
 ### Their own calendar, and being stuck on a day (added 2026-09-28)
 
 Three new things on **Add a Customer** and **Edit Customer**, all under **Their Own
