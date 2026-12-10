@@ -12087,6 +12087,47 @@ document.getElementById('sendInvoicesNowBtn')?.addEventListener('click', async f
 // price minus the one-time $30 join fee, banks last year's payments, and marks
 // them not-yet-installed so the nightly run bills them again after re-hang.
 function ssnChunk(arr, n){ const out = []; for(let i=0; i<arr.length; i+=n) out.push(arr.slice(i, i+n)); return out; }
+/* ⭐ [[SCH-172]] THE OFFICE'S "INSTALL CLOSEST TO THIS DATE" IS THIS SEASON'S, WITH ONE EXCEPTION.
+   Addie, 2026-12-10: "clear of the closest to dates on the costumers except for people that have
+   closest to within the dates of October 30- November 1. Anyone else should be cleared but not
+   today but when we start next season." So Start New Season clears `earliestInstallDate`, and a
+   date falling on 30 October, 31 October or 1 November (any year) is KEPT.
+   ⛔ A KEPT DATE IS MOVED TO ITS NEXT OCCURRENCE, NOT LEFT ON LAST YEAR'S. The date carries a
+   year; left as 31 Oct 2026 in the 2027 season it is a floor in the past (harmless) AND a CEILING
+   in the past through staffDateWindowEnd / houseDeadline, which tells the planner that house is
+   already overdue. Keeping "the date" can only mean keeping the day of the year. My reading,
+   recorded as such in SCH-172.
+   ⚠ EVERY CUSTOMER, NOT plan.houses — same reasoning as the referral links: somebody out of scope
+   this year who comes back later must not carry a stale date. ⚠ Null, never '' — the Edit
+   Customer save writes null for an empty box, and the schedule sync's blankClears is what carries
+   the clear across to the plan. */
+function ssnKeepClosestDate(dt){
+  if(!(dt instanceof Date) || isNaN(dt)) return false;
+  const m = dt.getMonth(), day = dt.getDate();
+  return (m === 9 && (day === 30 || day === 31)) || (m === 10 && day === 1);
+}
+function ssnClosestDateUpdate(data, now){
+  const raw = data && data.earliestInstallDate;
+  if(!raw) return null;
+  const dt = raw.toDate ? raw.toDate() : new Date(raw);
+  if(!ssnKeepClosestDate(dt)) return {earliestInstallDate: null};
+  const ref = now instanceof Date ? now : new Date(now);
+  const today = new Date(ref.getFullYear(), ref.getMonth(), ref.getDate());
+  let next = new Date(today.getFullYear(), dt.getMonth(), dt.getDate());
+  if(next < today) next = new Date(today.getFullYear() + 1, dt.getMonth(), dt.getDate());
+  if(next.getTime() === new Date(dt.getFullYear(), dt.getMonth(), dt.getDate()).getTime()) return null;
+  return {earliestInstallDate: next};
+}
+function ssnClosestDateCountsText(list){
+  let clear = 0, keep = 0;
+  (list || []).forEach(function(a){ const u = ssnClosestDateUpdate(a.data, new Date()); if(u && u.earliestInstallDate) keep++; else if(u) clear++; });
+  return (clear ? clear + ' customer' + (clear === 1 ? ' has' : 's have') + ' an \u201cInstall closest to\u201d date from last season. ' + (clear === 1 ? 'It is' : 'They are') + ' cleared.' : '') +
+    (keep ? (clear ? ' ' : '') + keep + ' on 30 Oct \u2013 1 Nov ' + (keep === 1 ? 'is' : 'are') + ' kept and moved to the same day in the coming season.' : '');
+}
+function ssnClosestDateHouses(list, now){
+  const src = list || (typeof jobAddresses !== 'undefined' ? jobAddresses : []) || [];
+  return src.filter(function(a){ return a && a.id && a.data && ssnClosestDateUpdate(a.data, now); });
+}
 function ssnScopeHouses(){
   const scope = document.getElementById('ssnScope').value;
   return jobAddresses.filter(function(a){
@@ -12268,6 +12309,10 @@ document.getElementById('ssnCheckBtn')?.addEventListener('click', function(){
         ' customer'+(nextSeasonHouses().length===1?' has':'s have')+' changes saved for next season (Warehouse \u203a '+
         nextSeasonYear()+' tab). They are written onto the customer and queued for Build or Color Change.</div>'
       : '')+
+    /* ⭐ [[SCH-172]] the "closest to" dates this press clears or moves, named before it happens. */
+    (ssnClosestDateHouses(null, new Date()).length
+      ? '<div style="font-size:13px; margin-bottom:8px; color:var(--dusk);">'+ssnClosestDateCountsText(ssnClosestDateHouses(null, new Date()))+'</div>'
+      : '')+
     (plan.noLongerNew.length
       ? '<div style="font-size:13px; margin-bottom:8px; color:var(--dusk);">'+plan.noLongerNew.length+
         ' customer'+(plan.noLongerNew.length===1?'':'s')+' stop'+(plan.noLongerNew.length===1?'s':'')+
@@ -12294,7 +12339,8 @@ document.getElementById('ssnRunBtn')?.addEventListener('click', async function()
       'they will NOT be scheduled until they pay it in full.'
     : '';
   if(!confirm('Start a new season for ' + plan.houses.length + ' customers?\n\nThis banks ' + fmtMoney(plan.totalArchive) + ' of last year’s payments to the Dashboard, resets everyone’s paid amount to $0 so they owe this year’s charge, drops the one-time $30 join fee, clears old invoice discounts, and marks them not-yet-installed.\n\nIt also gives EVERY customer a brand-new referral link. Their old link still credits them the $25 if a friend uses it, but it no longer waives that friend’s set-up fee.\n\nCredit already on file for a customer is kept.\n\nBefore anything is changed, a full snapshot of this season’s books — who paid, how much, when, and how — is saved under Snapshots for ' + new Date().getFullYear() + '. If that snapshot cannot be saved, nothing is reset.\n\nThe invoices themselves still cannot be un-reset.' + carryLine +
-    (nextSeasonHouses().length ? '\n\n' + nextSeasonHouses().length + ' customer(s) have colour, wire or timer changes saved for next season. They go onto their record now and are queued for the warehouse.' : ''))) return;
+    (nextSeasonHouses().length ? '\n\n' + nextSeasonHouses().length + ' customer(s) have colour, wire or timer changes saved for next season. They go onto their record now and are queued for the warehouse.' : '') +
+    (ssnClosestDateHouses(null, new Date()).length ? '\n\n' + ssnClosestDateCountsText(ssnClosestDateHouses(null, new Date())) : ''))) return;
   const btn = this; btn.disabled = true;
   status.textContent = 'Working…';
   try{
@@ -12527,6 +12573,31 @@ document.getElementById('ssnRunBtn')?.addEventListener('click', async function()
       ? nsApplied + ' change' + (nsApplied === 1 ? '' : 's') + ' saved for this season put on the customer' +
         (nsFailed ? ' (' + nsFailed + ' could not be saved \u2014 run Start New Season again to finish them)' : '') + '; '
       : '';
+    /* \u2b50 [[SCH-172]] LAST SEASON'S "CLOSEST TO" DATES COME OFF, 30 OCT \u2013 1 NOV MOVE TO THIS YEAR.
+       After the customer reset for the same reason as the changes above; per house, counted, and
+       pressing again finishes the rest because a cleared or moved date needs nothing more. */
+    let cdCleared = 0, cdKept = 0, cdFailed = 0;
+    const cdNow = new Date();
+    for(const chunk of ssnChunk(ssnClosestDateHouses(null, cdNow), 25)){
+      await Promise.all(chunk.map(async function(a){
+        const upd = ssnClosestDateUpdate(a.data, cdNow);
+        if(!upd) return;
+        try{
+          await updateDoc(doc(db,'jobAddresses', a.id), upd);
+          Object.assign(a.data, upd);
+          if(upd.earliestInstallDate) cdKept++; else cdCleared++;
+        }catch(err){
+          console.error('A "closest to" date could not be cleared:', err);
+          cdFailed++;
+        }
+      }));
+      status.textContent = 'Clearing last season\u2019s closest-to dates\u2026 ' + (cdCleared + cdKept + cdFailed);
+    }
+    const cdLine = (cdCleared || cdKept || cdFailed)
+      ? cdCleared + ' closest-to date' + (cdCleared === 1 ? '' : 's') + ' cleared' +
+        (cdKept ? ', ' + cdKept + ' on 30 Oct \u2013 1 Nov kept and moved to the coming season' : '') +
+        (cdFailed ? ' (' + cdFailed + ' could not be saved \u2014 run Start New Season again to finish them)' : '') + '; '
+      : '';
     /* ⭐ A NEW REFERRAL LINK FOR EVERYBODY (2026-09-07, REF-28). Addie: "Can we just have
        a button we can push that says start new season and it will update everything?"
        This is that — one press now hands out the new season's links too, rather than a
@@ -12574,7 +12645,7 @@ document.getElementById('ssnRunBtn')?.addEventListener('click', async function()
     }
     const rotateLine = rotated + ' new referral link' + (rotated === 1 ? '' : 's') +
       (rotateFailed ? ' (' + rotateFailed + ' could not be saved — run Start New Season again to finish them)' : '') + '; ';
-    status.textContent = '✓ New season started — ' + nsLine + rotateLine + plan.houses.length + ' customers now owe this year’s charge; ' +
+    status.textContent = '✓ New season started — ' + nsLine + cdLine + rotateLine + plan.houses.length + ' customers now owe this year’s charge; ' +
       fmtMoney(plan.totalArchive) + ' banked to the Dashboard. Last season’s payment record for ' + snapRows.length +
       ' invoice(s) is saved under Snapshots ' + seasonYear + '. Each bills again the night their lights go back up.';
     document.getElementById('ssnReport').innerHTML = '';
