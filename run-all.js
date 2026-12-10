@@ -71137,7 +71137,7 @@ suite('453. Measure Roof - your feet by eye set the price and teach the tool (MR
   /* Addie: "can you teach the sites how we see feet if I type in ... what I think each part of
      the house is in feet?" Her pieces are summed and WIN; the trace is saved beside them; the
      median ratio of the two over past quotes becomes a one-press suggestion, never applied alone. */
-  const NAMES = ['rmParseEyePieces', 'rmEyeTotal', 'manualOutlineEyePieces', 'rmEyeCalibration', 'rmEyeNoteHtml'];
+  const NAMES = ['rmParseEyePieces', 'rmEyeTotal', 'manualOutlineEyePieces', 'manualOutlineQuoteEye', 'rmEyeCalibration', 'rmEyeNoteHtml'];
   const missing = NAMES.filter(n => !extractFn(admin, n));
   check('S453', 'the eye-feet helpers are findable', !missing.length, missing.join(', '));
   if(!missing.length){
@@ -71170,6 +71170,11 @@ suite('453. Measure Roof - your feet by eye set the price and teach the tool (MR
     check('S453', 'MR-80 RUN: Manual feet alone, with no Automatic trace of that house, teach nothing', api.cal([noTrace, q('b', 120, 100), q('c', 130, 100)], null).n === 2);
     const both = {id: 'x', data: {manualOutline: {lines: [{pts: [], feet: 999}]}, measurement: {eyeFeet: 140, tracedFeet: 100}}};
     check('S453', 'MR-80 RUN: feet typed in Automatic win over the outline for the same house', api.cal([both, q('b', 140, 100), q('c', 140, 100)], null).ratio === 1.4);
+    /* MR-86: "should add the feet on top of other feet already there" - her photo's outline adds to Google's. */
+    const twoPics = {id: 't', data: {manualOutline: {lines: [{pts: [], feet: 60}]}, manualOutlinePhoto: {photo: 'x', lines: [{pts: [], feet: 70}]}, measurement: {tracedFeet: 100}}};
+    check('S453', 'MR-86 RUN: the photo outline\'s feet add to the Google outline\'s feet in what Automatic learns', api.cal([twoPics, q('b', 130, 100), q('c', 130, 100)], null).ratio === 1.3);
+    const twoHalf = {id: 't', data: {manualOutline: {lines: [{pts: [], feet: 60}]}, manualOutlinePhoto: {photo: 'x', lines: [{pts: []}]}, measurement: {tracedFeet: 100}}};
+    check('S453', 'MR-86 RUN: a photo outline with a line missing feet makes the whole house unanswered', api.cal([twoHalf, q('b', 130, 100), q('c', 130, 100)], null).n === 2);
     const typed = api.note([5, 40, 40, 10, 20], 71, three);
     check('S453', 'RUN: typed pieces say they set the price and show the sum',
       /5 \+ 40 \+ 40 \+ 10 \+ 20 = 115 ft/.test(typed) && /set the price/.test(typed) && /71 ft/.test(typed), typed);
@@ -71426,7 +71431,7 @@ suite('457. Measure Roof - Automatic or Manual, and peaks on the quote card (MR-
   /* MR-73 narrows "measures nothing": on the card, line feet she typed become Estimated Feet (through
      manualOutlineSavePlan only). It still never moves with the picture and never writes the price. */
   check('S457', 'MR-71: the outline is drawn over a still picture, and never writes the price',
-    /manualMeasureShow\(pic/.test(ol) && !/google\.maps\.|StreetViewPanorama|quotedPrice|estimatedFeet:/.test(ol) && /\{manualOutline: value\}/.test(ol));
+    /manualMeasureShow\(pic/.test(ol) && !/google\.maps\.|StreetViewPanorama|quotedPrice|estimatedFeet:/.test(ol) && /\{manualOutline: gVal, manualOutlinePhoto: pVal\}/.test(ol));
   /* MR-72: "if a line is close to a line I already added then it should automatically put in feet ... However it should be as accurate as possible." */
   const fNames = ['manualOutlinePhotoUrl', 'manualOutlineClean', 'manualOutlineLinePx', 'manualOutlineRefs', 'manualOutlineGuess'];
   const fMissing = fNames.filter(function(n){ return !extractFn(admin, n); });
@@ -71465,13 +71470,71 @@ suite('457. Measure Roof - Automatic or Manual, and peaks on the quote card (MR-
     check('S457', 'MR-73 RUN: a line still missing feet leaves Estimated Feet alone, and says so', !('estimatedFeet' in plan(part, true).updates) && /1 line still need feet/.test(plan(part, true).message));
     check('S457', 'MR-73 RUN: from Manual the pieces go back to Manual and the quote feet are not written', plan(full, false).pieces.join() === '40,22.5' && !('estimatedFeet' in plan(full, false).updates));
     check('S457', 'MR-73 RUN: no lines writes no feet', !Object.keys(plan({lines: []}, true).updates).length);
+    /* MR-86: "should add the feet on top of other feet already there." */
+    const photoOut = {view: 'photo', photo: 'p', lines: [{pts: [], feet: 30}]};
+    check('S457', 'MR-86 RUN: on the card, the photo outline\'s feet add to the Google outline\'s (40 + 22.5 + 30 = 92.5, nearest 5 is 95)',
+      plan(full, true, photoOut).updates.estimatedFeet === 95 && plan(photoOut, true, full).updates.estimatedFeet === 95);
+    check('S457', 'MR-86 RUN: from Manual both outlines\' pieces go back to Manual', plan(full, false, photoOut).pieces.join() === '40,22.5,30');
+    check('S457', 'MR-86 RUN: a line still missing feet on EITHER outline leaves Estimated Feet alone', !('estimatedFeet' in plan(full, true, {lines: [{pts: []}]}).updates));
   }
+  /* MR-87: "The quotes didn't save the price and add it on the other price I already had." */
+  {
+    const pfSrc = extractFn(admin, 'manualOutlinePriceFollow'), lkSrc = extractFn(admin, 'quotePriceClearRefusal');
+    check('S457', 'MR-87: the price-follows-the-outline rule is findable', !!pfSrc && !!lkSrc);
+    if(pfSrc && lkSrc){
+      const pf = new Function('function quoteEstimatedPrice(d){ const f = Number(d.estimatedFeet) || 0; return f ? Math.max(170, f * 2) + (Number(d.quotePeaks) || 0) * 5 : null; }' + LF2 +
+        'function fmtMoney(n){ return "$" + Number(n).toFixed(2); }' + LF2 + lkSrc + LF2 + pfSrc + LF2 + 'return manualOutlinePriceFollow;')();
+      const mk = function(ft){ return {updates: ft ? {estimatedFeet: ft} : {}, message: 'Outline saved.'}; };
+      const a = pf({estimatedFeet: 100, quotedPrice: 210, approvalStatus: 'pending'}, mk(140));
+      check('S457', 'MR-87 RUN: the outline\'s added feet add onto the price already there, keeping a hand adjustment (210 + (280 - 200) = 290)',
+        a.updates.quotedPrice === 290 && /\$290\.00/.test(a.message), JSON.stringify(a));
+      const b = pf({approvalStatus: 'pending'}, mk(140));
+      check('S457', 'MR-87 RUN: an unpriced quote is priced at the estimate for the outline\'s feet', b.updates.quotedPrice === 280);
+      const c = pf({estimatedFeet: 100, quotedPrice: 210, quoteSentAt: 1}, mk(140));
+      check('S457', 'MR-87 RUN: a sent quote keeps its price and says why', !('quotedPrice' in c.updates) && /not changed/.test(c.message));
+      const d0 = pf({estimatedFeet: 100, quotedPrice: 210}, mk(0));
+      check('S457', 'MR-87 RUN: an outline that sets no feet touches no price', !('quotedPrice' in d0.updates));
+      const e = pf({estimatedFeet: 100, quotedPrice: 210, quotePeaks: 2}, mk(140));
+      check('S457', 'MR-87 RUN: peaks stay in the price', e.updates.quotedPrice === 290);
+    }
+    check('S457', 'MR-87: Save runs the price rule on the plan and writes it in the same update',
+      /const plan = manualOutlinePriceFollow\(item\.data, manualOutlineSavePlan\(out, !!opts\.inline, otherOut\)\);/.test(ol) && /Object\.assign\(\{manualOutline: gVal, manualOutlinePhoto: pVal\}, plan\.updates\)/.test(ol));
+  }
+  /* MR-86: two outlines on one quote, Google's and her photo's, read back apart. */
+  const pairNames = ['manualOutlinePhotoUrl', 'manualOutlineClean', 'manualOutlinePair', 'manualOutlineLineCount', 'manualOutlineWork'];
+  const pairMissing = pairNames.filter(function(n){ return !extractFn(admin, n); });
+  check('S457', 'MR-86: the two-outline helpers are findable', !pairMissing.length, pairMissing.join(', '));
+  if(!pairMissing.length){
+    const pr = new Function('const MM_SKY_ZOOMS = [20, 19, 18]; function manualOutlineCamClean(c){ return c && c.pano ? {pano: c.pano} : null; }' + LF2 +
+      pairNames.map(function(n){ return extractFn(admin, n); }).join(LF2) + LF2 + 'return {pair: manualOutlinePair, count: manualOutlineLineCount, work: manualOutlineWork, photoUrl: manualOutlinePhotoUrl};')();
+    const L = function(f){ return {pts: [{x: 0.1, y: 0.1}, {x: 0.5, y: 0.1}], feet: f, feetBy: 'typed'}; };
+    const url = 'https://res.cloudinary.com/x/image/upload/house.jpg';
+    check('S457', 'MR-86: the test photo address is one the outline accepts', !!pr.photoUrl(url));
+    const d = {manualOutline: {view: 'street', zoom: 20, lines: [L(40)]}, manualOutlinePhoto: {view: 'photo', photo: url, lines: [L(30), L(10)]}};
+    const p2 = pr.pair(d);
+    check('S457', 'MR-86 RUN: a quote holds the Google outline and the photo outline side by side',
+      p2.google.view === 'street' && p2.google.lines.length === 1 && !p2.google.photo && p2.photo && p2.photo.view === 'photo' && p2.photo.photo === url && p2.photo.lines.length === 2);
+    check('S457', 'MR-86 RUN: the card counts the lines on both', pr.count(d) === 3);
+    const legacy = pr.pair({manualOutline: {view: 'photo', photo: url, lines: [L(25)]}});
+    check('S457', 'MR-86 RUN: an outline saved on her photo before this reads as the photo outline, with Google\'s empty',
+      legacy.google.lines.length === 0 && legacy.google.view === 'street' && legacy.photo && legacy.photo.lines.length === 1);
+    const w = pr.work({data: d});
+    check('S457', 'MR-86 RUN: the tool opens on Google\'s outline and keeps the photo one beside it, never cleared',
+      w.st.view === 'street' && w.other.view === 'photo' && w.other.lines.length === 2);
+    const w2 = pr.work({data: {manualOutline: {view: 'street', lines: []}, manualOutlinePhoto: d.manualOutlinePhoto}});
+    check('S457', 'MR-86 RUN: with only photo lines it opens on the photo, with Google\'s outline beside it', w2.st.view === 'photo' && w2.other.view === 'street');
+  }
+  check('S457', 'MR-86: adding a photo swaps outlines instead of clearing the Google lines, and Save writes both fields',
+    /function swapOutline\(\)/.test(ol) && /if\(st\.view !== 'photo'\) swapOutline\(\);/.test(ol) && /manualOutline: gVal, manualOutlinePhoto: pVal/.test(ol) &&
+    /manualOutlineSavePlan\(out, !!opts\.inline, otherOut\)\)/.test(ol) && !/Changing the picture clears the lines drawn on this one\. Go ahead\?'\)\) return;\r?\n    \$\('moPhotoFile'\)/.test(ol));
+  check('S457', 'MR-86: the card count and Automatic\'s learning read both outlines',
+    /manualOutlineLineCount\(d\) \?/.test(admin) && /eye = rmEyeTotal\(manualOutlineQuoteEye\(q\.data\)\)/.test(admin) && /manualOutlineQuoteEye\(oq\.data\)/.test(admin));
   check('S457', 'MR-73: the quote card carries a House picture dropdown that opens the outline tool in place',
     /data-outlinetoggle="'\+item\.id/.test(admin) && /data-outlinehost="'\+item\.id/.test(admin) &&
     /quoteOutlineOpenIds\.add\(id\)/.test(admin) && /mountManualOutline\(host, id, manualMeasureAddress\(item\.data/.test(admin));
   check('S457', 'MR-73: an open dropdown and its unsaved lines survive the list re-rendering',
     /quoteOutlineState\.get\(id\)/.test(admin) && /if\(quoteOutlineOpenIds\.has\(host\.dataset\.outlinehost\)\) quoteOutlineMount\(host\)/.test(admin) && /ws\.current = current/.test(ol));
-  check('S457', 'MR-73: the outline and the feet are one write', /Object\.assign\(\{manualOutline: value\}, plan\.updates\)/.test(ol));
+  check('S457', 'MR-73: the outline and the feet are one write', /Object\.assign\(\{manualOutline: gVal, manualOutlinePhoto: pVal\}, plan\.updates\)/.test(ol));
   /* MR-74: "we can't see all the edges peaks, and different curves" - one line she is sure of sets the picture's scale. */
   const scSrc = extractFn(admin, 'manualOutlineScaleGuess');
   check('S457', 'MR-74: the picture-scale rule is findable', !!scSrc);
@@ -71524,7 +71587,7 @@ suite('457. Measure Roof - Automatic or Manual, and peaks on the quote card (MR-
   /* MR-79: "I cant scroll down on this so I can't save" */
   const popCss = (admin.match(/\.needsfix-popup\{[^}]*\}/) || [''])[0];
   check('S457', 'MR-80: opening Automatic on a quote with a finished Manual outline fills the by-eye box from it, after the restore and handoff',
-    /rmApplyManualHandoff\(\);\n  \/\* MR-80[\s\S]{0,400}manualOutlineEyePieces\(oq\.data\.manualOutline\)[\s\S]{0,80}rmSetEyePieces\(op\)/.test(admin.replace(/\r\n/g, '\n')));
+    /rmApplyManualHandoff\(\);\n  \/\* MR-80[\s\S]{0,400}manualOutlineQuoteEye\(oq\.data\)[\s\S]{0,80}rmSetEyePieces\(op\)/.test(admin.replace(/\r\n/g, '\n')));
   /* MR-81: "the outline didn't save to pictures after I said save and I don't want it to save with all the footage but it can save with the 1,2,3 4 etc." */
   {
     const svgSrc = extractFn(admin, 'manualOutlineSvg');
@@ -71544,6 +71607,8 @@ suite('457. Measure Roof - Automatic or Manual, and peaks on the quote card (MR-
   {
     const phSrc = extractFn(admin, 'manualOutlinePhotos'), paSrc = extractFn(admin, 'manualOutlinePaint');
     check('S457', 'MR-82: the outline picture helpers are findable', !!phSrc && !!paSrc && /const MO_PHOTO_LABEL = 'House outline';/.test(admin));
+    check('S457', 'MR-86: a photo outline has its own label, a Google outline keeps the old one',
+      /const MO_PHOTO_OWN_LABEL = 'House outline \(your photo\)';/.test(admin) && /function manualOutlinePhotoLabel\(view\)\{ return view === 'photo' \? MO_PHOTO_OWN_LABEL : MO_PHOTO_LABEL; \}/.test(admin));
     if(phSrc && paSrc){
       const api = new Function("const MO_W = 640, MO_H = 420, MO_PHOTO_LABEL = 'House outline', MO_LINE_COLOUR = '#E53935';" + LF2 + phSrc + LF2 + paSrc + LF2 + 'return {ph: manualOutlinePhotos, pa: manualOutlinePaint};')();
       const mine = [{url: 'a', label: 'Front of house'}, {url: 'old', label: 'House outline'}, {url: 'b', label: ''}];
@@ -71551,6 +71616,14 @@ suite('457. Measure Roof - Automatic or Manual, and peaks on the quote card (MR-
       check('S457', 'MR-82 RUN: Save replaces the one outline picture and leaves her own photos in their order',
         put.map(function(p){ return p.url; }).join(',') === 'a,b,new' && put[2].label === 'House outline' && put[2].original === 'new');
       check('S457', 'MR-82 RUN: a cleared outline takes its picture off and nothing else', api.ph(mine, '').map(function(p){ return p.url; }).join(',') === 'a,b');
+      /* MR-86: "If I add a photo from the house picture it should add on top of the other picture." */
+      const own = 'House outline (your photo)';
+      const both = api.ph(put, 'mine', own);
+      check('S457', 'MR-86 RUN: an outline on her own photo is added beside the Google outline picture, never in place of it',
+        both.map(function(p){ return p.url; }).join(',') === 'a,b,new,mine' && both[3].label === own);
+      check('S457', 'MR-86 RUN: each kind replaces and clears only itself',
+        api.ph(both, 'mine2', own).map(function(p){ return p.url; }).join(',') === 'a,b,new,mine2' &&
+        api.ph(both, '', own).map(function(p){ return p.url; }).join(',') === 'a,b,new' && api.ph(both, 'g2').map(function(p){ return p.url; }).join(',') === 'a,b,mine,g2');
       const texts = [], moves = [], colours = [];
       const ctx = {beginPath(){}, stroke(){ colours.push(this.strokeStyle); }, lineTo(){}, moveTo(x, y){ moves.push([x, y]); }, strokeText(t){ texts.push(t); }, fillText(t){ texts.push(t); }};
       api.pa(ctx, [{pts: [{x: 0.5, y: 0.5}, {x: 1, y: 1}], feet: 35}, {pts: [{x: 0, y: 0}, {x: 0.2, y: 0.2}], feet: 40}], 1280, 840);
@@ -71561,11 +71634,11 @@ suite('457. Measure Roof - Automatic or Manual, and peaks on the quote card (MR-
     }
     const send = (admin.match(/async function manualOutlineSendPicture\([\s\S]*?\r?\n\}/) || [''])[0];
     check('S457', 'MR-82: the picture goes on the quote photos (so the quote emails carry it), from the same picture and camera the outline was drawn on',
-      /uploadOneToCloudinary\(/.test(send) && /quotePhotoUpdates\(manualOutlinePhotos\(before, url\)\)/.test(send) &&
+      /uploadOneToCloudinary\(/.test(send) && /quotePhotoUpdates\(manualOutlinePhotos\(before, url, label\)\)/.test(send) && /const label = manualOutlinePhotoLabel\(out\.view\);/.test(send) &&
       /manualMeasureHouseUrls\(address, out\.zoom, out\.view === 'street' \? out\.cam : null\)/.test(extractFn(admin, 'manualOutlinePicture') || admin));
-    const so = ol.indexOf("await updateDoc(doc(db, 'quotes', quoteId), updates);"), sp = ol.indexOf('manualOutlineSendPicture(item, address, out)');
+    const so = ol.indexOf("await updateDoc(doc(db, 'quotes', quoteId), updates);"), sp = ol.indexOf('manualOutlineSendPicture(item, address, o)');
     check('S457', 'MR-82: Save makes the picture only after the outline itself is saved, and a picture failure never fails the Save',
-      so !== -1 && sp > so && /try\{ picNote = await manualOutlineSendPicture\(item, address, out\); \}\s*catch\(err\)/.test(ol));
+      so !== -1 && sp > so && /try\{ const n = await manualOutlineSendPicture\(item, address, o\);[^}]*\}\s*catch\(err\)/.test(ol));
   }
   /* MR-84: "is there a way I can take a picture add it and then mark it up from there instead and it will add feet and everything" */
   {
