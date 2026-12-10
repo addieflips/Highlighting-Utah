@@ -58827,6 +58827,49 @@ function seasonYesUpdates(oldData, ts){
   }
   return updates;
 }
+/* ⭐ A YES GIVEN AFTER THE RECYCLE WAS ASKED FOR CANCELS IT ([[RS-86]], 2026-12-10). Addie:
+   "This person is marked as yes but was not put up for thanksgiving because they were put on
+   the recycle list."
+   ⚠ THE HOLE. Cancel My Lights in the portal queues the recycle and does NOT write a No, and
+   Move everyone to Unanswered keeps the flag — so the office dropdown's old undo, which only
+   fired when the record moved off 'no', never ran for these people. The record then reads Yes
+   on screen while isOutForSeason holds them out for needsLightRecycle: no day, no crew.
+   ⭐ THE LATEST ANSWER WINS, the same rule every other answer follows. A yes DATED after the
+   recycle was requested (or a recycle with no date — those predate the stamp, 2026-08-28, and
+   every season answer is newer) cancels it. ⚠ A yes OLDER than the request is left alone: that
+   customer said yes and then cancelled, and the cancel is the real answer. ⚠ An undated yes
+   (assumed at conversion) is left alone too — nobody answered. ⚠ A mover (recycleKeepingCustomer)
+   is never touched: their old set really is coming back. */
+function yesOutranksRecycle(d){
+  if(!d || d.needsLightRecycle !== true || d.recycleKeepingCustomer === true) return false;
+  if(String(d.rsvpStatus || '').trim().toLowerCase() !== 'yes') return false;
+  const said = toJsDate(d.rsvpRespondedAt);
+  if(!said) return false;
+  const asked = toJsDate(d.lightsRecycleRequestedAt);
+  return !asked || said.getTime() >= asked.getTime();
+}
+/* The repair, run by ⚙ Recalculate everything BEFORE the season is laid out so the people it
+   frees are placed in the same press. The cache is mirrored at once (the rebuild reads it
+   synchronously); the writes follow. Returns the names it freed so the press can say so. */
+function cancelRecyclesOutrankedByYes(){
+  if(typeof jobAddresses === 'undefined' || !Array.isArray(jobAddresses)) return [];
+  const freed = [];
+  jobAddresses.forEach(function(item){
+    const d = item && item.data;
+    if(!yesOutranksRecycle(d)) return;
+    const wasQueued = d.needsLightRecycle;
+    d.needsLightRecycle = false;
+    freed.push(d.name || item.id);
+    updateDoc(doc(db, 'jobAddresses', item.id), {needsLightRecycle: false})
+      .then(function(){ try{ logActivity('Recycle cancelled — their Yes came after it: ' + (d.name || item.id), 'customers', item.id); }catch(e){ /* the log must never undo a write that worked */ } })
+      .catch(function(err){
+        /* ⚠ NEVER QUIET: put the flag back so the screen does not claim a write that failed. */
+        d.needsLightRecycle = wasQueued;
+        console.error('[HU] could not cancel the recycle for a Yes customer', item.id, err);
+      });
+  });
+  return freed;
+}
 /* ⭐ BACK IN WHICH YEAR (2026-09-24, [[RS-76]]). Addie: "on back next year I also need a place
    when I can choose what year they will be back for people serving missions and stuff like
    that", then, asked what happens when that year comes: "Yes perfect" to coming back on their
@@ -68242,6 +68285,15 @@ document.getElementById('editCustSaveBtn').addEventListener('click', async funct
          'no' and 'backnextyear' are two ways of saying not this season, so
          moving between them changes nothing about whether their lights need
          collecting. Only coming back in does. */
+      addrUpdates.needsLightRecycle = false;
+    }
+    /* ⭐ [[RS-86]] AND A YES CANCELS A RECYCLE THAT A NO NEVER CAUSED. Cancel My Lights queues
+       the recycle without writing a No, and Move everyone to Unanswered keeps the flag, so the
+       branch above (old answer 'no') never ran for those people and the record read Yes while
+       the schedule held them out. A Yes picked now is the newest answer; a Yes already on file
+       cancels it only when it is dated after the recycle was asked for (yesOutranksRecycle). */
+    if(newRsvp === 'yes' && item.data.needsLightRecycle && !item.data.recycleKeepingCustomer &&
+       (oldRsvpForRecycle !== 'yes' || yesOutranksRecycle(item.data))){
       addrUpdates.needsLightRecycle = false;
     }
     /* ⭐ AND COMING BACK IN EARNS THE NEXT SLOT GOING (2026-08-22). Owner: "The ones
@@ -91813,6 +91865,12 @@ RT.addEventListener('click',e=>{const t=e.target;
       ['then'](function(){
         recalcRunning=false;
         PRINTED_OVERRIDE=unlockPrinted;
+        /* [[RS-86]] a Yes dated after a recycle request cancels it BEFORE the season is laid out, so
+           they are placed in this same press. The headline rule (SCH-85) needs them Confirmed, not gated. */
+        let yesFreed=[];
+        try{ if(typeof cancelRecyclesOutrankedByYes==='function') yesFreed=cancelRecyclesOutrankedByYes()||[]; }
+        catch(err){ console.error('[HU] could not cancel recycles outranked by a Yes',err); }
+        if(yesFreed.length) setTimeout(function(){ toast('Taken off the recycle list because they said Yes afterwards: '+yesFreed.slice(0,5).join(', ')+(yesFreed.length>5?' and '+(yesFreed.length-5)+' more':'')); },5000);
         try{ runRecalculateEverything(); }
         catch(err){ console.error('[HU] recalculate failed',err); toast('Recalculate could not finish — nothing was changed. See the console.'); }
         finally{

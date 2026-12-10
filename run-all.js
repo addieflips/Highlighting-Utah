@@ -71810,3 +71810,40 @@ suite('461. Warehouse - Not needed, and a row that says which warehouse list sti
   check('S461', 'Not needed still clears the build and nothing else', /\{needsLightBuild:false, lightsQueuedAt:null\}/.test(btn));
   check('S461', 'and says which list is still holding them', /delete after\.needsLightBuild;/.test(btn) && /const left = whListsHolding\(after\);/.test(btn) && /still on '/.test(btn));
 }
+
+suite('462. RSVP - a Yes given after the recycle was asked for cancels it (RS-86)');
+{
+  const fnSrc = ['toJsDate', 'yesOutranksRecycle'].map(function(n){ return extractFn(admin, n) || ''; }).join('\n');
+  check('S462', 'yesOutranksRecycle is in admin.html', /function yesOutranksRecycle\(/.test(fnSrc));
+  let rule = null;
+  try { rule = new Function(fnSrc + '\nreturn yesOutranksRecycle;')(); } catch (e) { rule = null; }
+  if (rule) {
+    const t = function(s){ return new Date(s); };
+    check('S462', 'RUN: a Yes dated after the recycle request cancels it',
+      rule({rsvpStatus: 'yes', needsLightRecycle: true, rsvpRespondedAt: t('2026-11-20'), lightsRecycleRequestedAt: t('2026-10-01')}) === true);
+    check('S462', 'RUN: a recycle with no date is older than any dated Yes',
+      rule({rsvpStatus: 'yes', needsLightRecycle: true, rsvpRespondedAt: t('2026-11-20')}) === true);
+    check('S462', 'RUN: a Yes and THEN a cancel leaves the recycle standing',
+      rule({rsvpStatus: 'yes', needsLightRecycle: true, rsvpRespondedAt: t('2026-09-01'), lightsRecycleRequestedAt: t('2026-10-01')}) === false);
+    check('S462', 'RUN: an undated (assumed) Yes cancels nothing',
+      rule({rsvpStatus: 'yes', needsLightRecycle: true}) === false);
+    check('S462', 'RUN: a mover keeps their recycle',
+      rule({rsvpStatus: 'yes', needsLightRecycle: true, recycleKeepingCustomer: true, rsvpRespondedAt: t('2026-11-20')}) === false);
+    check('S462', 'RUN: anything but Yes cancels nothing',
+      rule({rsvpStatus: 'unanswered', needsLightRecycle: true, rsvpRespondedAt: t('2026-11-20')}) === false);
+    check('S462', 'RUN: nothing queued is nothing to cancel',
+      rule({rsvpStatus: 'yes', rsvpRespondedAt: t('2026-11-20')}) === false && rule(null) === false);
+  } else {
+    check('S462', 'yesOutranksRecycle could be lifted and run', false);
+  }
+  check('S462', 'Edit Customer: a Yes cancels a recycle a No never caused',
+    /if\(newRsvp === 'yes' && item\.data\.needsLightRecycle && !item\.data\.recycleKeepingCustomer &&\r?\n\s*\(oldRsvpForRecycle !== 'yes' \|\| yesOutranksRecycle\(item\.data\)\)\)\{\r?\n\s*addrUpdates\.needsLightRecycle = false;/.test(admin));
+  const rpAt = admin.indexOf('function cancelRecyclesOutrankedByYes(');
+  const rp = rpAt > 0 ? admin.slice(rpAt, admin.indexOf('/* ⭐ BACK IN WHICH YEAR', rpAt)) : '';
+  check('S462', 'the repair asks the shared rule and writes only needsLightRecycle',
+    /if\(!yesOutranksRecycle\(d\)\) return;/.test(rp) && /\{needsLightRecycle: false\}/.test(rp));
+  check('S462', 'a failed write puts the flag back', /d\.needsLightRecycle = wasQueued;/.test(rp));
+  const pressAt = admin.indexOf("yesFreed=cancelRecyclesOutrankedByYes()");
+  const runAt = admin.indexOf('try{ runRecalculateEverything(); }');
+  check('S462', 'Recalculate everything runs the repair BEFORE laying out the season', pressAt > 0 && runAt > pressAt);
+}
