@@ -18320,6 +18320,27 @@ function manualOutlineSavePlan(out, inline, other){
   else message = 'Outline saved — ' + pieces.length + ' line' + (pieces.length === 1 ? '' : 's') + ' of feet sent to Manual.';
   return {pieces: inline ? [] : pieces, missing: missing, total: total, updates: updates, message: message};
 }
+/* ⭐ MR-87: Addie, after MR-86, "The quotes didn't save the price and add it on the other price I already had."
+   When the card's outline sets Estimated Feet, the price follows it in the same write (narrowing MR-73's
+   "never the price"): a priced quote moves by the change in the estimate, so a hand adjustment or peak fee
+   already in it is kept (the MR-63 / MR-65 rule); an unpriced one is priced at the estimate, as Manual's Save
+   does. A quote that has gone out or been answered keeps its price (quotePriceClearRefusal) and says so. */
+function manualOutlinePriceFollow(d, plan){
+  if(!plan || !('estimatedFeet' in plan.updates)) return plan;
+  const q = d || {};
+  const locked = quotePriceClearRefusal(q);
+  if(locked){ plan.message += ' The price was not changed: ' + locked; return plan; }
+  const after = quoteEstimatedPrice(Object.assign({}, q, {estimatedFeet: plan.updates.estimatedFeet}));
+  if(after === null) return plan;
+  let price;
+  if(typeof q.quotedPrice === 'number'){
+    const before = quoteEstimatedPrice(q);
+    price = before === null ? Math.round(after) : Math.max(0, Math.round(q.quotedPrice + (after - before)));
+  }else price = Math.round(after);
+  plan.updates.quotedPrice = price;
+  plan.message += ' The price is now ' + fmtMoney(price) + '.';
+  return plan;
+}
 /* MR-73: the popup (from Manual) and the House picture dropdown on the quote card are one tool.
    Addie: "is there a way to put a picture as a dropdown to be traced so that we don't have to do a lot of openening."
    `ws` is the drawing in progress; the card keeps it in quoteOutlineState so a re-render of the
@@ -18854,7 +18875,7 @@ function mountManualOutline(host, quoteId, address, opts){
     const out = manualOutlineClean({view: st.view, zoom: st.zoom, lines: st.lines, cam: st.cam, photo: st.photo});
     /* MR-86: the other outline is saved beside this one, and its feet count too. */
     const otherOut = ws.other && (ws.other.view !== 'photo' || manualOutlinePhotoUrl(ws.other.photo)) ? manualOutlineClean(ws.other) : null;
-    const plan = manualOutlineSavePlan(out, !!opts.inline, otherOut);
+    const plan = manualOutlinePriceFollow(item.data, manualOutlineSavePlan(out, !!opts.inline, otherOut));
     this.disabled = true;
     $('moStatus').textContent = 'Saving…';
     try{
@@ -18871,7 +18892,7 @@ function mountManualOutline(host, quoteId, address, opts){
       await updateDoc(doc(db, 'quotes', quoteId), updates);
       const legacy = item.data.manualOutline && item.data.manualOutline.view === 'photo';
       item.data.manualOutline = gVal; item.data.manualOutlinePhoto = pVal;
-      if('estimatedFeet' in plan.updates) item.data.estimatedFeet = plan.updates.estimatedFeet;
+      Object.assign(item.data, plan.updates);
       /* MR-82: the picture for the customer, after the outline is safely saved - one per outline that
          changed, each under its own label (MR-86), so neither replaces the other. */
       let picNote = '';

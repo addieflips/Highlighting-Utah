@@ -71477,6 +71477,29 @@ suite('457. Measure Roof - Automatic or Manual, and peaks on the quote card (MR-
     check('S457', 'MR-86 RUN: from Manual both outlines\' pieces go back to Manual', plan(full, false, photoOut).pieces.join() === '40,22.5,30');
     check('S457', 'MR-86 RUN: a line still missing feet on EITHER outline leaves Estimated Feet alone', !('estimatedFeet' in plan(full, true, {lines: [{pts: []}]}).updates));
   }
+  /* MR-87: "The quotes didn't save the price and add it on the other price I already had." */
+  {
+    const pfSrc = extractFn(admin, 'manualOutlinePriceFollow'), lkSrc = extractFn(admin, 'quotePriceClearRefusal');
+    check('S457', 'MR-87: the price-follows-the-outline rule is findable', !!pfSrc && !!lkSrc);
+    if(pfSrc && lkSrc){
+      const pf = new Function('function quoteEstimatedPrice(d){ const f = Number(d.estimatedFeet) || 0; return f ? Math.max(170, f * 2) + (Number(d.quotePeaks) || 0) * 5 : null; }' + LF2 +
+        'function fmtMoney(n){ return "$" + Number(n).toFixed(2); }' + LF2 + lkSrc + LF2 + pfSrc + LF2 + 'return manualOutlinePriceFollow;')();
+      const mk = function(ft){ return {updates: ft ? {estimatedFeet: ft} : {}, message: 'Outline saved.'}; };
+      const a = pf({estimatedFeet: 100, quotedPrice: 210, approvalStatus: 'pending'}, mk(140));
+      check('S457', 'MR-87 RUN: the outline\'s added feet add onto the price already there, keeping a hand adjustment (210 + (280 - 200) = 290)',
+        a.updates.quotedPrice === 290 && /\$290\.00/.test(a.message), JSON.stringify(a));
+      const b = pf({approvalStatus: 'pending'}, mk(140));
+      check('S457', 'MR-87 RUN: an unpriced quote is priced at the estimate for the outline\'s feet', b.updates.quotedPrice === 280);
+      const c = pf({estimatedFeet: 100, quotedPrice: 210, quoteSentAt: 1}, mk(140));
+      check('S457', 'MR-87 RUN: a sent quote keeps its price and says why', !('quotedPrice' in c.updates) && /not changed/.test(c.message));
+      const d0 = pf({estimatedFeet: 100, quotedPrice: 210}, mk(0));
+      check('S457', 'MR-87 RUN: an outline that sets no feet touches no price', !('quotedPrice' in d0.updates));
+      const e = pf({estimatedFeet: 100, quotedPrice: 210, quotePeaks: 2}, mk(140));
+      check('S457', 'MR-87 RUN: peaks stay in the price', e.updates.quotedPrice === 290);
+    }
+    check('S457', 'MR-87: Save runs the price rule on the plan and writes it in the same update',
+      /const plan = manualOutlinePriceFollow\(item\.data, manualOutlineSavePlan\(out, !!opts\.inline, otherOut\)\);/.test(ol) && /Object\.assign\(\{manualOutline: gVal, manualOutlinePhoto: pVal\}, plan\.updates\)/.test(ol));
+  }
   /* MR-86: two outlines on one quote, Google's and her photo's, read back apart. */
   const pairNames = ['manualOutlinePhotoUrl', 'manualOutlineClean', 'manualOutlinePair', 'manualOutlineLineCount', 'manualOutlineWork'];
   const pairMissing = pairNames.filter(function(n){ return !extractFn(admin, n); });
@@ -71503,7 +71526,7 @@ suite('457. Measure Roof - Automatic or Manual, and peaks on the quote card (MR-
   }
   check('S457', 'MR-86: adding a photo swaps outlines instead of clearing the Google lines, and Save writes both fields',
     /function swapOutline\(\)/.test(ol) && /if\(st\.view !== 'photo'\) swapOutline\(\);/.test(ol) && /manualOutline: gVal, manualOutlinePhoto: pVal/.test(ol) &&
-    /manualOutlineSavePlan\(out, !!opts\.inline, otherOut\)/.test(ol) && !/Changing the picture clears the lines drawn on this one\. Go ahead\?'\)\) return;\r?\n    \$\('moPhotoFile'\)/.test(ol));
+    /manualOutlineSavePlan\(out, !!opts\.inline, otherOut\)\)/.test(ol) && !/Changing the picture clears the lines drawn on this one\. Go ahead\?'\)\) return;\r?\n    \$\('moPhotoFile'\)/.test(ol));
   check('S457', 'MR-86: the card count and Automatic\'s learning read both outlines',
     /manualOutlineLineCount\(d\) \?/.test(admin) && /eye = rmEyeTotal\(manualOutlineQuoteEye\(q\.data\)\)/.test(admin) && /manualOutlineQuoteEye\(oq\.data\)/.test(admin));
   check('S457', 'MR-73: the quote card carries a House picture dropdown that opens the outline tool in place',
