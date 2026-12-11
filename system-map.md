@@ -3243,6 +3243,15 @@ touched in the four source files against this table, and every name in
 
 **Duplicate System notices**: `reconcileNoteIsRepeat` suppresses a word-for-word identical "Routes Kept Up To Date" note inside an hour (`RECONCILE_NOTE_REPEAT_MS`). It is guarded twice — an in-memory record, and a scan of `allMessages` so a reload, a second tab or the other office machine doesn't reopen the hole. It suppresses the *notice*, not the sweep: a backstop, not the fix, and it logs a console warning naming the loop rather than going quiet.
 
+### Download everyone's invoices (added 2026-12-11, [[MON-86]])
+
+**Invoices › Import / Export › Download invoices** builds a .zip with one printable invoice file per bill, named after the customer, plus `_All invoices <year> (to print).html` holding every one on its own page. Each file opens in a browser; Print → Save as PDF makes a PDF. **It only reads** — nothing is emailed, nothing is marked sent, no fee is added (`invDownloadAll`; invoice-download.test.js asserts no Firestore write and no email call in it).
+
+- **Who is in it** is the Invoice List's people ([[MON-85]]): a bill that is not archived, has something on it, and has somebody on it who RSVP'd yes or paid this season. The card's own *Everyone* box widens it. A bill whose phone or email matches no customer record cannot be addressed to anybody and is named in the status line rather than dropped silently (`invDownloadPlan`).
+- **Houses that share an account** — chosen per download. *Together* is the payer's invoice exactly as the Automation Emails preview prints it, every house listed. *Separate* is one page per house, payer first, through `invoiceSharesForBill`: each house carries its own `housePrice`; whatever else is in the bill's `install` (the $30 set-up fee, or anything typed onto the bill), removal and light-change fees ride on the payer's page; credits and payments are used up page by page in that order, and an overpayment stays on the payer's page. **The pages always add back up to the one stored bill.** Page 2, 3… of an account carry `-2`, `-3` on the invoice number.
+- ⚠ **Separate does not change billing.** The nightly run, the portal, PayPal and Bill To are untouched; only the printed pages differ. A per-account billing setting is a separate piece of work.
+- **The page is `buildInvoiceDocHtml`, the same document as everywhere else**, given an optional second argument (the share). Without it nothing about that document changed.
+
 ### Schedule V2 — one authority, and the rules it now proves (2026-09-30)
 
 Rulings [[SCH-102]] to [[SCH-105]]. Everything below is built ON the scheduler described in the
