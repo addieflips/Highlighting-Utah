@@ -5363,6 +5363,9 @@ function renderCustomerInvoicePage(raw, opts){
        payable now — that notice must be the one that speaks if both could. */
     renderNotBilledYetNotice(record, totalDue, !!(opts && opts.showPriceModalOnLoad));
     renderArrearsNotice(res, totalDue);
+    /* ⭐ A HOUSE ON SOMEBODY ELSE'S ACCOUNT ([[MON-91]]): the server sent only this house, and
+       says which bill a payment for it goes on. */
+    portalAttachedTo = (res && res.attachedTo && res.attachedTo.key && res.attachedTo.houseId) ? res.attachedTo : null;
     renderPayChoice(res, totalDue);
     renderInvoiceBreakdown(record, {
       install: invInstall, removal: invRemoval, changeFees: invChangeFee,
@@ -5483,6 +5486,12 @@ var portalHouses = [];
 function renderPortalHouses(){
   var box = document.getElementById('invHouses');
   if(!box) return;
+  if(typeof portalAttachedTo !== 'undefined' && portalAttachedTo){
+    box.style.display = 'block';
+    box.innerHTML = '<div style="font-weight:700; margin-bottom:4px;">Your house is on a shared account</div>' +
+      '<div style="font-size:13.5px;">This page shows only your house &mdash; what it costs, what has been paid for it and what is left. Paying here pays for your house only.</div>';
+    return;
+  }
   if(!portalHouses || portalHouses.length < 2){ box.style.display = 'none'; return; }
   /* Names, not only addresses. A parent paying for two children's houses could
      read a list of two streets and still not know which of their family was on
@@ -7988,6 +7997,8 @@ var portalTotalDue = 0;
 var currentTipPct = 0;
 /* What each house on a shared account owes on its own, from portalInvoice ([[MON-87]]). */
 var portalHouseDues = [];
+/* Set when this sign-in is a house on somebody else's account ([[MON-91]]): {key, houseId}. */
+var portalAttachedTo = null;
 function portalPayHouseId(){
   return portalPayScope.indexOf('house:') === 0 ? portalPayScope.slice(6) : '';
 }
@@ -8353,6 +8364,8 @@ function renderPaypalButtons(){
       /* A one-house payment names the HOUSE, never an amount — the server works out its share ([[MON-87]]). */
       var orderArgs = { phone: phone, tipAmount: currentTipAmount, payAll: portalPayScope === 'all' };
       if(portalPayHouseId()) orderArgs.houseId = portalPayHouseId();
+      /* A house on somebody else's account pays its own share of THAT bill ([[MON-91]]). */
+      if(portalAttachedTo){ orderArgs.phone = portalAttachedTo.key; orderArgs.houseId = portalAttachedTo.houseId; orderArgs.payAll = false; }
       return createOrderFn(orderArgs).then(function(result){
         return result.data.orderID;
       }).catch(function(err){
@@ -8366,7 +8379,7 @@ function renderPaypalButtons(){
     },
     onApprove: function(data){
       paypalFlowOpen = false;
-      var phone = currentPortalPhone || (currentLookupRecord ? currentLookupRecord.phone : '');
+      var phone = portalAttachedTo ? portalAttachedTo.key : (currentPortalPhone || (currentLookupRecord ? currentLookupRecord.phone : ''));
       return captureOrderFn({ orderID: data.orderID, phone: phone, tipAmount: currentTipAmount }).then(function(){
         paypalStartsUnpaid = 0;
         /* ⚠ IT USED TO SAY "Paid in Full" AND $0 WHATEVER HAD JUST BEEN PAID, and

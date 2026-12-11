@@ -5599,6 +5599,66 @@ function sanitizeInvoice(data) {
   return out;
 }
 
+/* ⭐ A HOUSE ON SOMEBODY ELSE'S ACCOUNT SEES ITS OWN HOUSE, AND ONLY THAT (2026-12-11,
+   [[MON-91]]). Addie: "if there account is attached to another account they can get in to
+   just pay for there house but not see everyone elses info".
+
+   Until now a house joined to a payer by Bill To signed in under its own phone, found its
+   own invoice zeroed (the money moved to the payer's bill), and had nothing to pay. This
+   answers that sign-in from the PAYER'S bill, cut down to the one house:
+   - its own price and fees, what has been paid for it and what it still owes — the same
+     houseBalancesServer split the per-house invoices and the "Just this house" button use;
+   - its own name, phone and email on the record, never the payer's;
+   - no list of the other houses and no account total.
+   `attachedTo` tells the portal which bill and which house a payment is for, so the card
+   payment is the existing one-house order ([[MON-87]]) and nothing new can be charged.
+
+   ⚠ WHO IS ASKING IS DECIDED EXACTLY AS BEFORE: the portal token must belong to this house,
+   or the typed last name must match the house's own name. A failed name match falls through
+   to the ordinary path, which keeps its rate limit.
+   ⚠ ONLY FOR A HOUSE THE PAYER'S BILL ACTUALLY COVERS. A Bill To pointing at a bill that
+   does not list this house (said no, or not synced yet) gets the ordinary answer. */
+function attachedHouseRecordServer(me, inv, row) {
+  const mine = (Array.isArray(inv.changeFeeNotes) ? inv.changeFeeNotes : [])
+    .filter(function (f) { return f && f.houseId != null && String(f.houseId) === String(row.id); });
+  const fees = Math.round(mine.reduce(function (a, f) { return a + (Number(f.amount) || 0); }, 0) * 100) / 100;
+  return {
+    name: me.name || '', phone: me.phone || '', email: me.email || '',
+    install: Math.round((row.charge - fees) * 100) / 100, removal: 0,
+    changeFees: fees, changeFeeNotes: mine,
+    credits: 0, creditNotes: [], deposit: row.paid,
+    lastPaymentAt: inv.lastPaymentAt || null, lastPaymentMethod: inv.lastPaymentMethod || ''
+  };
+}
+async function attachedHouseViewServer(key, token, lastName) {
+  let me = null;
+  if (token) {
+    const m = await findByToken(token);
+    if (m && invoiceKeyFor(m.data) === key) me = m;
+  }
+  if (!me && lastName) {
+    const s = await db.collection('jobAddresses').where('phone', '==', key).limit(5).get();
+    s.forEach(function (d) { if (!me && nameMatches(d.data().name, lastName)) me = { id: d.id, data: d.data() }; });
+  }
+  if (!me) return null;
+  const payKey = digitsOnly(me.data.billToPhone);
+  if (!payKey || payKey === key) return null;
+  const paySnap = await db.collection('invoices').doc(payKey).get();
+  if (!paySnap.exists) return null;
+  const inv = paySnap.data() || {};
+  const records = await billedHouseRecordsServer(inv);
+  if (!records.some(function (r) { return r.id === me.id; })) return null;
+  const row = houseBalancesForBillServer(payKey, inv, records).find(function (r) { return r.id === me.id; });
+  if (!row) return null;
+  const record = attachedHouseRecordServer(me.data, inv, row);
+  record.lightChangeFreeUntil = null;
+  record.arrearsOutstanding = 0;
+  record.arrearsSeason = '';
+  record.billIssued = !!inv.invoicedAt;
+  return { found: true, record, houses: [], separateInvoices: billWantsSeparateServer(records),
+           attachedTo: { key: payKey, houseId: me.id } };
+}
+
 exports.portalInvoice = onCall({ cors: true }, async (request) => {
   const body = request.data || {};
   const key = String(body.key || '').trim();
@@ -5606,6 +5666,14 @@ exports.portalInvoice = onCall({ cors: true }, async (request) => {
   const lastName = body.lastName ? String(body.lastName) : '';
 
   if (!key) throw new HttpsError('invalid-argument', 'No invoice key provided.');
+
+  /* A house on somebody else's account is answered from that account, its own house only. */
+  try {
+    const attached = await attachedHouseViewServer(key, token, lastName);
+    if (attached) return attached;
+  } catch (err) {
+    console.error('[HU] attached-house view failed', err);
+  }
 
   const snap = await db.collection('invoices').doc(key).get();
   if (!snap.exists) return { found: false };
@@ -6307,6 +6375,50 @@ function applyLightChangeServer(o) {
   };
 }
 
+/* One EmailJS send that reports rather than throws — for the owner's copies ([[MON-92]]),
+   which must never undo a house's own invoice that has already gone. */
+async function sendEmailJsServer(serviceId, templateId, publicKey, privateKey, to, toName, subject, body) {
+  try {
+    const r = await fetch('https://api.emailjs.com/api/v1.0/email/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        service_id: serviceId, template_id: templateId, user_id: publicKey || '', accessToken: privateKey,
+        template_params: { to_email: to, to_name: toName, subject: subject, body: body, message: body }
+      })
+    });
+    if (!r.ok) return { ok: false, why: await r.text() };
+    return { ok: true, why: '' };
+  } catch (err) {
+    return { ok: false, why: String((err && err.message) || err) };
+  }
+}
+/* The owner's paid / not paid list for an account sent one invoice per house ([[MON-92]]).
+   Tables and inline colours only, for Outlook. */
+function ownerHouseSummaryServer(ownerName, houses, rows) {
+  const esc = function (v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
+  const money = function (n) { return '$' + (Number(n) || 0).toFixed(2); };
+  let owing = 0;
+  const lines = (houses || []).map(function (h) {
+    const r = (rows || []).find(function (x) { return x.id === h.id; }) || { charge: 0, paid: 0, due: 0 };
+    owing += r.due;
+    const state = r.due <= 0 ? '<span style="color:#2E6B3E;font-weight:700;">Paid</span>'
+      : (r.paid > 0 ? '<span style="color:#B7791F;font-weight:700;">' + money(r.due) + ' left</span>'
+      : '<span style="color:#E0574B;font-weight:700;">Not paid</span>');
+    return '<tr><td style="padding:6px 10px;border-bottom:1px solid #E3E8DA;">' + esc(h.data.name || '') +
+      '<br><span style="color:#6E6858;font-size:12px;">' + esc(h.data.address || '') + '</span></td>' +
+      '<td style="padding:6px 10px;border-bottom:1px solid #E3E8DA;text-align:right;">' + money(r.charge) + '</td>' +
+      '<td style="padding:6px 10px;border-bottom:1px solid #E3E8DA;text-align:right;">' + money(r.paid) + '</td>' +
+      '<td style="padding:6px 10px;border-bottom:1px solid #E3E8DA;text-align:right;">' + state + '</td></tr>';
+  }).join('');
+  const first = String(ownerName || '').trim().split(/\s+/)[0] || 'there';
+  return '<p>Hi ' + esc(first) + ',</p><p>Each house on your account has been sent its own invoice, and you have a copy of each. Here is where every house stands:</p>' +
+    '<table style="border-collapse:collapse;width:100%;max-width:560px;font-size:14px;">' +
+    '<tr style="background:#F1F5EB;"><th style="padding:6px 10px;text-align:left;">House</th><th style="padding:6px 10px;text-align:right;">Price</th><th style="padding:6px 10px;text-align:right;">Paid</th><th style="padding:6px 10px;text-align:right;">Status</th></tr>' +
+    lines + '</table>' +
+    '<p><strong>Still owing on the account: ' + money(owing) + '</strong></p>' +
+    '<p>You can pay for any house that is not paid from your member portal.</p>';
+}
 async function runInvoiceBatch(triggeredBy) {
   const todayStr = todayStrInDenver();
   let sentCount = 0, skippedNeedsFix = 0, skippedNotDone = 0, errorCount = 0;
@@ -6821,6 +6933,7 @@ async function runInvoiceBatch(triggeredBy) {
         const separateBals = separate ? houseBalancesForBillServer(invoiceKey, inv, active) : [];
         const joinerId = (active.find(function (h) { return h.data.chargeNewMemberFee === true && !h.data.referredByCustomerId; }) || payer).id;
         const units = separate ? readySeparate : [null];
+        const unitsSent = [];
         for (let unitIndex = 0; unitIndex < units.length; unitIndex++) {
         const unitHouse = units[unitIndex];
         const uBal = unitHouse ? (separateBals.find(function (r) { return r.id === unitHouse.id; }) || null) : null;
@@ -7038,6 +7151,21 @@ async function runInvoiceBatch(triggeredBy) {
           throw new Error('EmailJS send failed: ' + text);
         }
 
+        /* ⭐ THE ACCOUNT OWNER GETS A COPY OF EVERY HOUSE'S INVOICE ([[MON-92]]). Addie:
+           "both invoices will go out to the owner as well as one with which houses are paid
+           and which houses aren't paid." A house on the account with its own email is sent
+           its invoice above; the owner is sent the same invoice here. ⚠ A FAILED COPY IS
+           NAMED IN THE RUN LOG AND NEVER UNDOES THE HOUSE'S OWN SEND, which has gone. */
+        if (unitHouse && unitHouse.id !== payer.id && email &&
+            String(uEmail).toLowerCase().trim() !== String(email).toLowerCase().trim()) {
+          const copy = await sendEmailJsServer(serviceId, templateId, publicKey, privateKey, email,
+            payer.data.name || '', 'Copy for you: ' + invoiceSubject, body);
+          if (!copy.ok && errors.length < 10) {
+            errors.push('The owner\'s copy of ' + (uWho.data.name || uWho.id) + '\'s invoice did not send: ' + copy.why);
+          }
+        }
+        unitsSent.push(uWho.id);
+
         // Carryover was already drawn down with the invoice write above, so here
         // we only mark the email sent - on EVERY house the bill covered, so no
         // house in the group can trigger a second invoice on a later run.
@@ -7048,6 +7176,18 @@ async function runInvoiceBatch(triggeredBy) {
           });
         }
         sentCount++;
+        }
+        /* ⭐ AND ONE SUMMARY TO THE OWNER: which houses are paid and which are not ([[MON-92]]).
+           Sent once per run, only when this run sent one or more of the account's per-house
+           invoices, and only to an owner with an email. Figures are houseBalancesServer's,
+           the same as each house's own invoice. */
+        if (separate && unitsSent.length && email) {
+          const summary = ownerHouseSummaryServer(payer.data.name || '', active, separateBals);
+          const sres = await sendEmailJsServer(serviceId, templateId, publicKey, privateKey, email,
+            payer.data.name || '', 'Your account: which houses are paid', summary);
+          if (!sres.ok && errors.length < 10) {
+            errors.push('The paid / not paid summary for ' + (payer.data.name || payer.id) + ' did not send: ' + sres.why);
+          }
         }
       } catch (err) {
         errorCount++;

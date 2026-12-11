@@ -93,3 +93,36 @@ test.describe('Paying for one house on a shared account', () => {
     stub.assertNoRealCalls();
   });
 });
+
+/* ---- A HOUSE ON SOMEBODY ELSE'S ACCOUNT ([[MON-91]]) ----
+   Addie: "if there account is attached to another account they can get in to just pay for
+   there house but not see everyone elses info". The server sends this house alone, with
+   attachedTo naming the payer's bill; the page must say so, show no other house, and pay
+   that house's share of THAT bill. */
+test.describe('A house on somebody else\'s account', () => {
+  function attached() {
+    const inv = JSON.parse(JSON.stringify(INVOICES[CUST.invoiceKey]));
+    Object.assign(inv, { install: 315, removal: 0, changeFees: 0, credits: 0, deposit: 0,
+      __attachedTo: { key: '8015559999', houseId: 'cust-standard' } });
+    return Object.assign({ invoices: { [CUST.invoiceKey]: inv } }, PAYPAL);
+  }
+  test('it says the house is on a shared account and lists nobody else', async ({ page }) => {
+    const stub = await openPortal(page, attached());
+    await expect(page.locator('#invHouses')).toContainText('Your house is on a shared account');
+    await expect(page.locator('#invHouses')).not.toContainText('Who this bill covers');
+    await expect(page.locator('#invAmount')).toHaveText('$315.00');
+    await expect(page.locator('#payChoiceHouses [data-scope^="house:"]')).toHaveCount(0);
+    stub.assertNoRealCalls();
+  });
+  test('paying pays this house on the payer\'s bill, never the whole account', async ({ page }) => {
+    const stub = await openPortal(page, attached());
+    await page.waitForFunction(() => window.__HU_PAYPAL_OPTS__ && window.__HU_PAYPAL_OPTS__.createOrder);
+    await page.evaluate(() => window.__HU_PAYPAL_OPTS__.createOrder());
+    const order = (await stub.calls()).filter(c => c.name === 'paypalCreateOrder').pop();
+    expect(order).toBeTruthy();
+    expect(order.payload.phone).toBe('8015559999');
+    expect(order.payload.houseId).toBe('cust-standard');
+    expect(order.payload.payAll).toBe(false);
+    stub.assertNoRealCalls();
+  });
+});

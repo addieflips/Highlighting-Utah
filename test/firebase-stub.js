@@ -225,6 +225,12 @@ const FAKE_FUNCTIONS_MODULE = `
        sweeps; here a fixture supplies the figures under __houses, because this file is
        about what the PAGE does with them. No __houses means none sent, as for every
        single-house customer. */
+    /* A house on somebody else's account ([[MON-91]]): the real server answers from the
+       payer's bill, cut to this house, and names the bill a payment goes on. A fixture
+       supplies that under __attachedTo — the figures on it are already this house's. */
+    if (inv.__attachedTo) {
+      return { found: true, record, houses: [], separateInvoices: false, attachedTo: inv.__attachedTo };
+    }
     if (Array.isArray(inv.__houses) && inv.__houses.length > 1) {
       return { found: true, record, houses: inv.__houses.slice(), separateInvoices: !!inv.__separateInvoices };
     }
