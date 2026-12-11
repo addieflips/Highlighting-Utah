@@ -66079,6 +66079,12 @@ function editCustTabsClick(e){
     const cancel = document.getElementById('editCustCancelBtn');
     if(cancel) cancel.click();
     switchToAdminPanel('invoices');
+    /* ⚠ AND THE INVOICE LIST TAB, NOT WHICHEVER TAB WAS LAST OPEN (2026-12-11). The
+       Invoices panel remembers its sub-tab, so after a visit to Import / Export (the
+       Download invoices card) this button landed there and the bill it searched for
+       sat on a tab nobody was looking at. Addie: "When I click on view invoice it
+       takes me here now. I just want to go to individuals person invoice." */
+    if(typeof switchInvTab === 'function') switchInvTab('list');
     const box = document.getElementById('invoiceSearchInput');
     if(box){
       /* Search by the payer's NAME, because that is what the money list draws and

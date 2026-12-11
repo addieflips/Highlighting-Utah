@@ -188,5 +188,32 @@ check('the download writes nothing to Firestore',
   !/\b(updateDoc|setDoc|addDoc|deleteDoc|writeBatch|runTransaction)\b/.test(handler + stripComments(planSrc) + stripComments(shareSrc)));
 check('the handler sends no email', !/emailjs/.test(handler));
 
+
+/* ---- 5. Open invoice on Edit Customer lands on the Invoice List, RUN. After a visit to
+   Import / Export the Invoices panel used to reopen there, so the bill searched for sat on
+   a tab nobody was looking at. ---- */
+{
+  const src = fnOf(admin, 'editCustTabsClick');
+  check('editCustTabsClick was found', src.length > 200);
+  const calls = [];
+  const box = { value: '' };
+  const btn = { dataset: { ectinvoice: '8015550111' } };
+  const target = { closest: sel => (sel === '[data-ectinvoice]' ? btn : null) };
+  const env = {
+    editCustSwitchHouse: () => calls.push('house'),
+    switchToAdminPanel: p => calls.push('panel:' + p),
+    switchInvTab: t => calls.push('tab:' + t),
+    invoiceDisplayName: () => 'Dana Payer',
+    renderInvoicesList: () => calls.push('render'),
+    document: { getElementById: id => (id === 'invoiceSearchInput' ? box : (id === 'editCustCancelBtn' ? { click: () => calls.push('cancel') } : null)) }
+  };
+  const names = Object.keys(env);
+  const run = new Function(...names, 'let invoiceSearchTerm = "";\n' + src + '\nreturn editCustTabsClick;')(...names.map(n => env[n]));
+  run({ target });
+  check('Open invoice goes to the Invoice List tab, not the last tab used',
+    calls.indexOf('tab:list') !== -1 && calls.indexOf('tab:list') > calls.indexOf('panel:invoices'), calls.join(','));
+  check('and searches for that customer\'s bill', box.value === 'Dana Payer' && calls.indexOf('render') > calls.indexOf('tab:list'), calls.join(','));
+}
+
 console.log('invoice-download: ' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);
