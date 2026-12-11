@@ -8801,7 +8801,7 @@ if (!JSDOM) {
  * trusting a text/regex check that could pass on dead code.
  */
 (function () {
-  const biStart = admin.indexOf('function buildInvoiceDocHtml(member){');
+  const biStart = admin.indexOf('function buildInvoiceDocHtml(member, share){');
   if (biStart === -1) {
     check('invoice-doc', 'buildInvoiceDocHtml found in admin.html', false,
       'renamed or removed — update this test rather than deleting it');
