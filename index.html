@@ -2427,7 +2427,7 @@
                nothing the browser sends can decide what a card is charged. -->
           <div id="invPayChoice" style="display:none; margin-top:18px;">
             <div style="font-weight:700; font-size:14px; margin-bottom:8px;">What would you like to pay today?</div>
-            <button type="button" class="pay-choice" data-scope="arrears" aria-pressed="true" style="display:block; width:100%; text-align:left; background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin-bottom:10px; cursor:pointer; font:inherit;">
+            <button type="button" class="pay-choice" id="payChoiceArrearsBtn" data-scope="arrears" aria-pressed="true" style="display:block; width:100%; text-align:left; background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin-bottom:10px; cursor:pointer; font:inherit;">
               <span style="display:flex; justify-content:space-between; gap:12px; font-weight:700; font-size:15px;"><span id="payChoiceArrearsTitle">Last season</span><span id="payChoiceArrearsAmt">$0</span></span>
               <span id="payChoiceArrearsWhy" style="display:block; margin-top:5px; font-size:13px; line-height:1.5; color:var(--slate);"></span>
             </button>
@@ -2435,6 +2435,11 @@
               <span style="display:flex; justify-content:space-between; gap:12px; font-weight:700; font-size:15px;"><span>Everything owing</span><span id="payChoiceAllAmt">$0</span></span>
               <span id="payChoiceAllWhy" style="display:block; margin-top:5px; font-size:13px; line-height:1.5; color:var(--slate);"></span>
             </button>
+            <!-- ⭐ ONE HOUSE AT A TIME ([[MON-87]]). Addie: "some people share an account but
+                 sometimes they pay for both houses and sometimes they pay seperatley." A button
+                 per house, each charging that house's share as the server worked it out —
+                 still a choice, never a typed amount. Filled by renderPayChoice. -->
+            <div id="payChoiceHouses"></div>
           </div>
           <div id="invArrearsNotice" style="display:none; background:#FFF8E9; border:1px solid #D89F3D; border-radius:12px; padding:14px 16px; margin-top:18px; font-size:14px; line-height:1.55; color:#5A4A1F;"></div>
           <div id="paypalButtonWrap" style="display:none; margin-top:20px;">
@@ -5358,6 +5363,9 @@ function renderCustomerInvoicePage(raw, opts){
        payable now — that notice must be the one that speaks if both could. */
     renderNotBilledYetNotice(record, totalDue, !!(opts && opts.showPriceModalOnLoad));
     renderArrearsNotice(res, totalDue);
+    /* ⭐ A HOUSE ON SOMEBODY ELSE'S ACCOUNT ([[MON-91]]): the server sent only this house, and
+       says which bill a payment for it goes on. */
+    portalAttachedTo = (res && res.attachedTo && res.attachedTo.key && res.attachedTo.houseId) ? res.attachedTo : null;
     renderPayChoice(res, totalDue);
     renderInvoiceBreakdown(record, {
       install: invInstall, removal: invRemoval, changeFees: invChangeFee,
@@ -5478,6 +5486,12 @@ var portalHouses = [];
 function renderPortalHouses(){
   var box = document.getElementById('invHouses');
   if(!box) return;
+  if(typeof portalAttachedTo !== 'undefined' && portalAttachedTo){
+    box.style.display = 'block';
+    box.innerHTML = '<div style="font-weight:700; margin-bottom:4px;">Your house is on a shared account</div>' +
+      '<div style="font-size:13.5px;">This page shows only your house &mdash; what it costs, what has been paid for it and what is left. Paying here pays for your house only.</div>';
+    return;
+  }
   if(!portalHouses || portalHouses.length < 2){ box.style.display = 'none'; return; }
   /* Names, not only addresses. A parent paying for two children's houses could
      read a list of two streets and still not know which of their family was on
@@ -5494,6 +5508,10 @@ function renderPortalHouses(){
                 : (h.scheduledDate ? 'scheduled for ' + escapeHtmlPortal(portalNiceDate(h.scheduledDate)) : 'not scheduled yet'));
       var price = (Number(h.housePrice) || 0) > 0
         ? '<span style="float:right; font-weight:600;">' + fmt(Number(h.housePrice)) + '</span>' : '';
+      /* What this house still owes on its own, when the server sent it ([[MON-87]]). */
+      if(typeof h.houseDue === 'number') price = '<span style="float:right; font-weight:600; text-align:right;">' +
+        fmt(Number(h.houseCharge) || 0) + '<br><span style="font-weight:400; font-size:12px;">' +
+        (centsOf(h.houseDue) > 0 ? fmt(h.houseDue) + ' left to pay' : 'paid') + '</span></span>';
       return '<div style="padding:4px 0; border-top:1px solid #C3D8EC;">' + price +
              '<div style="font-weight:600;">' + escapeHtmlPortal(h.name || 'Name not on file') + label + '</div>' +
              '<div style="opacity:.8;">' + escapeHtmlPortal(h.address || 'address on file') + (state ? ' &mdash; ' + state : '') + '</div>' +   // [[SCH-171]]
@@ -7977,8 +7995,22 @@ var portalPayScope = 'arrears';
 var portalArrearsLeft = 0;
 var portalTotalDue = 0;
 var currentTipPct = 0;
+/* What each house on a shared account owes on its own, from portalInvoice ([[MON-87]]). */
+var portalHouseDues = [];
+/* Set when this sign-in is a house on somebody else's account ([[MON-91]]): {key, houseId}. */
+var portalAttachedTo = null;
+function portalPayHouseId(){
+  return portalPayScope.indexOf('house:') === 0 ? portalPayScope.slice(6) : '';
+}
 function portalPayableNow(){
   if(portalPayScope === 'all') return portalTotalDue;
+  /* Self-contained on purpose: arrears-hold.test.js lifts this function alone. */
+  if(String(portalPayScope).indexOf('house:') === 0){
+    var hid = String(portalPayScope).slice(6);
+    var dues = (typeof portalHouseDues !== 'undefined' && portalHouseDues) || [];
+    var row = dues.filter(function(r){ return r.id === hid; })[0];
+    return row ? Math.min(row.due, portalTotalDue) : portalTotalDue;
+  }
   if(portalArrearsLeft > 0) return Math.min(portalArrearsLeft, portalTotalDue);
   return portalTotalDue;
 }
@@ -7992,6 +8024,33 @@ function renderPayChoice(res, totalDue){
   portalTotalDue = Number(totalDue) || 0;
   portalArrearsLeft = Math.min(Number(rec.arrearsOutstanding) || 0, portalTotalDue);
   portalPayScope = 'arrears';
+  var housesBox = document.getElementById('payChoiceHouses');
+  var arrearsBtn = document.getElementById('payChoiceArrearsBtn');
+  if(housesBox) housesBox.innerHTML = '';
+  if(arrearsBtn) arrearsBtn.style.display = 'block';
+  /* ⭐ PAY FOR ONE HOUSE ([[MON-87]]). Offered only with nothing carried from last season —
+     the server refuses a one-house payment while last season is owed, because last season
+     has to be cleared first and this button must not pretend otherwise. */
+  portalHouseDues = (res && Array.isArray(res.houses) ? res.houses : [])
+    .filter(function(h){ return h && h.id && typeof h.houseDue === 'number'; })
+    .map(function(h){ return { id: h.id, name: h.name || 'This house', due: Number(h.houseDue) || 0 }; });
+  var owingHouses = portalHouseDues.filter(function(r){ return centsOf(r.due) > 0; });
+  if(centsOf(portalArrearsLeft) <= 0 && centsOf(portalTotalDue) > 0 &&
+     portalHouseDues.length > 1 && owingHouses.length > 1 && housesBox){
+    portalPayScope = 'all';
+    if(arrearsBtn) arrearsBtn.style.display = 'none';
+    document.getElementById('payChoiceAllAmt').textContent = fmt(portalTotalDue);
+    document.getElementById('payChoiceAllWhy').textContent = 'Every house on your account, settled in one payment.';
+    housesBox.innerHTML = owingHouses.map(function(r){
+      return '<button type="button" class="pay-choice" data-scope="house:' + escapeHtmlPortal(r.id) + '" aria-pressed="false" style="display:block; width:100%; text-align:left; background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin-top:10px; cursor:pointer; font:inherit;">' +
+        '<span style="display:flex; justify-content:space-between; gap:12px; font-weight:700; font-size:15px;"><span>Just ' + escapeHtmlPortal(r.name) + '</span><span>' + fmt(Math.min(r.due, portalTotalDue)) + '</span></span>' +
+        '<span style="display:block; margin-top:5px; font-size:13px; line-height:1.5; color:var(--slate);">Pays this house only. The other house stays on the account to be paid separately.</span>' +
+        '</button>';
+    }).join('');
+    paintPayChoice();
+    wrap.style.display = 'block';
+    return;
+  }
   if(centsOf(portalArrearsLeft) <= 0 || centsOf(portalTotalDue) <= 0){
     wrap.style.display = 'none';
     return;
@@ -8025,7 +8084,8 @@ function paintPayChoice(){
 document.addEventListener('click', function(e){
   var btn = e.target && e.target.closest ? e.target.closest('#invPayChoice .pay-choice') : null;
   if(!btn) return;
-  portalPayScope = btn.getAttribute('data-scope') === 'all' ? 'all' : 'arrears';
+  var picked = btn.getAttribute('data-scope') || '';
+  portalPayScope = picked === 'all' ? 'all' : (picked.indexOf('house:') === 0 ? picked : 'arrears');
   paintPayChoice();
   currentServiceDue = portalPayableNow();
   /* ⚠ THE TIP FOLLOWS THE AMOUNT. A percentage picked against $1,146 and left
@@ -8301,7 +8361,12 @@ function renderPaypalButtons(){
       // lowercase email for customers without a phone. The Cloud Function
       // treats it as an opaque invoice ID either way.
       var phone = currentPortalPhone || (currentLookupRecord ? currentLookupRecord.phone : '');
-      return createOrderFn({ phone: phone, tipAmount: currentTipAmount, payAll: portalPayScope === 'all' }).then(function(result){
+      /* A one-house payment names the HOUSE, never an amount — the server works out its share ([[MON-87]]). */
+      var orderArgs = { phone: phone, tipAmount: currentTipAmount, payAll: portalPayScope === 'all' };
+      if(portalPayHouseId()) orderArgs.houseId = portalPayHouseId();
+      /* A house on somebody else's account pays its own share of THAT bill ([[MON-91]]). */
+      if(portalAttachedTo){ orderArgs.phone = portalAttachedTo.key; orderArgs.houseId = portalAttachedTo.houseId; orderArgs.payAll = false; }
+      return createOrderFn(orderArgs).then(function(result){
         return result.data.orderID;
       }).catch(function(err){
         if(errEl){ errEl.style.display = 'block'; errEl.textContent = 'Something went wrong starting the payment — please try again or call/text us at (801) 901-0011.'; }
@@ -8314,7 +8379,7 @@ function renderPaypalButtons(){
     },
     onApprove: function(data){
       paypalFlowOpen = false;
-      var phone = currentPortalPhone || (currentLookupRecord ? currentLookupRecord.phone : '');
+      var phone = portalAttachedTo ? portalAttachedTo.key : (currentPortalPhone || (currentLookupRecord ? currentLookupRecord.phone : ''));
       return captureOrderFn({ orderID: data.orderID, phone: phone, tipAmount: currentTipAmount }).then(function(){
         paypalStartsUnpaid = 0;
         /* ⚠ IT USED TO SAY "Paid in Full" AND $0 WHATEVER HAD JUST BEEN PAID, and

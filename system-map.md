@@ -3168,6 +3168,27 @@ Addie: *"look at invoice I'm pretty sure its showing how much we get if everyone
 
 `invoiceCountsThisSeason` / `invShowingEveryone` in admin.html; run-all.js Suite 387.
 
+### One invoice, or one per house — on one account (added 2026-12-11, [[MON-87]], [[MON-88]], [[MON-89]])
+
+Addie: *"if someone has two houses on there account we can send one invoice or send two seperate invoices based on what they want"*, and *"sometimes they pay for both houses and sometimes they pay seperatley. How do we get this to work with pay pal?"*
+
+**The account keeps ONE bill.** Nothing about which invoice a house is filed under changed — `billToPhone` and the phone/email key still group houses exactly as before. What is new is that each house's **share** of that bill can be worked out, and the office can ask for each house to be invoiced for its share.
+
+- **The tick:** Edit Customer › the bill line under the house tabs › **Send each house its own invoice**. Shown only when the bill covers more than one house. It writes `separateInvoices: true` on EVERY house of the bill (any one being true is enough for the 7 PM run), saves the moment it is pressed, and lists each house's balance underneath — naming any house with no email of its own.
+- **Each house's share** is `houseBalances` (js/money.js) and its server twin `houseBalancesServer` (functions/index.js); money-parity.test.js runs both side by side and checks the houses always add up to what the account owes. A house's charge is its House Price, plus any fee line tagged with its `houseId`, plus the $30 join fee if it is the house that joined; anything untagged (last season's balance, a fee with no house) is the paying house's.
+- **What has been paid for each house:** `housePayments.<houseId>` on the invoice, added by a PayPal payment made for one house. Money that names no house — a whole-account payment, Venmo, cash, a deposit typed in — is spread across the houses by what each still owes. ⚠ That spreading rule was put to Addie on a card and was not yet answered when this shipped.
+- **The 7 PM run** (`runInvoiceBatch`): with the tick, it no longer waits for every house — each house is invoiced once its own install is done, for its own share, to its own Email box (the payer's if it has none), with its own invoice number (`…-<customer #>`). The bill itself is still written once for the account. Without the tick, nothing changed.
+- **PayPal:** the member portal offers **Everything owing** and **Just <house>** for each house still owing (`#payChoiceHouses`). A one-house order sends `houseId` — never an amount — and `paypalCreateOrder` charges that house's share as worked out on the server, carrying the house in PayPal's custom_id (`PAY_HOUSE_TAG`) so the capture and the webhook record it under that house. A one-house payment is refused while last season is still owed.
+- **All Customers row** ([[MON-90]]): on a bill covering several houses the invoice cell reads "This house $X" over "N houses: $Y total" (`allCustMultiHouseAmount`); the status pill is still the account's.
+- **A house on somebody else's account** ([[MON-91]]): signing in to the portal, it is answered from the owner's bill cut down to that house (`attachedHouseViewServer`): its own price, paid and left, no other house. Its card payment is a one-house order on the owner's bill (`portalAttachedTo`).
+- **The owner's emails on a ticked account** ([[MON-92]]): a copy of every other house's invoice, and one summary of which houses are paid (`ownerHouseSummaryServer`). The house on the account never gets those.
+- **Download all invoices** ([[MON-86]]): a ticked account is downloaded one page per house whichever option is picked, and its pages are split by `houseBalances` inside `invoiceSharesForBill`, so the printout matches what each house was emailed. Unticked accounts keep the download's own payer-first split.
+- **Split off onto their own account** ([[MON-88]]): on a house joined to a payer by Bill To, this button empties Bill To and presses Save, so the ordinary save carries anything already paid for that house across as a credit (`paidBeforeBillTo`) and rebuilds both bills. ⚠ A house that shares the payer's PHONE is not offered it — its bill IS the payer's document, and changing its phone would move the payer's money with it.
+
+**If a house's invoice shows the wrong amount, check:** whether a fee on the bill carries the right `houseId` (an untagged fee lands on the paying house); whether a payment was made for the whole account (it is spread by what each owes, not given to one house); and whether the tick is on — without it there is one invoice for the account.
+
+`houseBalances` / `houseBalancesServer`, `houseBalancesForBillServer`, `billWantsSeparateServer`, `setSeparateInvoices`, `editCustHouseShares`, `editCustSplitOff`; gates: money-parity.test.js, nightly-invoice.test.js, test/pay-one-house.spec.js.
+
 ## 4. Every Firestore collection, one line each
 
 **Read/written directly by the browser** (staff-authenticated, `request.auth != null`):

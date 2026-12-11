@@ -102,6 +102,60 @@ check('no bill, no split', shares('k', null, houses3) === null);
   check('other charges on the bill are named, not folded into a house price', s[0].otherCharges === 50 && !s[0].feeLine && s[0].housePrice === 400);
 }
 
+/* ---- 1b. An account ticked "Send each house its own invoice" ([[MON-87]]) is split by
+   houseBalances — the rule the 7 PM run emails each house — so the downloaded page and the
+   emailed invoice never disagree. Both lifted from the real files, never re-typed. ---- */
+{
+  const hbSrc = fnOf(money, 'centsOf') + '\n' + fnOf(money, 'houseBalances').replace(/^export\s+/, '');
+  const hb = new Function(hbSrc + '\nreturn houseBalances;')();
+  const sharesHB = new Function('NEW_MEMBER_FEE', 'houseBalances', shareSrc + '\nreturn invoiceSharesForBill;')(30, hb);
+  const pay = H('paul', 490, { separateInvoices: true }), lacey = H('lacey', 315, { separateInvoices: true });
+  // Lacey paid her own house by card ($315); $100 more came in untagged.
+  const inv = { install: 805, deposit: 415, housePayments: { lacey: 315 },
+    changeFees: 30, changeFeeNotes: [{ reason: 'Light change', amount: 30, houseId: 'lacey' }] };
+  const s = sharesHB('k', inv, [pay, lacey]);
+  const rows = hb([{ id: 'paul', price: 490, isPayer: true }, { id: 'lacey', price: 315 }], inv, 30);
+  const t = totals(s);
+  check('a ticked account: the pages still add back up to the bill',
+    t.charged === 835 && t.paid === 415 && t.due === 835 - 415, JSON.stringify(t));
+  check('a ticked account: each page asks for exactly what houseBalances says that house owes',
+    s.every((sh, i) => Math.round(Math.max(0, sh.install + sh.removal + sh.changeFees - sh.credits - sh.deposit) * 100) === Math.round(rows[i].due * 100)),
+    JSON.stringify({ pages: s.map(x => x.install + x.changeFees - x.deposit), rows }));
+  check('a ticked account: a fee written against Lacey\'s house is on Lacey\'s page, not the payer\'s',
+    s[1].changeFees === 30 && s[0].changeFees === 0 && s[1].changeFeeNotes.length === 1);
+  check('a ticked account: the $315 Lacey paid by card for her own house is on her page, not spread over the account',
+    s[1].deposit >= 315 && rows[1].due < 30, JSON.stringify(s[1]));
+  const plain = sharesHB('k', { install: 805, deposit: 415 }, [H('paul', 490), H('lacey', 315)]);
+  check('an unticked account keeps the payer-first split', plain[0].deposit === 415 && plain[1].deposit === 0);
+  const plan = between(admin, 'function invDownloadPlan(separate, everyone){', 'function invDownloadFileName(');
+  check('the download splits a ticked account one page per house even when Together is picked',
+    /const ownInvoices = ordered\.some\(function\(h\)\{ return \(h\.data \|\| \{\}\)\.separateInvoices === true; \}\);/.test(plan)
+      && /if\(\(separate \|\| ownInvoices\) && ordered\.length > 1\)\{/.test(plan));
+}
+
+/* ---- 1c. The All Customers row on a bill covering several houses ([[MON-90]]). Addie read
+   "UNPAID $805.00" on Paul/Jill's row as their price; it was both houses. RUN, not matched. ---- */
+{
+  const hbSrc = fnOf(money, 'centsOf') + '\n' + fnOf(money, 'houseBalances').replace(/^export\s+/, '');
+  const src = hbSrc + '\n' + fnOf(money, 'fmtMoney') + '\n' + fnOf(admin, 'billTotalAmount') + '\n' +
+    fnOf(admin, 'editCustHouseShares') + '\n' + fnOf(admin, 'allCustMultiHouseAmount');
+  const paul = { id: 'paul', data: { name: 'Paul', housePrice: 490 } };
+  const lacey = { id: 'lacey', data: { name: 'Lacey', housePrice: 315, billToPhone: '1' } };
+  const groups = { k: [paul, lacey], solo: [paul] };
+  const fn = new Function('billedHousesFor', 'payerHouseOf', 'NEW_MEMBER_FEE', src + '\nreturn allCustMultiHouseAmount;')(
+    k => groups[k] || [], (k, hs) => hs[0], 30);
+  const inv = { id: 'k', data: { install: 805 } };
+  const out = fn({ inv, item: lacey });
+  check('a two-house bill shows this house\'s own price', /This house \$315\.00/.test(out), out);
+  check('and says it covers two houses, with the total', /2 houses: \$805\.00 total/.test(out), out);
+  check('the payer\'s row shows the payer\'s price, not the total', /This house \$490\.00/.test(fn({ inv, item: paul })));
+  check('a one-house bill is drawn exactly as before', fn({ inv: { id: 'solo', data: { install: 490 } }, item: paul }) === '');
+  const paid = fn({ inv: { id: 'k', data: { install: 805, deposit: 315, housePayments: { lacey: 315 } } }, item: lacey });
+  check('a house paid for on its own says so', /\(paid\)/.test(paid), paid);
+  const cell = between(admin, 'const invCell = r.inv', ': (r.d.billToPhone ?');
+  check('the All Customers invoice cell asks it', /allCustMultiHouseAmount\(r\) \|\|/.test(cell));
+}
+
 /* ---- 2. The printed page for one house's share, RUN through the real document. ---- */
 const biSrc = between(admin, 'function buildInvoiceDocHtml(member, share){', '\nlet invRecipientSearchTerm');
 check('buildInvoiceDocHtml takes a share', biSrc.length > 2000);

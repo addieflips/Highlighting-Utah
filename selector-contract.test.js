@@ -45,6 +45,7 @@ const SPEC_TARGETS = {
   'signed-in-links.spec.js': 'index.html',
   'rsvp-gate-code.spec.js': 'index.html',
   'arrears-portal.spec.js': 'index.html',
+  'pay-one-house.spec.js': 'index.html',
   'not-billed-yet.spec.js': 'index.html',
   'arrears-lock.spec.js': 'index.html',
   'paid-then-rsvp.spec.js': 'index.html',

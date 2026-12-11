@@ -82,6 +82,9 @@ const LIFTED = ['runInvoiceBatch', 'houseIsOnTheBillServer', 'computeInvoiceStat
   'invoiceKeyFor', 'digitsOnly', 'todayStrInDenver', 'tryFirestore', 'invoiceDueDateServer', 'invoiceEmailRowsServer', 'invoiceEmailBlockServer', 'invoiceEmailPlaceServer', 'invoiceEmailNumberServer',
   'invoiceSeasonYearServer', 'endOfFebruaryServer', 'centsOf', 'properNameServer',
   'toMillis', 'logNightlyInvoiceRun',
+  /* [[MON-87]]: the run asks whether the account wants one invoice per house, and each
+     house's share. Lifted, never stubbed — a stub would decide the amount under test. */
+  'sendEmailJsServer', 'ownerHouseSummaryServer', 'billWantsSeparateServer', 'houseBalancesForBillServer', 'houseBalancesServer',
   /* ⚠ ADDED ON THE MERGE OF 2026-10-06, and this is the extraction-list trap for the
      ELEVENTH time this repo has recorded it. The held-bill branch pulled
      `payerHouseOfServer` and these four helpers OUT of runInvoiceBatch's body, so a

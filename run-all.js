@@ -3069,7 +3069,10 @@ check('flow', 'quote is closed when converted to a customer',
    deliberately not byte-identical — what has to match is what the customer reads. */
 {
   const feeLabel = (src) => {
-    const m = /newMemberLine = isNewMember \? \(?'([^']*)'/.exec(src);
+    /* Repointed 2026-12-11 ([[MON-87]]): the server's flag is uNewMember now — on an
+       account sending each house its own invoice the line is decided per house. The label
+       is what this check compares, so the variable's name is matched loosely. */
+    const m = /newMemberLine = (?:isNewMember|uNewMember) \? \(?'([^']*)'/.exec(src);
     return m ? m[1].split('=')[0].trim() : '';
   };
   const office = feeLabel(admin);

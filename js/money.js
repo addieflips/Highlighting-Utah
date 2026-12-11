@@ -240,6 +240,108 @@ export function enrollmentYearOf(createdAt) {
   return null;
 }
 
+/* ⭐ WHAT EACH HOUSE ON ONE ACCOUNT OWES (added 2026-12-11, [[MON-87]]).
+ * Addie: "if someone has two houses on there account we can send one invoice or
+ * send two seperate invoices based on what they want", then "some people share an
+ * account but sometimes they pay for both houses and sometimes they pay seperatley.
+ * How do we get this to work with pay pal?"
+ *
+ * ⭐ THE ACCOUNT STILL HAS ONE BILL, and that is the design. The nightly run, the
+ * portal, PayPal capture and the payer groups all assume one invoice per payer
+ * (MON-32 says so), so nothing is split in the database. This works out, from that
+ * one bill, how much of it is each house's — so a house can be invoiced on its own
+ * and paid for on its own, while "pay for both" still settles the lot.
+ *
+ *   charge  = the house's price, + any fee note carrying its `houseId`, + the join
+ *             fee if it is the house that joined. Anything else on the account
+ *             (last season, a late fee, an untagged fee) is the paying house's.
+ *   paid    = money paid FOR that house (`housePayments[houseId]`, written by a
+ *             pay-for-one-house card payment) and credits carrying its `houseId`,
+ *             plus its share of every other payment and credit — spread in
+ *             proportion to what each house still owes.
+ *
+ * ⚠ THE HOUSES ALWAYS ADD UP TO THE BILL: the dues sum to the account balance
+ * (whole cents, leftovers to the paying house), so the two invoices of a Separate
+ * account can never ask for more, or less, than the account owes.
+ * ⚠ functions/index.js holds `houseBalancesServer`, the same text; money-parity
+ * runs the two side by side. Change one, change the other, one push. */
+export function houseBalances(houses, inv, newMemberFee) {
+  const list = Array.isArray(houses) ? houses.filter(function (h) { return h && h.id; }) : [];
+  if (!list.length) return [];
+  const bill = inv || {};
+  const payer = list.find(function (h) { return h.isPayer; }) || list[0];
+  const byId = {};
+  list.forEach(function (h) { byId[String(h.id)] = { id: String(h.id), charge: centsOf(h.price), tagged: 0 }; });
+  /* 1. Each house's own price, then any fee written down against that house. */
+  const fees = Array.isArray(bill.changeFeeNotes) ? bill.changeFeeNotes : [];
+  let feesTagged = 0;
+  fees.forEach(function (f) {
+    const id = f && f.houseId != null ? String(f.houseId) : '';
+    if (id && byId[id]) { const c = centsOf(f.amount); byId[id].charge += c; feesTagged += c; }
+  });
+  /* 2. The one-time join fee belongs to the house that joined. */
+  let joinFee = 0;
+  if (bill.newMemberFeeApplied) {
+    joinFee = centsOf(newMemberFee);
+    const joiner = list.find(function (h) { return h.newMember; }) || payer;
+    byId[String(joiner.id)].charge += joinFee;
+  }
+  /* 3. Whatever is left of the account's charges (last season, a late fee, an
+        untagged fee, a hand-edited amount) is the paying house's. */
+  const accountCharges = centsOf(bill.install) + centsOf(bill.removal) + centsOf(bill.changeFees);
+  let assigned = 0;
+  list.forEach(function (h) { assigned += byId[String(h.id)].charge; });
+  const rest = accountCharges - assigned;
+  if (rest >= 0) {
+    byId[String(payer.id)].charge += rest;
+  } else {
+    /* The bill says less than the houses add up to: take it off each house in
+       proportion, so the houses still add up to the bill. */
+    let cut = -rest;
+    const base = assigned;
+    list.forEach(function (h, i) {
+      const row = byId[String(h.id)];
+      const share = i === list.length - 1 ? cut : Math.min(cut, Math.round(-rest * row.charge / (base || 1)));
+      row.charge -= share; cut -= share;
+    });
+  }
+  /* 4. Money paid FOR a house (a pay-for-one-house card payment) and credits
+        written against a house go to that house. */
+  const hp = bill.housePayments && typeof bill.housePayments === 'object' ? bill.housePayments : {};
+  Object.keys(hp).forEach(function (id) { if (byId[id]) byId[id].tagged += centsOf(hp[id]); });
+  const credits = Array.isArray(bill.creditNotes) ? bill.creditNotes : [];
+  credits.forEach(function (c) {
+    const id = c && c.houseId != null ? String(c.houseId) : '';
+    if (id && byId[id]) byId[id].tagged += centsOf(c.amount);
+  });
+  let taggedTotal = 0;
+  list.forEach(function (h) { taggedTotal += byId[String(h.id)].tagged; });
+  /* 5. Everything else that has been paid or credited is spread over the houses
+        in proportion to what each still owes. */
+  let loose = Math.max(0, centsOf(bill.deposit) + centsOf(bill.credits) - taggedTotal);
+  const owing = list.map(function (h) { const r = byId[String(h.id)]; return Math.max(0, r.charge - r.tagged); });
+  const owingTotal = owing.reduce(function (s, n) { return s + n; }, 0);
+  const share = list.map(function () { return 0; });
+  if (loose > 0 && owingTotal > 0) {
+    const spend = Math.min(loose, owingTotal);
+    let given = 0;
+    list.forEach(function (h, i) { share[i] = Math.floor(spend * owing[i] / owingTotal); given += share[i]; });
+    /* Leftover cents go to the paying house first, then down the list. */
+    let left = spend - given;
+    const order = list.map(function (h, i) { return i; })
+      .sort(function (a, b) { return (list[b] === payer) - (list[a] === payer); });
+    for (let k = 0; left > 0 && k < order.length * 2; k++) {
+      const i = order[k % order.length];
+      if (share[i] < owing[i]) { share[i]++; left--; }
+    }
+  }
+  return list.map(function (h, i) {
+    const r = byId[String(h.id)];
+    const due = Math.max(0, owing[i] - share[i]);
+    return { id: r.id, charge: r.charge / 100, paid: (r.charge - due) / 100, due: due / 100 };
+  });
+}
+
 /* Which invoice document a customer belongs to. Phone digits if they have a
  * phone, otherwise their lowercased email.
  *

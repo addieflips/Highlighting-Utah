@@ -3692,7 +3692,7 @@
             <h3>Download everyone's invoices</h3>
             <p style="font-size:13px;">One invoice per bill for this season, each its own file in a .zip so you can attach it to that customer's email, plus one file with every invoice to print at once. Open any of them and press Print &rarr; Save as PDF for a PDF. <strong>Nothing is emailed and nothing on any record changes.</strong></p>
             <p style="font-size:13px; margin:12px 0 6px; font-weight:700;">Houses that share an account</p>
-            <label style="display:flex; align-items:flex-start; gap:8px; font-size:13px; margin-bottom:6px;"><input type="radio" name="invDownloadShared" value="together" checked style="width:auto; margin-top:3px;"> <span><strong>Together</strong> &mdash; one invoice for the account, listing every house on it (what the payer's invoice shows today)</span></label>
+            <label style="display:flex; align-items:flex-start; gap:8px; font-size:13px; margin-bottom:6px;"><input type="radio" name="invDownloadShared" value="together" checked style="width:auto; margin-top:3px;"> <span><strong>Together</strong> &mdash; one invoice for the account, listing every house on it (what the payer's invoice shows today). An account ticked <em>Send each house its own invoice</em> is still one page per house.</span></label>
             <label style="display:flex; align-items:flex-start; gap:8px; font-size:13px; margin-bottom:10px;"><input type="radio" name="invDownloadShared" value="separate" style="width:auto; margin-top:3px;"> <span><strong>Separate</strong> &mdash; one invoice per house, each with its own price. The account's fees sit on the payer's invoice, and payments and credits are used up house by house starting with the payer's, so the invoices add up to the account's bill.</span></label>
             <label style="display:flex; align-items:center; gap:6px; font-size:13px; margin-bottom:12px;"><input type="checkbox" id="invDownloadEveryone" style="width:auto;"> Everyone (RSVP'd or not) &mdash; otherwise only bills with somebody on them who RSVP'd yes or paid this season, the same as the Invoice List</label>
             <button type="button" class="btn btn-gold" id="invDownloadAllBtn">Download invoices</button>
@@ -7258,7 +7258,11 @@ import {
   LATE_FEE_KIND, LATE_FEE_PAID_SOMETHING, LATE_FEE_PAID_NOTHING, lateFeeAmount,
   /* The set-up fee. One number, shared with the server through
      money-parity.test.js — see its note in js/money.js. */
-  NEW_MEMBER_FEE
+  NEW_MEMBER_FEE,
+  /* ⭐ EACH HOUSE'S SHARE OF ONE ACCOUNT ([[MON-87]]) — what a house owes on its own when
+     the account is sent an invoice per house. The 7 PM run and PayPal use the server twin;
+     money-parity.test.js holds the two identical. */
+  houseBalances
 } from './js/money.js';
 import { fetchPano as rmFetchPano, cameraHeight as rmDepthCameraHeight } from './js/svdepth.js';
 /* ⭐ WIRED 2026-09-09, AFTER EIGHTEEN DAYS PARKED. js/grid.js has been on main and
@@ -9162,13 +9166,15 @@ function feeWaiveUpdates(inv, key){ return ledgerWaiveUpdates(inv, 'fee', key); 
  * ⚠ AND IT REPORTS RATHER THAN THROWS. A failed fee must not undo a save that already
  * worked: the customer record is written by the time this runs, and the office is told to add
  * it by hand. */
-async function addLightChangeFeeToInvoice(feeKey, change){
+async function addLightChangeFeeToInvoice(feeKey, change, houseId){
   if(!feeKey || !change || !(change.feeAmount > 0)) return false;
   const fSnap = await getDoc(doc(db,'invoices', feeKey));
   const fData = fSnap.exists() ? fSnap.data() : {};
   const feeNotes = (Array.isArray(fData.changeFeeNotes) ? fData.changeFeeNotes : [])
-    .concat([{amount: change.feeAmount, reason: change.feeReason,
-              date: new Date().toISOString()}]);
+    /* Tagged with the house it is for, so an account sent an invoice per house puts the
+       $30 on THAT house's invoice ([[MON-87]]). Untagged it falls to the paying house. */
+    .concat([Object.assign({amount: change.feeAmount, reason: change.feeReason,
+              date: new Date().toISOString()}, houseId ? {houseId: houseId} : {})]);
   const feeTotal = (Number(fData.changeFees) || 0) + change.feeAmount;
   /* setDoc+merge rather than updateDoc: the invoice document may not exist yet, and
      updateDoc throws on one that does not. */
@@ -25684,6 +25690,48 @@ function invoiceSharesForBill(key, inv, orderedHouses){
     const wholeOnPayer = i === 0 && residual >= 0 && sh.credits === num(inv.credits) && notes.length;
     sh.creditNotes = wholeOnPayer ? notes : [{reason: 'Credit on the account', amount: sh.credits}];
   });
+  /* ⭐ AN ACCOUNT TICKED "Send each house its own invoice", OR ONE WHERE A HOUSE HAS BEEN PAID
+     FOR ON ITS OWN, IS SPLIT BY houseBalances ([[MON-87]]) — the same rule the 7 PM run emails
+     each house, the portal's "Just this house" button and Edit Customer's share line all use.
+     A downloaded page saying one amount while the emailed invoice said another is the one
+     thing this must never do. Every other account keeps the payer-first split above, which is
+     a choice about a printout and bills nobody differently.
+     ⚠ THE PAGES STILL ADD BACK UP TO THE BILL: houseBalances' charges sum to the account's, and
+     any money it could not place (an overpayment) stays on the payer's page. */
+  const ticked = houses.some(function(h){ return (h.data || {}).separateInvoices === true; });
+  const hp = inv.housePayments && typeof inv.housePayments === 'object' ? Object.keys(inv.housePayments) : [];
+  if((ticked || hp.length) && typeof houseBalances === 'function'){
+    const rows = houseBalances(houses.map(function(h, i){
+      const hd = h.data || {};
+      return { id: h.id, price: num(hd.housePrice), isPayer: i === 0,
+        newMember: hd.chargeNewMemberFee === true && !hd.referredByCustomerId };
+    }), inv, NEW_MEMBER_FEE);
+    const allNotes = Array.isArray(inv.changeFeeNotes) ? inv.changeFeeNotes : [];
+    let creditLeft = num(inv.credits), payLeft = num(inv.deposit);
+    shares.forEach(function(sh, i){
+      const row = rows[i] || {charge: 0, paid: 0};
+      const hid = String(houses[i].id);
+      const mine = allNotes.filter(function(f){ return f && (f.houseId != null ? String(f.houseId) === hid : i === 0); });
+      sh.changeFeeNotes = mine;
+      sh.changeFees = i === 0 ? Math.max(0, num(inv.changeFees) - allNotes.filter(function(f){ return f && f.houseId != null && String(f.houseId) !== hid; }).reduce(function(a, f){ return a + num(f.amount); }, 0))
+        : mine.reduce(function(a, f){ return a + num(f.amount); }, 0);
+      sh.removal = i === 0 ? num(inv.removal) : 0;
+      sh.install = Math.round((row.charge - sh.removal - sh.changeFees) * 100) / 100;
+      const extra = Math.round((sh.install - prices[i]) * 100) / 100;
+      sh.housePrice = extra < 0 ? sh.install : prices[i];
+      sh.feeLine = extra > 0 && extra === NEW_MEMBER_FEE;
+      sh.otherCharges = extra > 0 && !sh.feeLine ? extra : 0;
+      const c = Math.max(0, Math.min(creditLeft, row.paid));
+      creditLeft -= c;
+      const p = Math.max(0, Math.min(payLeft, row.paid - c));
+      payLeft -= p;
+      sh.credits = c; sh.deposit = p;
+      sh.creditNotes = c ? [{reason: 'Credit on the account', amount: c}] : [];
+    });
+    shares[0].credits += creditLeft;
+    shares[0].deposit += payLeft;
+    if(creditLeft && !shares[0].creditNotes.length) shares[0].creditNotes = [{reason: 'Credit on the account', amount: shares[0].credits}];
+  }
   return shares;
 }
 /* Which bills, and the page(s) each becomes. `separate` decides shared accounts. */
@@ -25699,7 +25747,11 @@ function invDownloadPlan(separate, everyone){
     if(!houses.length) return;
     const ordered = invDownloadOrder(item.id, houses);
     const payer = payerHouseOf(item.id, houses);
-    if(separate && ordered.length > 1){
+    /* An account ticked "Send each house its own invoice" ([[MON-87]]) is downloaded one page
+       per house whichever option is picked — that is how it is billed, and a combined page
+       for it would be an invoice nobody was sent. */
+    const ownInvoices = ordered.some(function(h){ return (h.data || {}).separateInvoices === true; });
+    if((separate || ownInvoices) && ordered.length > 1){
       const shares = invoiceSharesForBill(item.id, inv, ordered);
       ordered.forEach(function(h, i){ pages.push({member: h, share: shares[i], key: item.id}); });
       return;
@@ -57164,7 +57216,7 @@ function attachAddressRowHandlers(container){
            save reporting success about something that did not happen. */
         if(hdChange.feeAmount > 0 && !hdWaived && hdChange.feeDestination === 'invoice'){
           try{
-            await addLightChangeFeeToInvoice(custInvoiceKey(Object.assign({}, existingCust, updates)), hdChange);
+            await addLightChangeFeeToInvoice(custInvoiceKey(Object.assign({}, existingCust, updates)), hdChange, id);
           }catch(e){
             console.error('Light-change fee could not be added to the invoice', e);
             toast('Saved — but the $30 light-change fee could not be added to their invoice. Add it by hand.');
@@ -63471,7 +63523,7 @@ async function whAddRequestToCustomer(linked, kind, pattern, wireColor, qty){
      success about something that did not happen. */
   if(change && change.feeAmount > 0 && !waived && change.feeDestination === 'invoice'){
     try{
-      await addLightChangeFeeToInvoice(custInvoiceKey(Object.assign({}, d, updates)), change);
+      await addLightChangeFeeToInvoice(custInvoiceKey(Object.assign({}, d, updates)), change, linked.id);
     } catch(e){
       console.error('Light-change fee could not be added to the invoice', e);
       toast('Added — but the $30 light-change fee could not be added to their invoice. Add it by hand.');
@@ -64830,6 +64882,25 @@ function allCustFixCell(id, d){
   }
   return html;
 }
+/* ⭐ A BILL COVERING SEVERAL HOUSES SAYS SO ON THE ROW (2026-12-11, [[MON-90]]). Addie, on
+   Paul/Jill Beckstead reading UNPAID $805.00: "this is very misleading. There are two
+   accounts on the account and this is the total for the two houses combined... just show
+   both prices and maybe a total". The row now reads "This house $490" over "2 houses: $805 total", the
+   house's own share from houseBalances (the same split the per-house invoices use), and the
+   account total beside it. A one-house bill returns '' and the row is drawn as before.
+   ⚠ THE STATUS PILL IS STILL THE ACCOUNT'S — it is one bill, and a pill that said Paid for
+   one house while the account owed would be the opposite lie. */
+function allCustMultiHouseAmount(r){
+  if(!r || !r.inv) return '';
+  const billed = billedHousesFor(r.inv.id) || [];
+  if(billed.length < 2) return '';
+  const rows = editCustHouseShares(r.inv.id, r.inv.data, billed);
+  const mine = rows.find(function(x){ return x.id === r.item.id; });
+  const total = billTotalAmount(r.inv.data);
+  /* Two short lines, because the column is narrow: this house, then the account. */
+  const own = mine ? 'This house '+fmtMoney(mine.charge)+(mine.due <= 0 && mine.charge > 0 ? ' (paid)' : '')+'<br>' : '';
+  return own+billed.length+' houses: '+fmtMoney(total)+' total';
+}
 function renderAllCustomersTable(){
   const body = document.getElementById('allCustTableBody');
   if(!body) return;
@@ -64970,6 +65041,9 @@ function renderAllCustomersTable(){
   });
   document.getElementById('allCustCount').textContent = rows.length + ' customer' + (rows.length===1?'':'s') + ' shown.';
   if(!rows.length){ body.innerHTML = '<tr><td colspan="9" style="padding:16px; color:var(--slate);">No customers match this view.</td></tr>'; return; }
+  /* One billing grouping for the whole draw — allCustMultiHouseAmount asks it per row. */
+  billingGroupsMemo.depth++;
+  try{
   body.innerHTML = rows.map(function(r){
     /* Only look this up when there IS a bill-to. This used to run for every
        row whether or not the field was set — and when it was empty it compared
@@ -64979,7 +65053,7 @@ function renderAllCustomersTable(){
     const billToDigits = (r.d.billToPhone||'').replace(/\D/g,'');
     const billedElsewhere = billToDigits ? custByPhoneDigits.get(billToDigits) : null;
     const invCell = r.inv
-      ? '<span class="status-pill '+statusClass(r.invStatus)+'">'+r.invStatus+arrearsBadgeSuffix(r.inv.data)+'</span><br><span style="font-size:11.5px; color:var(--slate);">'+(r.invStatus==='Partial Payment' ? 'Paid '+fmtMoney(r.inv.data.deposit||0)+' &middot; Bal '+fmtMoney(balanceDueAmount(r.inv.data)) : fmtMoney(billTotalAmount(r.inv.data)))+'</span>'
+      ? '<span class="status-pill '+statusClass(r.invStatus)+'">'+r.invStatus+arrearsBadgeSuffix(r.inv.data)+'</span><br><span style="font-size:11.5px; color:var(--slate);">'+(allCustMultiHouseAmount(r) || (r.invStatus==='Partial Payment' ? 'Paid '+fmtMoney(r.inv.data.deposit||0)+' &middot; Bal '+fmtMoney(balanceDueAmount(r.inv.data)) : fmtMoney(billTotalAmount(r.inv.data))))+'</span>'
       : (r.d.billToPhone ? '<span style="color:var(--slate); font-size:12px;">Billed to '+esc((billedElsewhere && billedElsewhere.data.name) || r.d.billToPhone)+'</span>' : '<span style="color:var(--slate); font-size:12px;">No invoice</span>');
     /* ⚠ THE EFFECTIVE STATUS, NOT THE STORED FIELD — fixed 2026-08-27 while adding
        the badge below, because the badge would otherwise have sat on a row already
@@ -65148,6 +65222,10 @@ function renderAllCustomersTable(){
       '<td style="padding:8px 10px; white-space:nowrap;"><button type="button" class="icon-btn" data-editcust="'+r.item.id+'" title="Edit Personal Info">'+editIcon()+'</button>'+allCustFixCell(r.item.id, r.d)+'</td>'+
     '</tr>';
   }).join('');
+  } finally {
+    billingGroupsMemo.depth--;
+    if(!billingGroupsMemo.depth){ billingGroupsMemo.arr = null; billingGroupsMemo.groups = null; }
+  }
   body.querySelectorAll('[data-editcust]').forEach(function(btn){
     btn.addEventListener('click', function(){
       openEditCustomerModal(btn.dataset.editcust);
@@ -65562,6 +65640,9 @@ function editCustSnapshot(){
   if(!popup) return '';
   return JSON.stringify(Array.from(popup.querySelectorAll('input, select, textarea')).map(function(el){
     if(el.type === 'file') return '';
+    /* The one-invoice-or-one-per-house tick saves the moment it is pressed, so it is never
+       an unsaved change ([[MON-87]]). */
+    if(el.dataset && el.dataset.ectseparate !== undefined) return '';
     if(el.type === 'checkbox' || el.type === 'radio') return el.checked ? '1' : '0';
     return String(el.value == null ? '' : el.value);
   }));
@@ -65633,6 +65714,77 @@ function editCustHouseholdHouses(key){
    pushed back next year than they should still be charged." */
 function editCustTabNotBilled(d){
   return !houseIsOnTheBill(d);
+}
+/* What each house on this bill owes on its own, named — the figures each house's own
+   invoice will ask for. The same input shape the server builds in houseBalancesForBillServer,
+   so the office and the 7 PM run cannot disagree about a house's share. */
+function editCustHouseShares(key, invData, billed){
+  const list = billed || [];
+  if(!list.length || !invData) return [];
+  const payer = payerHouseOf(key, list);
+  const rows = houseBalances(list.map(function(h){
+    const hd = h.data || {};
+    return { id: h.id, price: Number(hd.housePrice) || 0,
+      isPayer: !!payer && h.id === payer.id,
+      newMember: hd.chargeNewMemberFee === true && !hd.referredByCustomerId };
+  }), invData, NEW_MEMBER_FEE);
+  return rows.map(function(r){
+    const h = list.find(function(x){ return x.id === r.id; });
+    const hd = (h && h.data) || {};
+    return Object.assign({ name: hd.name || '(no name)', email: String(hd.email || '').trim() }, r);
+  });
+}
+/* Write the per-house tick on EVERY house of the bill, like the by-hand tick: the 7 PM run
+   asks whether ANY house wants it, so a tick on the payer alone would still be read, but a
+   house later unticked on its own would leave the others disagreeing with the screen. */
+async function setSeparateInvoices(key, on, box){
+  const houses = billedHousesFor(key);
+  if(houses.length < 2){
+    if(box) box.checked = false;
+    toast('Only one house is on this bill, so there is only one invoice to send.');
+    return false;
+  }
+  try{
+    for(const h of houses){ await updateDoc(doc(db,'jobAddresses', h.id), { separateInvoices: on }); }
+  }catch(err){
+    console.error('Could not save the separate-invoices tick:', err);
+    if(box) box.checked = !on;
+    toast('Could not save that — ' + ((err && err.message) || err));
+    return false;
+  }
+  houses.forEach(function(h){
+    const live = jobAddresses.find(function(a){ return a.id === h.id; });
+    if(live && live.data) live.data.separateInvoices = on;
+  });
+  toast(on ? 'Each house on this bill will get its own invoice from the 7 PM run.'
+           : 'This bill goes back to one invoice for every house on it.');
+  logActivity(on ? 'Set a bill to one invoice per house' : 'Set a bill back to one combined invoice', 'invoices', key);
+  editCustRenderHouseTabs();
+  return true;
+}
+/* Split the house on screen off the bill it is on ([[MON-88]]). Says whose bill it leaves
+   and where their own invoice will go, then empties Bill To and saves through the form —
+   never a write path of its own, which would be the copy that forgets to carry the money. */
+function editCustSplitOff(){
+  const item = (jobAddresses || []).find(function(a){ return a.id === editCustomerId; });
+  if(!item) return;
+  const d = item.data || {};
+  const key = editCustBillKey(d);
+  const payer = key ? payerHouseOf(key, billedHousesFor(d)) : null;
+  const who = d.name || 'This house';
+  const from = (payer && payer.data && payer.data.name) || 'the payer';
+  const emailBox = document.getElementById('editCustEmail');
+  const email = String((emailBox && emailBox.value) || '').trim();
+  const ok = confirm('Take ' + who + ' off ' + from + '’s bill and give them their own account?\n\n' +
+    'Anything already paid for ' + who + ' on the shared bill moves with them as a credit.\n\n' +
+    (email ? 'Their own invoice will go to ' + email + '.'
+           : 'There is no email in their Email box yet — add one first or their invoice cannot be emailed.') +
+    '\n\nThis saves the form now.');
+  if(!ok) return;
+  const billTo = document.getElementById('editCustBillTo');
+  if(billTo) billTo.value = '';
+  const save = document.getElementById('editCustSaveBtn');
+  if(save) save.click();
 }
 function editCustRenderHouseTabs(){
   const wrap = document.getElementById('editCustHouseTabs');
@@ -65735,6 +65887,32 @@ function editCustRenderHouseTabs(){
     bits.push(sittingOut
       ? 'covering <strong>' + billedCount + ' houses</strong>, ' + sittingOut + ' not billed'
       : 'covering <strong>' + houses.length + ' houses</strong>');
+  }
+  /* ⭐ ONE INVOICE OR ONE PER HOUSE ([[MON-87]]). Addie: "We should have a tick that they
+     want the seperate invoices or together invoices." Only offered where the bill really
+     covers more than one house — on a single house the question has no second answer. */
+  const billed = key ? billedHousesFor(d) : [];
+  if(billed.length > 1 && !inRequote){
+    const separate = billed.some(function(h){ return (h.data || {}).separateInvoices === true; });
+    bits.push('<label style="display:inline-flex; align-items:center; gap:5px; cursor:pointer;">' +
+      '<input type="checkbox" data-ectseparate="' + esc(key) + '"' + (separate ? ' checked' : '') + '> ' +
+      'Send each house its own invoice</label>');
+    if(separate && inv){
+      bits.push('<span style="flex-basis:100%; color:var(--slate); font-size:12px;">' +
+        editCustHouseShares(key, inv.data, billed).map(function(r){
+          return esc(r.name) + ' owes <strong>' + fmtMoney(r.due) + '</strong>' +
+            (r.email ? '' : ' <span style="color:#b45309;">(no email — goes to the payer)</span>');
+        }).join(' · ') + '</span>');
+    }
+  }
+  /* ⭐ TAKE THEM OFF SOMEBODY ELSE'S BILL ([[MON-88]]). Addie: "Can we also make an option
+     were we can seperate the accounts in case the people stop paying for the other person."
+     Offered on a house joined to a payer by Bill To. It clears that box and presses this
+     form's own Save, so the move goes through the one save that already carries a payment
+     made on the shared bill across (paidBeforeBillTo) and rebuilds both bills. */
+  if(d.billToPhone && payer && payer.id !== editCustomerId && !inRequote){
+    bits.push('<button type="button" class="btn btn-outline btn-sm" data-ectsplit="1"' +
+      ' style="padding:2px 10px; font-size:11.5px;">Split off onto their own account</button>');
   }
   if(key){
     bits.push('<button type="button" class="btn btn-outline btn-sm" data-ectinvoice="' + esc(key) +
@@ -66068,6 +66246,10 @@ function editCustSwitchHouse(id){
 function editCustTabsClick(e){
   const tab = e.target.closest && e.target.closest('[data-ecthouse]');
   if(tab){ editCustSwitchHouse(tab.dataset.ecthouse); return; }
+  const split = e.target.closest && e.target.closest('[data-ectsplit]');
+  if(split){ editCustSplitOff(); return; }
+  const sep = e.target.closest && e.target.closest('[data-ectseparate]');
+  if(sep && e.target === sep){ setSeparateInvoices(sep.dataset.ectseparate, sep.checked, sep); return; }
   const openInv = e.target.closest && e.target.closest('[data-ectinvoice]');
   if(openInv){
     /* Leaving the form open behind the Invoices panel would put two editors on
@@ -69571,7 +69753,7 @@ document.getElementById('editCustSaveBtn').addEventListener('click', async funct
         /* ⭐ ONE WRITER, shared with the All Customers panel ([[MON-78]]). It re-reads the
            invoice itself, for the no-transaction reason spelled out above. */
         await addLightChangeFeeToInvoice(
-          custInvoiceKey(Object.assign({}, item.data, addrUpdates)), lightChange);
+          custInvoiceKey(Object.assign({}, item.data, addrUpdates)), lightChange, item.id);
       }catch(e){
         console.error('Light-change fee could not be added to the invoice', e);
         toast('Saved — but the $30 light-change fee could not be added to their invoice. Add it by hand.');

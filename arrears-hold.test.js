@@ -1201,7 +1201,9 @@ function seasonResetWrite() {
       return at === -1 ? '' : site.slice(at, site.indexOf('\n}', at) + 2);
     };
     const pay = new Function('document', [
-      'var portalPayScope="arrears", portalArrearsLeft=0, portalTotalDue=0;',
+      'var portalPayScope="arrears", portalArrearsLeft=0, portalTotalDue=0, portalHouseDues=[];',
+      /* Lifted, not stubbed ([[MON-87]]): the payable figure now asks which house is picked. */
+      liftSite('portalPayHouseId'), 'function escapeHtmlPortal(s){return String(s==null?"":s);}',
       'function centsOf(n){return Math.round(((Number(n)||0)+Number.EPSILON)*100);}',
       'function fmt(n){return "$"+(Number(n)||0).toFixed(2);}',
       liftSite('portalPayableNow'), liftSite('renderPayChoice'), liftSite('paintPayChoice'),
@@ -1278,8 +1280,11 @@ function seasonResetWrite() {
 
   /* Every control that changes what will be charged has to trigger it — fixing only
      the one Addie hit would leave the identical bug behind the tip buttons. */
+  /* Sliced to the next real anchor rather than a fixed 1800 characters (CLAUDE.md §7):
+     the handler grew a line for the per-house choice ([[MON-87]]) and the window cut off
+     the very call this checks. */
   const choiceHandler = site.slice(site.indexOf("closest('#invPayChoice .pay-choice')"),
-                                   site.indexOf("closest('#invPayChoice .pay-choice')") + 1800);
+                                   site.indexOf('function paypalAvailable()'));
   check('changing what you are paying for takes the buttons down',
     /resetPaypalButtons\(\)/.test(choiceHandler),
     'this is the bug she reported');
@@ -1464,7 +1469,7 @@ function seasonResetWrite() {
      money-parity already holds identical to the server's copy — so this runs the
      real rule rather than a fixture that would agree with itself. */
   const splitPayment = new Function('inv', 'capturedAmount', 'arrearsOutstandingServer', 'centsOf',
-    'let serviceAmount = capturedAmount; let tip = 0;\n' + splitSrc +
+    'let serviceAmount = capturedAmount; let tip = 0; let houseRow = null;\n' + splitSrc +
     '\nreturn { serviceAmount: serviceAmount, tip: tip };');
   function split(inv, captured) {
     return splitPayment(inv, captured, money.arrearsOutstanding, money.centsOf);
@@ -1521,8 +1526,10 @@ function seasonResetWrite() {
 
   /* ---- the choice itself ---- */
   check('the customer can now choose the whole balance instead',
-    /const payingLastSeason = arrearsLeft > 0 && !payAll;/.test(createOrder) &&
-    /const \{ phone, tipAmount, payAll \}/.test(createOrder),
+    /* Repointed 2026-12-11 ([[MON-87]]): a pay-for-one-house order is a third choice and
+       is refused outright while last season is owed, so it never reaches this line. */
+    /const payingLastSeason = arrearsLeft > 0 && !payAll( && !houseId)?;/.test(createOrder) &&
+    /const \{ phone, tipAmount, payAll(, houseId)? \}/.test(createOrder),
     'her words: "2 button options for last year and full payment"');
   check('and the choice arrives as a flag, never as an amount',
     !/Number\(request\.data[^)]*amount/i.test(createOrder) &&

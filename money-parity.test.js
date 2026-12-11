@@ -587,7 +587,10 @@ const SITES = [
   { label: 'functions/index.js  nightly invoice email "amount due"',
     src: 'fns', kind: 'balance', input: 'inv', result: 'amountDue',
     locator: '        const changeFeesTotal = Number(inv.changeFees) || 0;',
-    startAt: 'const changeFeesTotal =' },
+    startAt: 'const changeFeesTotal =',
+    /* A combined account's email: no single house's share in play ([[MON-87]]). The
+       per-house figures come from houseBalancesServer, swept on its own below. */
+    prelude: 'var uBal = null;' },
 
   // ---- index.html (the member portal) ----------------------------------
   { label: 'index.html  member portal balance - WHAT THE CUSTOMER SEES',
@@ -614,7 +617,7 @@ for (const s of SITES) {
          function lifted in beside it, never a stub — a stub would decide the very
          amount being compared. */
       else fn = amountFn(slice, s.input, s.returnExpr || s.result,
-        /\bbalanceDueAmount\(/.test(slice) ? balanceDueSrc : '');
+        (/\bbalanceDueAmount\(/.test(slice) ? balanceDueSrc : '') + (s.prelude ? '\n' + s.prelude : ''));
     }
   } catch (e) { why = e.message; }
   check('lifted ' + s.label, !!fn,
@@ -1135,6 +1138,68 @@ check('the portal balance is cent-rounded the way the office copy is',
       serverLate({ deposit: 0, credits: 500 }) === 40,
       'a credit is the office deciding money is not owed, not the customer sending ' +
       'any — counting one here would let an office discount buy the cheaper fee');
+  }
+}
+
+// ---------------------------------------------------------------------------
+/* ⭐ EACH HOUSE'S SHARE OF ONE ACCOUNT ([[MON-87]]). houseBalances (js/money.js) and
+ * houseBalancesServer (functions/index.js) decide what a house on a shared account owes
+ * on its own — the figure its own invoice asks for and its own PayPal button charges.
+ * Run side by side over many bills, and checked to be RIGHT: the houses always add up
+ * to the account's balance, money paid for one house lands on that house, and nothing
+ * is ever owed below $0. */
+{
+  console.log('\n--- each house\'s share of a shared account ---');
+  const cHB = extractFn(moneySrc, 'houseBalances');
+  const sHB = extractFn(fnsSrc, 'houseBalancesServer');
+  check('found houseBalances in js/money.js', !!cHB);
+  check('found houseBalancesServer in functions/index.js', !!sHB);
+  if (cHB && sHB) {
+    const norm = t => t.replace(/^function \w+/, 'function F').replace(/\s+/g, ' ');
+    check('the two copies are the same text', norm(cHB) === norm(sHB),
+      'change one, change the other, in the same push');
+    const cFn = compile([clientCentsSrc, cHB], 'houseBalances');
+    const sFn = compile([serverCentsSrc, sHB], 'houseBalancesServer');
+    let bad = '', sumBad = '', negBad = '';
+    const PRICES = [[490, 315], [250, 250, 400], [0, 300], [700]];
+    const DEPS = [0, 1, 99.99, 315, 400, 805, 2000];
+    const CREDS = [0, 25];
+    PRICES.forEach(function (prices) {
+      DEPS.forEach(function (deposit) {
+        CREDS.forEach(function (credits) {
+          [false, true].forEach(function (joined) {
+            [0, 30].forEach(function (extraFee) {
+              const houses = prices.map(function (p, i) { return { id: 'h' + i, price: p, isPayer: i === 0, newMember: joined && i === prices.length - 1 }; });
+              const sum = prices.reduce((a, b) => a + b, 0);
+              const inv = { install: sum + (joined ? 30 : 0), removal: 0, changeFees: extraFee,
+                changeFeeNotes: extraFee ? [{ amount: extraFee, houseId: 'h' + (prices.length - 1) }] : [],
+                deposit, credits, newMemberFeeApplied: joined,
+                housePayments: deposit >= 315 && prices.length > 1 ? { h1: Math.min(deposit, prices[1]) } : {} };
+              const a = cFn(houses, inv, 30), b = sFn(houses, inv, 30);
+              if (JSON.stringify(a) !== JSON.stringify(b)) bad = bad || JSON.stringify({ prices, deposit, credits, joined, extraFee });
+              const balance = Math.max(0, Math.round((sum + (joined ? 30 : 0) + extraFee - deposit - credits) * 100));
+              const dueSum = Math.round(a.reduce((t, r) => t + r.due, 0) * 100);
+              if (dueSum !== balance) sumBad = sumBad || (JSON.stringify({ prices, deposit, credits, joined, extraFee }) + ' houses ' + dueSum + ' vs bill ' + balance);
+              if (a.some(r => r.due < 0 || r.paid < 0)) negBad = negBad || JSON.stringify({ prices, deposit, credits });
+            });
+          });
+        });
+      });
+    });
+    check('the two copies give the same share for every bill', !bad, bad ? 'first disagreement: ' + bad : '');
+    check('the houses always add up to what the account owes', !sumBad, sumBad);
+    check('no house is ever owed or credited below $0', !negBad, negBad);
+    const two = [{ id: 'a', price: 490, isPayer: true }, { id: 'b', price: 315 }];
+    const paidB = cFn(two, { install: 805, deposit: 315, housePayments: { b: 315 } }, 30);
+    check('money paid for one house clears that house and leaves the other owing',
+      paidB[0].due === 490 && paidB[1].due === 0, JSON.stringify(paidB));
+    const loose = cFn(two, { install: 805, deposit: 805 }, 30);
+    check('paying the whole account clears every house', loose.every(r => r.due === 0), JSON.stringify(loose));
+    const joinFee = cFn([{ id: 'a', price: 490, isPayer: true }, { id: 'b', price: 315, newMember: true }],
+      { install: 835, newMemberFeeApplied: true }, 30);
+    check('the join fee is on the house that joined', joinFee[1].charge === 345 && joinFee[0].charge === 490, JSON.stringify(joinFee));
+    const lastSeason = cFn(two, { install: 805, changeFees: 200, changeFeeNotes: [{ amount: 200, kind: 'arrears' }] }, 30);
+    check('an untagged charge (last season) is the paying house\'s', lastSeason[0].charge === 690 && lastSeason[1].charge === 315, JSON.stringify(lastSeason));
   }
 }
 

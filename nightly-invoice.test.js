@@ -84,7 +84,9 @@ const LIFTED = ['runInvoiceBatch', 'houseIsOnTheBillServer', 'computeInvoiceStat
      had never heard of, so the gate died on a bare `NIGHTLY_UNPAID_TEMPLATE is not
      defined` and reported it as the September crash. Run the whole suite after a
      merge, not just the checks you wrote. */
-  'nightlyInvoiceTemplateNameServer'];
+  'nightlyInvoiceTemplateNameServer',
+  /* [[MON-87]] — an account can ask for one invoice per house. */
+  'houseBalancesServer', 'sendEmailJsServer', 'ownerHouseSummaryServer', 'billWantsSeparateServer', 'houseBalancesForBillServer'];
 const missing = LIFTED.filter(n => !lift(n));
 check('every rule the run depends on could be lifted out of the server',
   missing.length === 0,
@@ -916,6 +918,117 @@ const notesRaised = db => db.writes.filter(w => w.col === 'messages').map(w => w
         'a typo in the template editor is the commonest way this happens, and it is the ' +
         'case a list of known tokens would miss');
     }
+  }
+
+  /* =====================================================================
+     ONE INVOICE PER HOUSE ([[MON-87]], [[MON-89]]). Addie: "if someone has two houses on
+     there account we can send one invoice or send two seperate invoices based on what they
+     want." The account keeps ONE bill; with `separateInvoices` ticked the 7 PM run sends
+     each house its own invoice, for its own share, to its own email where it has one.
+     ===================================================================== */
+  {
+    const sepBook = (bDone, extra) => ({
+      b: Object.assign({ name: 'Lacey Beckstead', phone: '8015550333', email: 'lacey@x.com', address: '2 Oak Ave',
+           housePrice: 315, completed: bDone, completedAt: bDone ? daysAgo(1) : null,
+           customerNumber: '86', billToPhone: '8015550333', separateInvoices: true }, extra || {}),
+      a: { name: 'Paul Beckstead', phone: '8015550333', email: 'paul@x.com', address: '1 Elm St',
+           housePrice: 490, completed: true, completedAt: daysAgo(1),
+           customerNumber: '85', separateInvoices: true }
+    });
+    /* Each house's own invoice, set apart from the owner's copies and summary ([[MON-92]]). */
+    const isCopy = x => /^Copy for you: /.test(x.subject || '');
+    const isSummary = x => /^Your account: which houses are paid/.test(x.subject || '');
+    const own = list => list.filter(x => !isCopy(x) && !isSummary(x));
+    {
+      const { res, db, sent: allSent } = await runBatch(sepBook(true));
+      const sent = own(allSent);
+      const inv = db.store.invoices['8015550333'];
+      const to = sent.map(x => x.to_email).sort();
+      check('a separate account sends one invoice per house',
+        res.sentCount === 2 && sent.length === 2,
+        'sent=' + res.sentCount + ' emails=' + sent.length + ' errors=' + JSON.stringify(res.errors));
+      check('and each goes to that house\'s own email',
+        JSON.stringify(to) === JSON.stringify(['lacey@x.com', 'paul@x.com']), 'to=' + JSON.stringify(to));
+      const bodyFor = e => asText((sent.find(x => x.to_email === e) || {}).body);
+      check('and each asks for that house\'s share, not the whole account',
+        /\$490\.00/.test(bodyFor('paul@x.com')) && !/\$805\.00/.test(bodyFor('paul@x.com')) &&
+        /\$315\.00/.test(bodyFor('lacey@x.com')) && !/\$805\.00/.test(bodyFor('lacey@x.com')),
+        'paul=' + JSON.stringify(bodyFor('paul@x.com')).slice(0, 300) + ' lacey=' + JSON.stringify(bodyFor('lacey@x.com')).slice(0, 300));
+      check('and the account is still ONE bill for both houses',
+        !!inv && Number(inv.install) === 805, 'install=' + (inv && inv.install));
+      check('and both houses are marked sent',
+        db.store.jobAddresses.a.invoiceEmailSent === true && db.store.jobAddresses.b.invoiceEmailSent === true);
+      /* ⭐ [[MON-92]]: "both invoices will go out to the owner as well as one with which
+         houses are paid and which houses aren't paid". */
+      const copies = allSent.filter(isCopy), summaries = allSent.filter(isSummary);
+      check('the owner gets a copy of the other house\'s invoice',
+        copies.length === 1 && copies[0].to_email === 'paul@x.com' && /\$315\.00/.test(asText(copies[0].body)),
+        JSON.stringify(copies.map(x => [x.to_email, x.subject])));
+      check('and one summary of which houses are paid, to the owner only',
+        summaries.length === 1 && summaries[0].to_email === 'paul@x.com'
+          && /Lacey Beckstead/.test(asText(summaries[0].body)) && /Paul Beckstead/.test(asText(summaries[0].body))
+          && /Not paid/.test(asText(summaries[0].body)) && /\$805\.00/.test(asText(summaries[0].body)),
+        JSON.stringify(summaries.map(x => asText(x.body).slice(0, 300))));
+      check('the house on the account is never sent the owner\'s copies or summary',
+        !allSent.some(x => x.to_email === 'lacey@x.com' && (isCopy(x) || isSummary(x))));
+      check('the sent count is still one per house invoice', res.sentCount === 2);
+    }
+    {
+      const { res, db, sent: allSent } = await runBatch(sepBook(false));
+      const sent = own(allSent);
+      check('a separate account does not wait for the other house',
+        res.sentCount === 1 && sent.length === 1 && sent[0].to_email === 'paul@x.com',
+        'sent=' + res.sentCount + ' to=' + JSON.stringify(sent.map(x => x.to_email)));
+      check('and the house not done yet is left to be billed when it is',
+        db.store.jobAddresses.b.invoiceEmailSent !== true && db.store.jobAddresses.a.invoiceEmailSent === true);
+    }
+    {
+      const { sent: allSent } = await runBatch(sepBook(true, { email: '' }));
+      const sent = own(allSent);
+      check('a house with no email of its own sends its invoice to the payer',
+        sent.length === 2 && sent.every(x => x.to_email === 'paul@x.com'),
+        'to=' + JSON.stringify(sent.map(x => x.to_email)));
+    }
+    {
+      const book = sepBook(true); delete book.a.separateInvoices; delete book.b.separateInvoices;
+      const { res, sent } = await runBatch(book);
+      check('without the tick nobody gets a copy or a summary', !sent.some(x => isCopy(x) || isSummary(x)));
+      check('without the tick it is one invoice for the account, exactly as before',
+        res.sentCount === 1 && sent.length === 1 && /\$805\.00/.test(asText(sent[0].body)),
+        'sent=' + res.sentCount);
+    }
+  }
+
+  /* =====================================================================
+     A HOUSE ON SOMEBODY ELSE'S ACCOUNT SEES ITS OWN HOUSE ONLY ([[MON-91]]).
+     Addie: "they can get in to just pay for there house but not see everyone elses info".
+     ===================================================================== */
+  {
+    const recSrc = lift('attachedHouseRecordServer');
+    const viewSrc = lift('attachedHouseViewServer');
+    check('the attached-house view was found', !!recSrc && !!viewSrc);
+    const rec = new Function(recSrc + '\nreturn attachedHouseRecordServer;')();
+    const inv = { install: 805, deposit: 415, changeFees: 30, credits: 25, name: 'Paul Beckstead', phone: '8015550111',
+      changeFeeNotes: [{ reason: 'Light change', amount: 30, houseId: 'lacey' }],
+      creditNotes: [{ reason: 'Referral', amount: 25 }] };
+    const r = rec({ name: 'Lacey Beckstead', phone: '8015550333', email: 'lacey@x.com' }, inv,
+      { id: 'lacey', charge: 345, paid: 120, due: 225 });
+    check('it carries the house\'s own name, phone and email, never the owner\'s',
+      r.name === 'Lacey Beckstead' && r.phone === '8015550333' && r.email === 'lacey@x.com');
+    check('it asks for that house\'s share and nothing else',
+      r.install + r.removal + r.changeFees - r.credits - r.deposit === 225, JSON.stringify(r));
+    check('it carries only the fees written against that house', r.changeFees === 30 && r.changeFeeNotes.length === 1);
+    check('it carries none of the account\'s credits or their reasons', r.credits === 0 && r.creditNotes.length === 0);
+    check('the view sends no list of the other houses',
+      /houses: \[\]/.test(viewSrc) && !/billedHousesByIds|billedHousesByKey/.test(viewSrc));
+    check('the view only answers for a house the payer\'s bill actually covers',
+      /if \(!records\.some\(function \(r\) \{ return r\.id === me\.id; \}\)\) return null;/.test(viewSrc));
+    check('the view only trusts a token that belongs to this house',
+      /if \(m && invoiceKeyFor\(m\.data\) === key\) me = m;/.test(viewSrc));
+    const portalSrc = (fns.split('exports.portalInvoice = onCall(')[1] || '');
+    check('portalInvoice asks it before reading the house\'s own invoice',
+      portalSrc.indexOf('attachedHouseViewServer(key, token, lastName)') !== -1 &&
+      portalSrc.indexOf('attachedHouseViewServer(key, token, lastName)') < portalSrc.indexOf("db.collection('invoices').doc(key).get()"));
   }
 
   console.log('');
