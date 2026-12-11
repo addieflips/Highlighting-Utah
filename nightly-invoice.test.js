@@ -989,6 +989,30 @@ const notesRaised = db => db.writes.filter(w => w.col === 'messages').map(w => w
         sent.length === 2 && sent.every(x => x.to_email === 'paul@x.com'),
         'to=' + JSON.stringify(sent.map(x => x.to_email)));
     }
+    /* ⭐ [[MON-93]]: "once they pay there invoice that invoice disapears", and "if owner pays
+       it disapears from the seperate accounts payment too." A house with nothing left to pay
+       gets no invoice, and is marked sent so the next run does not send it either. */
+    {
+      const { res, db, sent: allSent } = await runBatch(sepBook(true),
+        { invoices: { '8015550333': { install: 805, deposit: 315, housePayments: { b: 315 } } } });
+      const sent = own(allSent);
+      check('a house that has paid its own invoice is not sent one',
+        sent.length === 1 && sent[0].to_email === 'paul@x.com' && !allSent.some(isCopy),
+        'to=' + JSON.stringify(allSent.map(x => [x.to_email, x.subject])) + ' errors=' + JSON.stringify(res.errors));
+      check('and it is marked done so a later run does not send it, without an emailed date',
+        db.store.jobAddresses.b.invoiceEmailSent === true && !db.store.jobAddresses.b.invoiceEmailSentAt);
+      const summaries = allSent.filter(isSummary);
+      check('and the owner\'s summary still lists it, as paid',
+        summaries.length === 1 && /Lacey Beckstead/.test(asText(summaries[0].body)),
+        JSON.stringify(summaries.map(x => asText(x.body).slice(0, 300))));
+    }
+    {
+      const { sent: allSent } = await runBatch(sepBook(true),
+        { invoices: { '8015550333': { install: 805, deposit: 805 } } });
+      check('when the owner has paid everything, no house is sent an invoice',
+        own(allSent).length === 0 && !allSent.some(isCopy),
+        JSON.stringify(allSent.map(x => [x.to_email, x.subject])));
+    }
     {
       const book = sepBook(true); delete book.a.separateInvoices; delete book.b.separateInvoices;
       const { res, sent } = await runBatch(book);

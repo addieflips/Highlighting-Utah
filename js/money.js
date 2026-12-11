@@ -257,8 +257,8 @@ export function enrollmentYearOf(createdAt) {
  *             (last season, a late fee, an untagged fee) is the paying house's.
  *   paid    = money paid FOR that house (`housePayments[houseId]`, written by a
  *             pay-for-one-house card payment) and credits carrying its `houseId`,
- *             plus its share of every other payment and credit — spread in
- *             proportion to what each house still owes.
+ *             plus whatever is left of every other payment and credit, which
+ *             pays the owner's house first and then each other house ([[MON-93]]).
  *
  * ⚠ THE HOUSES ALWAYS ADD UP TO THE BILL: the dues sum to the account balance
  * (whole cents, leftovers to the paying house), so the two invoices of a Separate
@@ -316,25 +316,23 @@ export function houseBalances(houses, inv, newMemberFee) {
   });
   let taggedTotal = 0;
   list.forEach(function (h) { taggedTotal += byId[String(h.id)].tagged; });
-  /* 5. Everything else that has been paid or credited is spread over the houses
-        in proportion to what each still owes. */
+  /* 5. Everything else that has been paid or credited is NOT split ([[MON-93]]).
+        Addie: "A payment should split by not splitting completley owner gets full
+        payment of all houses but the person that wants seperate invoices also gets an
+        invoice just for there house", then "if owner pays it disapears from the
+        seperate accounts payment too." A payment that names no house is the owner's:
+        it pays the OWNER'S house first, then each other house in turn. So the owner
+        paying everything clears every house, while a house on the account still owes
+        its full share until it, or the owner, pays it. */
   let loose = Math.max(0, centsOf(bill.deposit) + centsOf(bill.credits) - taggedTotal);
   const owing = list.map(function (h) { const r = byId[String(h.id)]; return Math.max(0, r.charge - r.tagged); });
-  const owingTotal = owing.reduce(function (s, n) { return s + n; }, 0);
   const share = list.map(function () { return 0; });
-  if (loose > 0 && owingTotal > 0) {
-    const spend = Math.min(loose, owingTotal);
-    let given = 0;
-    list.forEach(function (h, i) { share[i] = Math.floor(spend * owing[i] / owingTotal); given += share[i]; });
-    /* Leftover cents go to the paying house first, then down the list. */
-    let left = spend - given;
-    const order = list.map(function (h, i) { return i; })
-      .sort(function (a, b) { return (list[b] === payer) - (list[a] === payer); });
-    for (let k = 0; left > 0 && k < order.length * 2; k++) {
-      const i = order[k % order.length];
-      if (share[i] < owing[i]) { share[i]++; left--; }
-    }
-  }
+  const order = list.map(function (h, i) { return i; })
+    .sort(function (a, b) { return ((list[b] === payer) - (list[a] === payer)) || (a - b); });
+  order.forEach(function (i) {
+    const take = Math.min(loose, owing[i]);
+    share[i] = take; loose -= take;
+  });
   return list.map(function (h, i) {
     const r = byId[String(h.id)];
     const due = Math.max(0, owing[i] - share[i]);

@@ -124,7 +124,11 @@ check('no bill, no split', shares('k', null, houses3) === null);
   check('a ticked account: a fee written against Lacey\'s house is on Lacey\'s page, not the payer\'s',
     s[1].changeFees === 30 && s[0].changeFees === 0 && s[1].changeFeeNotes.length === 1);
   check('a ticked account: the $315 Lacey paid by card for her own house is on her page, not spread over the account',
-    s[1].deposit >= 315 && rows[1].due < 30, JSON.stringify(s[1]));
+    s[1].deposit === 315, JSON.stringify(s[1]));
+  /* [[MON-93]]: the untagged $100 is the owner's and pays Paul's house — it is not split,
+     so Lacey still owes her own $30 fee until she (or the owner) pays it. */
+  check('a ticked account: money that names no house pays the owner\'s house, not Lacey\'s',
+    rows[0].due === 390 && rows[1].due === 30 && s[0].deposit === 100, JSON.stringify(rows));
   const plain = sharesHB('k', { install: 805, deposit: 415 }, [H('paul', 490), H('lacey', 315)]);
   check('an unticked account keeps the payer-first split', plain[0].deposit === 415 && plain[1].deposit === 0);
   const plan = between(admin, 'function invDownloadPlan(separate, everyone){', 'function invDownloadFileName(');

@@ -1195,6 +1195,17 @@ check('the portal balance is cent-rounded the way the office copy is',
       paidB[0].due === 490 && paidB[1].due === 0, JSON.stringify(paidB));
     const loose = cFn(two, { install: 805, deposit: 805 }, 30);
     check('paying the whole account clears every house', loose.every(r => r.due === 0), JSON.stringify(loose));
+    /* [[MON-93]] Addie: "A payment should split by not splitting" — a payment that names no
+       house pays the owner's house first, then the next; it is never spread over both. */
+    const part = cFn(two, { install: 805, deposit: 200 }, 30);
+    check('a part payment naming no house pays the owner\'s house and leaves the other untouched',
+      part[0].due === 290 && part[1].due === 315, JSON.stringify(part));
+    const over = cFn(two, { install: 805, deposit: 600 }, 30);
+    check('once the owner\'s house is paid, the rest goes to the next house',
+      over[0].due === 0 && over[1].due === 205, JSON.stringify(over));
+    const ownerFirst = cFn([{ id: 'b', price: 315 }, { id: 'a', price: 490, isPayer: true }], { install: 805, deposit: 200 }, 30);
+    check('the owner\'s house is paid first wherever it sits in the list',
+      ownerFirst[1].due === 290 && ownerFirst[0].due === 315, JSON.stringify(ownerFirst));
     const joinFee = cFn([{ id: 'a', price: 490, isPayer: true }, { id: 'b', price: 315, newMember: true }],
       { install: 835, newMemberFeeApplied: true }, 30);
     check('the join fee is on the house that joined', joinFee[1].charge === 345 && joinFee[0].charge === 490, JSON.stringify(joinFee));
