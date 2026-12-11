@@ -368,6 +368,10 @@ jobs:
       # sends a customer the same bill twice, and a mark read too early waives their fee.
       - name: Invoice given by hand
         run: npm run test:invoice-by-hand
+      # Download everyone's invoices: Separate splits one bill into per-house pages that
+      # must add back up to it, and the button must never write or email anything.
+      - name: Download everyone's invoices
+        run: npm run test:invoice-download
       - name: Addie's rulings (the questions map)
         run: npm run test:questions
 

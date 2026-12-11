@@ -3686,6 +3686,18 @@
             <p style="font-size:13px;">Download all current invoices, including up-to-date Paid / Balance Due status.</p>
             <button type="button" class="btn btn-outline" id="invoiceExportBtn">Export to Excel</button>
           </div>
+          <!-- ⭐ DOWNLOAD EVERYONE'S INVOICES ([[MON-86]], 2026-12-11). Reads only: nothing is
+               emailed and no record changes. See invDownloadAll. -->
+          <div class="card">
+            <h3>Download everyone's invoices</h3>
+            <p style="font-size:13px;">One invoice per bill for this season, each its own file in a .zip so you can attach it to that customer's email, plus one file with every invoice to print at once. Open any of them and press Print &rarr; Save as PDF for a PDF. <strong>Nothing is emailed and nothing on any record changes.</strong></p>
+            <p style="font-size:13px; margin:12px 0 6px; font-weight:700;">Houses that share an account</p>
+            <label style="display:flex; align-items:flex-start; gap:8px; font-size:13px; margin-bottom:6px;"><input type="radio" name="invDownloadShared" value="together" checked style="width:auto; margin-top:3px;"> <span><strong>Together</strong> &mdash; one invoice for the account, listing every house on it (what the payer's invoice shows today)</span></label>
+            <label style="display:flex; align-items:flex-start; gap:8px; font-size:13px; margin-bottom:10px;"><input type="radio" name="invDownloadShared" value="separate" style="width:auto; margin-top:3px;"> <span><strong>Separate</strong> &mdash; one invoice per house, each with its own price. The account's fees sit on the payer's invoice, and payments and credits are used up house by house starting with the payer's, so the invoices add up to the account's bill.</span></label>
+            <label style="display:flex; align-items:center; gap:6px; font-size:13px; margin-bottom:12px;"><input type="checkbox" id="invDownloadEveryone" style="width:auto;"> Everyone (RSVP'd or not) &mdash; otherwise only bills with somebody on them who RSVP'd yes or paid this season, the same as the Invoice List</label>
+            <button type="button" class="btn btn-gold" id="invDownloadAllBtn">Download invoices</button>
+            <div id="invDownloadAllStatus" style="font-size:13px; margin-top:10px;"></div>
+          </div>
         </div>
         <!-- FEE CHECK - a safe place to prove the money maths. Reads nothing
              from Firestore and writes nothing; it runs the same functions the
@@ -25419,24 +25431,36 @@ function contactPrefChips(d){
     return ' <span class="status-pill" style="background:#FDECEA; color:#B91C1C; font-weight:700;">'+esc(p.chip)+'</span>';
   }).join('');
 }
-function buildInvoiceDocHtml(member){
+function buildInvoiceDocHtml(member, share){
   const d = member.data;
   const phoneDigits = (d.phone||'').replace(/\D/g,'');
   const invoiceKey = phoneDigits || (d.email||'').toLowerCase().trim();
   const invEntry = allInvoicesCache.find(i => i.id === invoiceKey);
-  const inv = invEntry ? invEntry.data : null;
+  /* A share carries the shared bill itself: a house billed to somebody else has no bill
+     of its own, or a zeroed one left over from before it moved, and its dates are wrong. */
+  const inv = (share && share.inv) || (invEntry ? invEntry.data : null);
   const feet = Number(d.measuredFeet) || 0;
   const basePrice = Number(d.housePrice) || 0;
   const isNewMember = d.chargeNewMemberFee === true;
   const newMemberFeeAlreadyApplied = inv && inv.newMemberFeeApplied;
-  const install = inv ? Number(inv.install)||0 : (basePrice + (isNewMember && !newMemberFeeAlreadyApplied ? 30 : 0));
-  const removal = inv ? Number(inv.removal)||0 : 0;
-  const deposit = inv ? Number(inv.deposit)||0 : 0;
-  const changeFees = inv ? Number(inv.changeFees)||0 : 0;
+  let install = inv ? Number(inv.install)||0 : (basePrice + (isNewMember && !newMemberFeeAlreadyApplied ? 30 : 0));
+  let removal = inv ? Number(inv.removal)||0 : 0;
+  let deposit = inv ? Number(inv.deposit)||0 : 0;
+  let changeFees = inv ? Number(inv.changeFees)||0 : 0;
+  let credits = inv ? Number(inv.credits)||0 : 0;
+  let creditNotes = inv && Array.isArray(inv.creditNotes) ? inv.creditNotes : [];
+  let changeFeeNotes = inv && Array.isArray(inv.changeFeeNotes) ? inv.changeFeeNotes : [];
+  /* ⭐ ONE HOUSE'S SHARE OF A SHARED BILL (2026-12-11, [[MON-86]]). Only the Download
+     everyone's invoices card passes `share`, and only when the office picked Separate for
+     accounts with several houses. Every number on the page then comes from that share
+     (invoiceSharesForBill), which splits the ONE stored bill so the pages add back up to
+     it exactly. Without `share` nothing below changes. */
+  if(share){
+    install = share.install; removal = share.removal; deposit = share.deposit;
+    changeFees = share.changeFees; credits = share.credits;
+    creditNotes = share.creditNotes; changeFeeNotes = share.changeFeeNotes;
+  }
   const total = install + removal + changeFees;
-  const credits = inv ? Number(inv.credits)||0 : 0;
-  const creditNotes = inv && Array.isArray(inv.creditNotes) ? inv.creditNotes : [];
-  const changeFeeNotes = inv && Array.isArray(inv.changeFeeNotes) ? inv.changeFeeNotes : [];
   const status = computeInvoiceStatus(install, removal, deposit, credits, changeFees);
   const amountDue = Math.max(0, total - credits - deposit);
   const isPaid = status === 'Paid in Full';
@@ -25461,11 +25485,11 @@ function buildInvoiceDocHtml(member){
   const docPayer = docBillTo
     ? jobAddresses.find(function(a){ return custInvoiceKey(a.data || {}) === docBillTo; })
     : null;
-  const billedElsewhere = !!docBillTo;
+  const billedElsewhere = !!docBillTo && !share;
   const docPayerName = (docPayer && docPayer.data && docPayer.data.name) || '';
   const groupIds = (inv && Array.isArray(inv.billedHouseIds)) ? inv.billedHouseIds : [];
   let houses = groupIds.map(function(hid){ return jobAddresses.find(a => a.id === hid); }).filter(Boolean);
-  if(houses.length < 2) houses = [];              // single-house invoice: keep the simple line
+  if(houses.length < 2 || share) houses = [];     // single-house invoice (or one house's share): keep the simple line
   const multi = houses.length > 1;
   function feetLabelFor(ft){
     return (ft && perFootRate)
@@ -25473,8 +25497,8 @@ function buildInvoiceDocHtml(member){
       : 'Installation service';
   }
   const feetLineLabel = feetLabelFor(feet);
-  const feetLineAmount = fmtMoney(basePrice || (total - (isNewMember && !newMemberFeeAlreadyApplied ? 30 : 0)));
-  const showNewMemberLine = isNewMember && (!inv || newMemberFeeAlreadyApplied || (total - basePrice) === 30);
+  const feetLineAmount = share ? fmtMoney(share.housePrice) : fmtMoney(basePrice || (total - (isNewMember && !newMemberFeeAlreadyApplied ? 30 : 0)));
+  const showNewMemberLine = share ? !!share.feeLine : (isNewMember && (!inv || newMemberFeeAlreadyApplied || (total - basePrice) === 30));
   /* Dates. The invoice date is the day it was ISSUED — invoiceIssuedAt, the same
      one answer the Overdue flag counts from, so the printed due date and the admin
      list cannot disagree.
@@ -25486,7 +25510,7 @@ function buildInvoiceDocHtml(member){
   const dueDate = invoiceDueDate(invoiceDate);
   const paidDate = inv ? (toJsDate(inv.lastPaymentAt) || toJsDate(inv.updatedAt)) : null;
   const season = invoiceDate.getFullYear();
-  const invoiceNo = invoiceNumberFor(invoiceKey, season);
+  const invoiceNo = invoiceNumberFor((share && share.key) || invoiceKey, season) + (share && share.part > 1 ? '-' + share.part : '');
   const bizPhone = siteContentCache.phoneDisplay || '(801) 901-0011';
   const bizEmail = siteContentCache.email || 'service@highlightingutah.com';
   const cell = 'padding:12px 0; font-size:14px; color:var(--ink);';
@@ -25542,6 +25566,7 @@ function buildInvoiceDocHtml(member){
         '</tr></thead>'+
         '<tbody>'+
           lineItems+
+          (share && share.otherCharges ? row('Other charges on the account', fmtMoney(share.otherCharges)) : '')+
           (removal > 0 ? row('Removal service', fmtMoney(removal)) : '')+
           (showNewMemberLine ? row('Installation fee', fmtMoney(NEW_MEMBER_FEE)) : '')+
           changeFeeNotes.map(function(f){ return row(esc(f.reason||'Light change fee'), fmtMoney(Number(f.amount)||0)); }).join('')+
@@ -25593,6 +25618,160 @@ function buildInvoiceDocHtml(member){
     '</div>';
 }
 let invRecipientSearchTerm = '';
+/* ⭐ DOWNLOAD EVERYONE'S INVOICES (2026-12-11, [[MON-86]]). Addie: "I want a way to download
+   everyones invoice for this year so I can send it to them", then "The same thing for houses
+   that share an account I can choose download as seperate or download together."
+   One printable file per bill in a .zip, plus one file holding all of them to print at once.
+   ⛔ IT READS AND NEVER WRITES. Nothing is emailed, nothing is marked sent, no fee is added.
+   Every page is buildInvoiceDocHtml, the same document as the preview on Automation Emails.
+   ⚠ WHO: every bill that is not archived and has something on it, and — unless Everyone is
+   ticked — somebody on it who has RSVP'd yes or paid this season (invoiceCountsThisSeason,
+   [[MON-85]]'s rule), so the download is the same people the Invoice List shows.
+   ⚠ TOGETHER is the payer's invoice exactly as it is today. SEPARATE splits that ONE stored
+   bill into one page per house (invoiceSharesForBill) and NEVER changes how anybody is
+   billed — that is a different decision, made per account, on a different screen. */
+function invDownloadOrder(key, houses){
+  const payer = payerHouseOf(key, houses);
+  const rest = (houses || []).filter(function(h){ return h !== payer; }).slice().sort(function(a, b){
+    const na = Number((a.data || {}).customerNumber) || Infinity;
+    const nb = Number((b.data || {}).customerNumber) || Infinity;
+    if(na !== nb) return na - nb;
+    return String(a.id).localeCompare(String(b.id));
+  });
+  return payer ? [payer].concat(rest) : rest;
+}
+/* One share per house on a shared bill, payer first, that ADD BACK UP TO THE STORED BILL to
+   the cent: each house carries its own price; whatever else is in `install` (the set-up fee,
+   or anything the office typed onto the bill), removal and light-change fees ride on the
+   payer's page; credits and payments are then used up page by page in that same order, and
+   anything left over (an overpayment) stays on the payer's page.
+   ⚠ PURE, so the gate can RUN it: it reads only what it is handed. */
+function invoiceSharesForBill(key, inv, orderedHouses){
+  const houses = orderedHouses || [];
+  if(houses.length < 2 || !inv) return null;
+  const num = function(v){ const n = Number(v); return isFinite(n) ? n : 0; };
+  const prices = houses.map(function(h){ return num((h.data || {}).housePrice); });
+  const sumPrices = prices.reduce(function(a, b){ return a + b; }, 0);
+  const residual = Math.round((num(inv.install) - sumPrices) * 100) / 100;
+  let creditPool = num(inv.credits) + (residual < 0 ? -residual : 0);
+  let payPool = num(inv.deposit);
+  const shares = houses.map(function(h, i){
+    const first = i === 0;
+    const extra = first && residual > 0 ? residual : 0;
+    const feeLine = extra > 0 && extra === NEW_MEMBER_FEE;
+    return {
+      key: key, inv: inv, part: i + 1, housePrice: prices[i],
+      install: prices[i] + extra, feeLine: feeLine, otherCharges: feeLine ? 0 : extra,
+      removal: first ? num(inv.removal) : 0,
+      changeFees: first ? num(inv.changeFees) : 0,
+      changeFeeNotes: first && Array.isArray(inv.changeFeeNotes) ? inv.changeFeeNotes : [],
+      credits: 0, deposit: 0, creditNotes: []
+    };
+  });
+  shares.forEach(function(sh){
+    const charge = sh.install + sh.removal + sh.changeFees;
+    const c = Math.max(0, Math.min(creditPool, charge));
+    creditPool -= c;
+    const p = Math.max(0, Math.min(payPool, charge - c));
+    payPool -= p;
+    sh.credits = c; sh.deposit = p;
+  });
+  shares[0].credits += creditPool;
+  shares[0].deposit += payPool;
+  const notes = Array.isArray(inv.creditNotes) ? inv.creditNotes : [];
+  shares.forEach(function(sh, i){
+    if(!sh.credits) return;
+    const wholeOnPayer = i === 0 && residual >= 0 && sh.credits === num(inv.credits) && notes.length;
+    sh.creditNotes = wholeOnPayer ? notes : [{reason: 'Credit on the account', amount: sh.credits}];
+  });
+  return shares;
+}
+/* Which bills, and the page(s) each becomes. `separate` decides shared accounts. */
+function invDownloadPlan(separate, everyone){
+  const pages = [], skipped = [];
+  (allInvoicesCache || []).forEach(function(item){
+    const inv = item.data || {};
+    if(inv.archived) return;
+    const charged = (Number(inv.install)||0) + (Number(inv.removal)||0) + (Number(inv.changeFees)||0);
+    if(charged <= 0) return;
+    if(!everyone && !invoiceCountsThisSeason(item)) return;
+    const houses = billedHousesFor(item.id);
+    if(!houses.length) return;
+    const ordered = invDownloadOrder(item.id, houses);
+    const payer = payerHouseOf(item.id, houses);
+    if(separate && ordered.length > 1){
+      const shares = invoiceSharesForBill(item.id, inv, ordered);
+      ordered.forEach(function(h, i){ pages.push({member: h, share: shares[i], key: item.id}); });
+      return;
+    }
+    if(!payer){ skipped.push(invoiceDisplayName(item.id, inv.name) || item.id); return; }
+    pages.push({member: payer, share: null, key: item.id});
+  });
+  return {pages: pages, skipped: skipped};
+}
+function invDownloadFileName(name, used){
+  const base = (String(name || 'Customer').normalize('NFKD').replace(/[^A-Za-z0-9 ,.'&-]+/g, ' ')
+    .replace(/\s+/g, ' ').trim().slice(0, 60)) || 'Customer';
+  let n = base + ' - Invoice', k = 2;
+  while(used.has(n.toLowerCase())) n = base + ' - Invoice (' + (k++) + ')';
+  used.add(n.toLowerCase());
+  return n + '.html';
+}
+function invDownloadPageHtml(title, docs){
+  return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + esc(title) + '</title><style>' +
+    ':root{--ink:#1E3B2C;--dusk:#3E7A5B;--gold:#F4BE55;--gold-dim:#D89F3D;--ember:#E0574B;--snow:#FFFBF3;--paper:#F1F5EB;--slate:#6E6858;--line:#E3E8DA;}' +
+    'body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#1E3B2C;background:#fff;margin:24px;}' +
+    'h2{font-size:22px;} .inv-page{page-break-after:always;break-after:page;} .inv-page:last-child{page-break-after:auto;break-after:auto;}' +
+    '.noprint{font-size:13px;color:#6E6858;margin:0 0 16px;} @media print{.noprint{display:none;} body{margin:0;}}' +
+    '</style></head><body><p class="noprint">To save this as a PDF, press Ctrl+P (&#8984;P on a Mac) and choose &ldquo;Save as PDF&rdquo;.</p>' +
+    docs.map(function(h){ return '<div class="inv-page">' + h + '</div>'; }).join('') + '</body></html>';
+}
+async function invDownloadAll(){
+  const status = document.getElementById('invDownloadAllStatus');
+  const say = function(t, bad){ if(status){ status.textContent = t; status.style.color = bad ? 'var(--ember)' : 'var(--slate)'; } };
+  if(!(allInvoicesCache || []).length || !(jobAddresses || []).length){
+    say('Invoices or customers have not loaded yet — give it a moment and press again.', true);
+    return;
+  }
+  const sepBox = document.querySelector('input[name="invDownloadShared"]:checked');
+  const separate = !!(sepBox && sepBox.value === 'separate');
+  const everyone = !!(document.getElementById('invDownloadEveryone') || {}).checked;
+  const btn = document.getElementById('invDownloadAllBtn');
+  if(btn) btn.disabled = true;
+  billingGroupsMemo.depth++;
+  try{
+    say('Building the invoices…');
+    const plan = invDownloadPlan(separate, everyone);
+    if(!plan.pages.length){ say('No bills match — nothing to download.', true); return; }
+    const enc = new TextEncoder();
+    const used = new Set(), docs = [], entries = [];
+    plan.pages.forEach(function(pg){
+      const html = buildInvoiceDocHtml(pg.member, pg.share);
+      docs.push(html);
+      const name = (pg.member.data || {}).name;
+      entries.push({name: invDownloadFileName(name, used), data: enc.encode(invDownloadPageHtml('Invoice — ' + (name || ''), [html]))});
+    });
+    const year = new Date().getFullYear();
+    entries.unshift({name: '_All invoices ' + year + ' (to print).html', data: enc.encode(invDownloadPageHtml('All invoices ' + year, docs))});
+    const zip = await hlxZip(entries);
+    const url = URL.createObjectURL(new Blob([zip], {type: 'application/zip'}));
+    const a = document.createElement('a');
+    a.href = url; a.download = 'Invoices ' + year + (separate ? ' (shared accounts separate)' : '') + '.zip';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function(){ URL.revokeObjectURL(url); }, 60000);
+    logActivity('Downloaded ' + plan.pages.length + ' invoices', 'invoices', '');
+    say(plan.pages.length + ' invoice' + (plan.pages.length === 1 ? '' : 's') + ' downloaded. Each is its own file in the .zip, and "_All invoices" holds every one to print at once. Nothing was emailed and no record changed.' +
+      (plan.skipped.length ? '  Left out, because their bill’s phone or email matches no customer record: ' + plan.skipped.slice(0, 8).join(', ') + (plan.skipped.length > 8 ? ' and ' + (plan.skipped.length - 8) + ' more' : '') + '.' : ''), false);
+  } catch(err){
+    console.error('invoice download failed', err);
+    say('The download failed: ' + ((err && err.message) || err), true);
+  } finally {
+    billingGroupsMemo.depth--;
+    if(!billingGroupsMemo.depth){ billingGroupsMemo.arr = null; billingGroupsMemo.groups = null; }
+    if(btn) btn.disabled = false;
+  }
+}
+document.getElementById('invDownloadAllBtn')?.addEventListener('click', invDownloadAll);
 /* ⭐ AN ADDRESS THAT IS ONE LETTER WRONG (2026-08-25). Owner: "I can't get a test
    invoice sent to me." Nothing was broken. The address typed into the box was
    …@gmai.com — one letter short of gmail.com — so the mail was handed to a domain
