@@ -133,6 +133,29 @@ check('no bill, no split', shares('k', null, houses3) === null);
       && /if\(\(separate \|\| ownInvoices\) && ordered\.length > 1\)\{/.test(plan));
 }
 
+/* ---- 1c. The All Customers row on a bill covering several houses ([[MON-90]]). Addie read
+   "UNPAID $805.00" on Paul/Jill's row as their price; it was both houses. RUN, not matched. ---- */
+{
+  const hbSrc = fnOf(money, 'centsOf') + '\n' + fnOf(money, 'houseBalances').replace(/^export\s+/, '');
+  const src = hbSrc + '\n' + fnOf(money, 'fmtMoney') + '\n' + fnOf(admin, 'billTotalAmount') + '\n' +
+    fnOf(admin, 'editCustHouseShares') + '\n' + fnOf(admin, 'allCustMultiHouseAmount');
+  const paul = { id: 'paul', data: { name: 'Paul', housePrice: 490 } };
+  const lacey = { id: 'lacey', data: { name: 'Lacey', housePrice: 315, billToPhone: '1' } };
+  const groups = { k: [paul, lacey], solo: [paul] };
+  const fn = new Function('billedHousesFor', 'payerHouseOf', 'NEW_MEMBER_FEE', src + '\nreturn allCustMultiHouseAmount;')(
+    k => groups[k] || [], (k, hs) => hs[0], 30);
+  const inv = { id: 'k', data: { install: 805 } };
+  const out = fn({ inv, item: lacey });
+  check('a two-house bill shows this house\'s own price', /This house \$315\.00/.test(out), out);
+  check('and says it covers two houses, with the total', /2 houses: \$805\.00 total/.test(out), out);
+  check('the payer\'s row shows the payer\'s price, not the total', /This house \$490\.00/.test(fn({ inv, item: paul })));
+  check('a one-house bill is drawn exactly as before', fn({ inv: { id: 'solo', data: { install: 490 } }, item: paul }) === '');
+  const paid = fn({ inv: { id: 'k', data: { install: 805, deposit: 315, housePayments: { lacey: 315 } } }, item: lacey });
+  check('a house paid for on its own says so', /\(paid\)/.test(paid), paid);
+  const cell = between(admin, 'const invCell = r.inv', ': (r.d.billToPhone ?');
+  check('the All Customers invoice cell asks it', /allCustMultiHouseAmount\(r\) \|\|/.test(cell));
+}
+
 /* ---- 2. The printed page for one house's share, RUN through the real document. ---- */
 const biSrc = between(admin, 'function buildInvoiceDocHtml(member, share){', '\nlet invRecipientSearchTerm');
 check('buildInvoiceDocHtml takes a share', biSrc.length > 2000);

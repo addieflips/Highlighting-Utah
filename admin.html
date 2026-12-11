@@ -64882,6 +64882,25 @@ function allCustFixCell(id, d){
   }
   return html;
 }
+/* ⭐ A BILL COVERING SEVERAL HOUSES SAYS SO ON THE ROW (2026-12-11, [[MON-90]]). Addie, on
+   Paul/Jill Beckstead reading UNPAID $805.00: "this is very misleading. There are two
+   accounts on the account and this is the total for the two houses combined... just show
+   both prices and maybe a total". The row now reads "This house $490" over "2 houses: $805 total", the
+   house's own share from houseBalances (the same split the per-house invoices use), and the
+   account total beside it. A one-house bill returns '' and the row is drawn as before.
+   ⚠ THE STATUS PILL IS STILL THE ACCOUNT'S — it is one bill, and a pill that said Paid for
+   one house while the account owed would be the opposite lie. */
+function allCustMultiHouseAmount(r){
+  if(!r || !r.inv) return '';
+  const billed = billedHousesFor(r.inv.id) || [];
+  if(billed.length < 2) return '';
+  const rows = editCustHouseShares(r.inv.id, r.inv.data, billed);
+  const mine = rows.find(function(x){ return x.id === r.item.id; });
+  const total = billTotalAmount(r.inv.data);
+  /* Two short lines, because the column is narrow: this house, then the account. */
+  const own = mine ? 'This house '+fmtMoney(mine.charge)+(mine.due <= 0 && mine.charge > 0 ? ' (paid)' : '')+'<br>' : '';
+  return own+billed.length+' houses: '+fmtMoney(total)+' total';
+}
 function renderAllCustomersTable(){
   const body = document.getElementById('allCustTableBody');
   if(!body) return;
@@ -65022,6 +65041,9 @@ function renderAllCustomersTable(){
   });
   document.getElementById('allCustCount').textContent = rows.length + ' customer' + (rows.length===1?'':'s') + ' shown.';
   if(!rows.length){ body.innerHTML = '<tr><td colspan="9" style="padding:16px; color:var(--slate);">No customers match this view.</td></tr>'; return; }
+  /* One billing grouping for the whole draw — allCustMultiHouseAmount asks it per row. */
+  billingGroupsMemo.depth++;
+  try{
   body.innerHTML = rows.map(function(r){
     /* Only look this up when there IS a bill-to. This used to run for every
        row whether or not the field was set — and when it was empty it compared
@@ -65031,7 +65053,7 @@ function renderAllCustomersTable(){
     const billToDigits = (r.d.billToPhone||'').replace(/\D/g,'');
     const billedElsewhere = billToDigits ? custByPhoneDigits.get(billToDigits) : null;
     const invCell = r.inv
-      ? '<span class="status-pill '+statusClass(r.invStatus)+'">'+r.invStatus+arrearsBadgeSuffix(r.inv.data)+'</span><br><span style="font-size:11.5px; color:var(--slate);">'+(r.invStatus==='Partial Payment' ? 'Paid '+fmtMoney(r.inv.data.deposit||0)+' &middot; Bal '+fmtMoney(balanceDueAmount(r.inv.data)) : fmtMoney(billTotalAmount(r.inv.data)))+'</span>'
+      ? '<span class="status-pill '+statusClass(r.invStatus)+'">'+r.invStatus+arrearsBadgeSuffix(r.inv.data)+'</span><br><span style="font-size:11.5px; color:var(--slate);">'+(allCustMultiHouseAmount(r) || (r.invStatus==='Partial Payment' ? 'Paid '+fmtMoney(r.inv.data.deposit||0)+' &middot; Bal '+fmtMoney(balanceDueAmount(r.inv.data)) : fmtMoney(billTotalAmount(r.inv.data))))+'</span>'
       : (r.d.billToPhone ? '<span style="color:var(--slate); font-size:12px;">Billed to '+esc((billedElsewhere && billedElsewhere.data.name) || r.d.billToPhone)+'</span>' : '<span style="color:var(--slate); font-size:12px;">No invoice</span>');
     /* ⚠ THE EFFECTIVE STATUS, NOT THE STORED FIELD — fixed 2026-08-27 while adding
        the badge below, because the badge would otherwise have sat on a row already
@@ -65200,6 +65222,10 @@ function renderAllCustomersTable(){
       '<td style="padding:8px 10px; white-space:nowrap;"><button type="button" class="icon-btn" data-editcust="'+r.item.id+'" title="Edit Personal Info">'+editIcon()+'</button>'+allCustFixCell(r.item.id, r.d)+'</td>'+
     '</tr>';
   }).join('');
+  } finally {
+    billingGroupsMemo.depth--;
+    if(!billingGroupsMemo.depth){ billingGroupsMemo.arr = null; billingGroupsMemo.groups = null; }
+  }
   body.querySelectorAll('[data-editcust]').forEach(function(btn){
     btn.addEventListener('click', function(){
       openEditCustomerModal(btn.dataset.editcust);
