@@ -84,7 +84,9 @@ const LIFTED = ['runInvoiceBatch', 'houseIsOnTheBillServer', 'computeInvoiceStat
      had never heard of, so the gate died on a bare `NIGHTLY_UNPAID_TEMPLATE is not
      defined` and reported it as the September crash. Run the whole suite after a
      merge, not just the checks you wrote. */
-  'nightlyInvoiceTemplateNameServer'];
+  'nightlyInvoiceTemplateNameServer',
+  /* [[MON-87]] — an account can ask for one invoice per house. */
+  'houseBalancesServer', 'billWantsSeparateServer', 'houseBalancesForBillServer'];
 const missing = LIFTED.filter(n => !lift(n));
 check('every rule the run depends on could be lifted out of the server',
   missing.length === 0,
@@ -915,6 +917,63 @@ const notesRaised = db => db.writes.filter(w => w.col === 'messages').map(w => w
         res.errors.some(e => /\{\{nonsense_code\}\}/.test(e)),
         'a typo in the template editor is the commonest way this happens, and it is the ' +
         'case a list of known tokens would miss');
+    }
+  }
+
+  /* =====================================================================
+     ONE INVOICE PER HOUSE ([[MON-87]], [[MON-89]]). Addie: "if someone has two houses on
+     there account we can send one invoice or send two seperate invoices based on what they
+     want." The account keeps ONE bill; with `separateInvoices` ticked the 7 PM run sends
+     each house its own invoice, for its own share, to its own email where it has one.
+     ===================================================================== */
+  {
+    const sepBook = (bDone, extra) => ({
+      b: Object.assign({ name: 'Lacey Beckstead', phone: '8015550333', email: 'lacey@x.com', address: '2 Oak Ave',
+           housePrice: 315, completed: bDone, completedAt: bDone ? daysAgo(1) : null,
+           customerNumber: '86', billToPhone: '8015550333', separateInvoices: true }, extra || {}),
+      a: { name: 'Paul Beckstead', phone: '8015550333', email: 'paul@x.com', address: '1 Elm St',
+           housePrice: 490, completed: true, completedAt: daysAgo(1),
+           customerNumber: '85', separateInvoices: true }
+    });
+    {
+      const { res, db, sent } = await runBatch(sepBook(true));
+      const inv = db.store.invoices['8015550333'];
+      const to = sent.map(x => x.to_email).sort();
+      check('a separate account sends one invoice per house',
+        res.sentCount === 2 && sent.length === 2,
+        'sent=' + res.sentCount + ' emails=' + sent.length + ' errors=' + JSON.stringify(res.errors));
+      check('and each goes to that house\'s own email',
+        JSON.stringify(to) === JSON.stringify(['lacey@x.com', 'paul@x.com']), 'to=' + JSON.stringify(to));
+      const bodyFor = e => asText((sent.find(x => x.to_email === e) || {}).body);
+      check('and each asks for that house\'s share, not the whole account',
+        /\$490\.00/.test(bodyFor('paul@x.com')) && !/\$805\.00/.test(bodyFor('paul@x.com')) &&
+        /\$315\.00/.test(bodyFor('lacey@x.com')) && !/\$805\.00/.test(bodyFor('lacey@x.com')),
+        'paul=' + JSON.stringify(bodyFor('paul@x.com')).slice(0, 300) + ' lacey=' + JSON.stringify(bodyFor('lacey@x.com')).slice(0, 300));
+      check('and the account is still ONE bill for both houses',
+        !!inv && Number(inv.install) === 805, 'install=' + (inv && inv.install));
+      check('and both houses are marked sent',
+        db.store.jobAddresses.a.invoiceEmailSent === true && db.store.jobAddresses.b.invoiceEmailSent === true);
+    }
+    {
+      const { res, db, sent } = await runBatch(sepBook(false));
+      check('a separate account does not wait for the other house',
+        res.sentCount === 1 && sent.length === 1 && sent[0].to_email === 'paul@x.com',
+        'sent=' + res.sentCount + ' to=' + JSON.stringify(sent.map(x => x.to_email)));
+      check('and the house not done yet is left to be billed when it is',
+        db.store.jobAddresses.b.invoiceEmailSent !== true && db.store.jobAddresses.a.invoiceEmailSent === true);
+    }
+    {
+      const { sent } = await runBatch(sepBook(true, { email: '' }));
+      check('a house with no email of its own sends its invoice to the payer',
+        sent.length === 2 && sent.every(x => x.to_email === 'paul@x.com'),
+        'to=' + JSON.stringify(sent.map(x => x.to_email)));
+    }
+    {
+      const book = sepBook(true); delete book.a.separateInvoices; delete book.b.separateInvoices;
+      const { res, sent } = await runBatch(book);
+      check('without the tick it is one invoice for the account, exactly as before',
+        res.sentCount === 1 && sent.length === 1 && /\$805\.00/.test(asText(sent[0].body)),
+        'sent=' + res.sentCount);
     }
   }
 

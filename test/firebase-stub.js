@@ -220,7 +220,22 @@ const FAKE_FUNCTIONS_MODULE = `
        index.html's "=== false" guard — which is what stops somebody holding a real
        invoice being told they need not pay it. */
     if (!inv.__noBillIssued) record.billIssued = !!inv.invoicedAt;
+    /* The houses on a shared account, with what each owes on its own ([[MON-87]]). The
+       real portalInvoice works houseDue out with houseBalancesServer, which money-parity
+       sweeps; here a fixture supplies the figures under __houses, because this file is
+       about what the PAGE does with them. No __houses means none sent, as for every
+       single-house customer. */
+    if (Array.isArray(inv.__houses) && inv.__houses.length > 1) {
+      return { found: true, record, houses: inv.__houses.slice(), separateInvoices: !!inv.__separateInvoices };
+    }
     return { found: true, record };
+  }
+
+  /* paypalCreateOrder, faked only far enough to hand back an order id. What it was
+     ASKED for is the thing a spec reads (stub.calls()); the real amount is decided on
+     the server and is never something a browser test can see or should. */
+  function paypalCreateOrder(payload) {
+    return { orderID: 'TEST-ORDER', houseId: (payload && payload.houseId) || null };
   }
 
   /* Mirrors the real publicQuoteLookup (functions/index.js): the 'quotes'
@@ -269,6 +284,7 @@ const FAKE_FUNCTIONS_MODULE = `
   const HANDLERS = {
     portalLookup:      lookup,
     portalInvoice:     invoice,
+    paypalCreateOrder: paypalCreateOrder,
     /* ⚠ THROWS FOR AN UNKNOWN TOKEN, BECAUSE THE REAL ONE THROWS. portalRsvp
        does throw new HttpsError of not-found, which REJECTS the callable on the
        client -- it does NOT resolve with ok:false. This used to return ok:true

@@ -177,7 +177,7 @@ const twoHouses = () => [
       && adminSrc.includes("getElementById('invRealSendBtn').addEventListener('click', function(){ invTestSend(true); })"));
 
   /* The server branch: where it sits is the money argument. */
-  const run = stripComments(between(fnsSrc, 'const unbilled = active.filter(', "template_params: { to_email: email"));
+  const run = stripComments(between(fnsSrc, 'const unbilled = active.filter(', "template_params: { to_email: uEmail"));
   const iHand = run.indexOf('h.data.invoiceSentByHand === true');
   const iInvWrite = run.indexOf('invRef.set(');
   const iNoEmail = run.indexOf('if (!email) {');

@@ -7246,7 +7246,11 @@ import {
   LATE_FEE_KIND, LATE_FEE_PAID_SOMETHING, LATE_FEE_PAID_NOTHING, lateFeeAmount,
   /* The set-up fee. One number, shared with the server through
      money-parity.test.js — see its note in js/money.js. */
-  NEW_MEMBER_FEE
+  NEW_MEMBER_FEE,
+  /* ⭐ EACH HOUSE'S SHARE OF ONE ACCOUNT ([[MON-87]]) — what a house owes on its own when
+     the account is sent an invoice per house. The 7 PM run and PayPal use the server twin;
+     money-parity.test.js holds the two identical. */
+  houseBalances
 } from './js/money.js';
 import { fetchPano as rmFetchPano, cameraHeight as rmDepthCameraHeight } from './js/svdepth.js';
 /* ⭐ WIRED 2026-09-09, AFTER EIGHTEEN DAYS PARKED. js/grid.js has been on main and
@@ -9150,13 +9154,15 @@ function feeWaiveUpdates(inv, key){ return ledgerWaiveUpdates(inv, 'fee', key); 
  * ⚠ AND IT REPORTS RATHER THAN THROWS. A failed fee must not undo a save that already
  * worked: the customer record is written by the time this runs, and the office is told to add
  * it by hand. */
-async function addLightChangeFeeToInvoice(feeKey, change){
+async function addLightChangeFeeToInvoice(feeKey, change, houseId){
   if(!feeKey || !change || !(change.feeAmount > 0)) return false;
   const fSnap = await getDoc(doc(db,'invoices', feeKey));
   const fData = fSnap.exists() ? fSnap.data() : {};
   const feeNotes = (Array.isArray(fData.changeFeeNotes) ? fData.changeFeeNotes : [])
-    .concat([{amount: change.feeAmount, reason: change.feeReason,
-              date: new Date().toISOString()}]);
+    /* Tagged with the house it is for, so an account sent an invoice per house puts the
+       $30 on THAT house's invoice ([[MON-87]]). Untagged it falls to the paying house. */
+    .concat([Object.assign({amount: change.feeAmount, reason: change.feeReason,
+              date: new Date().toISOString()}, houseId ? {houseId: houseId} : {})]);
   const feeTotal = (Number(fData.changeFees) || 0) + change.feeAmount;
   /* setDoc+merge rather than updateDoc: the invoice document may not exist yet, and
      updateDoc throws on one that does not. */
@@ -56985,7 +56991,7 @@ function attachAddressRowHandlers(container){
            save reporting success about something that did not happen. */
         if(hdChange.feeAmount > 0 && !hdWaived && hdChange.feeDestination === 'invoice'){
           try{
-            await addLightChangeFeeToInvoice(custInvoiceKey(Object.assign({}, existingCust, updates)), hdChange);
+            await addLightChangeFeeToInvoice(custInvoiceKey(Object.assign({}, existingCust, updates)), hdChange, id);
           }catch(e){
             console.error('Light-change fee could not be added to the invoice', e);
             toast('Saved — but the $30 light-change fee could not be added to their invoice. Add it by hand.');
@@ -63292,7 +63298,7 @@ async function whAddRequestToCustomer(linked, kind, pattern, wireColor, qty){
      success about something that did not happen. */
   if(change && change.feeAmount > 0 && !waived && change.feeDestination === 'invoice'){
     try{
-      await addLightChangeFeeToInvoice(custInvoiceKey(Object.assign({}, d, updates)), change);
+      await addLightChangeFeeToInvoice(custInvoiceKey(Object.assign({}, d, updates)), change, linked.id);
     } catch(e){
       console.error('Light-change fee could not be added to the invoice', e);
       toast('Added — but the $30 light-change fee could not be added to their invoice. Add it by hand.');
@@ -65383,6 +65389,9 @@ function editCustSnapshot(){
   if(!popup) return '';
   return JSON.stringify(Array.from(popup.querySelectorAll('input, select, textarea')).map(function(el){
     if(el.type === 'file') return '';
+    /* The one-invoice-or-one-per-house tick saves the moment it is pressed, so it is never
+       an unsaved change ([[MON-87]]). */
+    if(el.dataset && el.dataset.ectseparate !== undefined) return '';
     if(el.type === 'checkbox' || el.type === 'radio') return el.checked ? '1' : '0';
     return String(el.value == null ? '' : el.value);
   }));
@@ -65454,6 +65463,77 @@ function editCustHouseholdHouses(key){
    pushed back next year than they should still be charged." */
 function editCustTabNotBilled(d){
   return !houseIsOnTheBill(d);
+}
+/* What each house on this bill owes on its own, named — the figures each house's own
+   invoice will ask for. The same input shape the server builds in houseBalancesForBillServer,
+   so the office and the 7 PM run cannot disagree about a house's share. */
+function editCustHouseShares(key, invData, billed){
+  const list = billed || [];
+  if(!list.length || !invData) return [];
+  const payer = payerHouseOf(key, list);
+  const rows = houseBalances(list.map(function(h){
+    const hd = h.data || {};
+    return { id: h.id, price: Number(hd.housePrice) || 0,
+      isPayer: !!payer && h.id === payer.id,
+      newMember: hd.chargeNewMemberFee === true && !hd.referredByCustomerId };
+  }), invData, NEW_MEMBER_FEE);
+  return rows.map(function(r){
+    const h = list.find(function(x){ return x.id === r.id; });
+    const hd = (h && h.data) || {};
+    return Object.assign({ name: hd.name || '(no name)', email: String(hd.email || '').trim() }, r);
+  });
+}
+/* Write the per-house tick on EVERY house of the bill, like the by-hand tick: the 7 PM run
+   asks whether ANY house wants it, so a tick on the payer alone would still be read, but a
+   house later unticked on its own would leave the others disagreeing with the screen. */
+async function setSeparateInvoices(key, on, box){
+  const houses = billedHousesFor(key);
+  if(houses.length < 2){
+    if(box) box.checked = false;
+    toast('Only one house is on this bill, so there is only one invoice to send.');
+    return false;
+  }
+  try{
+    for(const h of houses){ await updateDoc(doc(db,'jobAddresses', h.id), { separateInvoices: on }); }
+  }catch(err){
+    console.error('Could not save the separate-invoices tick:', err);
+    if(box) box.checked = !on;
+    toast('Could not save that — ' + ((err && err.message) || err));
+    return false;
+  }
+  houses.forEach(function(h){
+    const live = jobAddresses.find(function(a){ return a.id === h.id; });
+    if(live && live.data) live.data.separateInvoices = on;
+  });
+  toast(on ? 'Each house on this bill will get its own invoice from the 7 PM run.'
+           : 'This bill goes back to one invoice for every house on it.');
+  logActivity(on ? 'Set a bill to one invoice per house' : 'Set a bill back to one combined invoice', 'invoices', key);
+  editCustRenderHouseTabs();
+  return true;
+}
+/* Split the house on screen off the bill it is on ([[MON-88]]). Says whose bill it leaves
+   and where their own invoice will go, then empties Bill To and saves through the form —
+   never a write path of its own, which would be the copy that forgets to carry the money. */
+function editCustSplitOff(){
+  const item = (jobAddresses || []).find(function(a){ return a.id === editCustomerId; });
+  if(!item) return;
+  const d = item.data || {};
+  const key = editCustBillKey(d);
+  const payer = key ? payerHouseOf(key, billedHousesFor(d)) : null;
+  const who = d.name || 'This house';
+  const from = (payer && payer.data && payer.data.name) || 'the payer';
+  const emailBox = document.getElementById('editCustEmail');
+  const email = String((emailBox && emailBox.value) || '').trim();
+  const ok = confirm('Take ' + who + ' off ' + from + '’s bill and give them their own account?\n\n' +
+    'Anything already paid for ' + who + ' on the shared bill moves with them as a credit.\n\n' +
+    (email ? 'Their own invoice will go to ' + email + '.'
+           : 'There is no email in their Email box yet — add one first or their invoice cannot be emailed.') +
+    '\n\nThis saves the form now.');
+  if(!ok) return;
+  const billTo = document.getElementById('editCustBillTo');
+  if(billTo) billTo.value = '';
+  const save = document.getElementById('editCustSaveBtn');
+  if(save) save.click();
 }
 function editCustRenderHouseTabs(){
   const wrap = document.getElementById('editCustHouseTabs');
@@ -65556,6 +65636,32 @@ function editCustRenderHouseTabs(){
     bits.push(sittingOut
       ? 'covering <strong>' + billedCount + ' houses</strong>, ' + sittingOut + ' not billed'
       : 'covering <strong>' + houses.length + ' houses</strong>');
+  }
+  /* ⭐ ONE INVOICE OR ONE PER HOUSE ([[MON-87]]). Addie: "We should have a tick that they
+     want the seperate invoices or together invoices." Only offered where the bill really
+     covers more than one house — on a single house the question has no second answer. */
+  const billed = key ? billedHousesFor(d) : [];
+  if(billed.length > 1 && !inRequote){
+    const separate = billed.some(function(h){ return (h.data || {}).separateInvoices === true; });
+    bits.push('<label style="display:inline-flex; align-items:center; gap:5px; cursor:pointer;">' +
+      '<input type="checkbox" data-ectseparate="' + esc(key) + '"' + (separate ? ' checked' : '') + '> ' +
+      'Send each house its own invoice</label>');
+    if(separate && inv){
+      bits.push('<span style="flex-basis:100%; color:var(--slate); font-size:12px;">' +
+        editCustHouseShares(key, inv.data, billed).map(function(r){
+          return esc(r.name) + ' owes <strong>' + fmtMoney(r.due) + '</strong>' +
+            (r.email ? '' : ' <span style="color:#b45309;">(no email — goes to the payer)</span>');
+        }).join(' · ') + '</span>');
+    }
+  }
+  /* ⭐ TAKE THEM OFF SOMEBODY ELSE'S BILL ([[MON-88]]). Addie: "Can we also make an option
+     were we can seperate the accounts in case the people stop paying for the other person."
+     Offered on a house joined to a payer by Bill To. It clears that box and presses this
+     form's own Save, so the move goes through the one save that already carries a payment
+     made on the shared bill across (paidBeforeBillTo) and rebuilds both bills. */
+  if(d.billToPhone && payer && payer.id !== editCustomerId && !inRequote){
+    bits.push('<button type="button" class="btn btn-outline btn-sm" data-ectsplit="1"' +
+      ' style="padding:2px 10px; font-size:11.5px;">Split off onto their own account</button>');
   }
   if(key){
     bits.push('<button type="button" class="btn btn-outline btn-sm" data-ectinvoice="' + esc(key) +
@@ -65889,6 +65995,10 @@ function editCustSwitchHouse(id){
 function editCustTabsClick(e){
   const tab = e.target.closest && e.target.closest('[data-ecthouse]');
   if(tab){ editCustSwitchHouse(tab.dataset.ecthouse); return; }
+  const split = e.target.closest && e.target.closest('[data-ectsplit]');
+  if(split){ editCustSplitOff(); return; }
+  const sep = e.target.closest && e.target.closest('[data-ectseparate]');
+  if(sep && e.target === sep){ setSeparateInvoices(sep.dataset.ectseparate, sep.checked, sep); return; }
   const openInv = e.target.closest && e.target.closest('[data-ectinvoice]');
   if(openInv){
     /* Leaving the form open behind the Invoices panel would put two editors on
@@ -69386,7 +69496,7 @@ document.getElementById('editCustSaveBtn').addEventListener('click', async funct
         /* ⭐ ONE WRITER, shared with the All Customers panel ([[MON-78]]). It re-reads the
            invoice itself, for the no-transaction reason spelled out above. */
         await addLightChangeFeeToInvoice(
-          custInvoiceKey(Object.assign({}, item.data, addrUpdates)), lightChange);
+          custInvoiceKey(Object.assign({}, item.data, addrUpdates)), lightChange, item.id);
       }catch(e){
         console.error('Light-change fee could not be added to the invoice', e);
         toast('Saved — but the $30 light-change fee could not be added to their invoice. Add it by hand.');

@@ -28,6 +28,7 @@ const TWINS = [
   T('computeInvoiceStatus', 'computeInvoiceStatusServer', 'money-parity.test.js', 'Paid, Partial or Unpaid — and what is owed'),
   T('centsOf', 'centsOf', 'money-parity.test.js', 'turning a dollar amount into whole cents before any money is compared', { byBlock: true }),
   T('houseIsOnTheBill', 'houseIsOnTheBillServer', 'money-parity.test.js', 'which houses are on a bill at all'),
+  T('houseBalances', 'houseBalancesServer', 'money-parity.test.js', 'what each house on a shared account owes on its own — its own invoice and its own PayPal button'),
   T('applyLightChange', 'applyLightChangeServer', 'money-parity.test.js', 'the $30 colour-change fee, the 48-hour window and where the $30 lands'),
   T('pickNewestTemplate', 'pickNewestTemplateServer', 'template-pick.test.js', 'which of two templates stored under one name is the one that sends'),
   T('tplEditedMillis', 'tplEditedMillisServer', 'template-pick.test.js', 'when a template was last edited, whatever shape the date arrived in'),

@@ -179,11 +179,15 @@ const testSend = stripComments(between(adminSrc, 'async function invTestSend(toC
 check('the test copy places the invoice, before any code is filled in',
   orderedCalls(testSend, 'invoiceEmailPlace', 'invoiceEmailBlock', 'invoiceEmailRows', "body.split('{{feet_line}}')"));
 check('the test copy reads the houses the bill was summed from', testSend.indexOf('billedHouseIds') !== -1);
-const nightly = stripComments(between(fnsSrc, 'const feetLine = active.length === 1', "template_params: { to_email: email"));
+/* The run sends one email per UNIT since [[MON-87]] — the whole bill, or each house on a
+   separate-invoices account — so the names are uHouses/uEmail. `uHouses` is `active` for a
+   combined bill and one house of it otherwise; the claim (rows = what the total was summed
+   from) is unchanged. */
+const nightly = stripComments(between(fnsSrc, 'const feetLine = uHouses.length === 1', "template_params: { to_email: uEmail"));
 check('the 7 PM run places the invoice, before any code is filled in',
   orderedCalls(nightly, 'invoiceEmailPlaceServer', 'invoiceEmailBlockServer', 'invoiceEmailRowsServer', "body.split('{{feet_line}}')"));
-check('the 7 PM run builds its rows from `active`, the list the total was summed from',
-  /invoiceEmailRowsServer\(\{[\s\S]*?houses:\s*active\.map\(/.test(nightly));
+check('the 7 PM run builds its rows from `uHouses`, the houses this email\'s total was summed from',
+  /invoiceEmailRowsServer\(\{[\s\S]*?houses:\s*uHouses\.map\(/.test(nightly));
 check('the 7 PM run still turns newlines into <br> AFTER the invoice is placed',
   nightly.indexOf('invoiceEmailPlaceServer(') < nightly.indexOf("body.replace(/\\n/g, '<br>')"));
 check('the Invoices tab no longer claims the printable invoice is what the email sends',
