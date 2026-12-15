@@ -32,6 +32,7 @@ const TWINS = [
   T('applyLightChange', 'applyLightChangeServer', 'money-parity.test.js', 'the $30 colour-change fee, the 48-hour window and where the $30 lands'),
   T('pickNewestTemplate', 'pickNewestTemplateServer', 'template-pick.test.js', 'which of two templates stored under one name is the one that sends'),
   T('tplEditedMillis', 'tplEditedMillisServer', 'template-pick.test.js', 'when a template was last edited, whatever shape the date arrived in'),
+  T('quoteHeldForNextSeason', 'quoteHeldForNextSeasonServer', 'quote-next-season.test.js', 'whether a quote is held for next season, so approving it is not a yes to this one'),
   T('arrearsOnInvoice', 'arrearsOnInvoiceServer', 'money-parity.test.js', 'last season’s unpaid balance carried onto this bill'),
   T('arrearsOutstanding', 'arrearsOutstandingServer', 'arrears-hold.test.js', 'whether somebody still owes for last season'),
   T('invoiceSeasonYear', 'invoiceSeasonYearServer', 'money-parity.test.js', 'which season a bill belongs to'),

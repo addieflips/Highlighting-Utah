@@ -4747,6 +4747,13 @@ async function createNextYearCustomerFromQuote(quoteId, quoteData) {
  * flow server-side instead.
  */
 const QUOTE_ACTION_TO_STATUS = { approve: 'approved', decline: 'declined', maybe_next_year: 'maybe_next_year', maybe: 'maybe_next_year' };
+/* ⭐ [[QT-72]] A QUOTE THE OFFICE MARKED FOR NEXT SEASON. Approving it records the answer on the quote and
+   does NOT put an existing member in for this season; Start New Season clears the mark. Twin of
+   quoteHeldForNextSeason in admin.html. */
+function quoteHeldForNextSeasonServer(q) {
+  return !!(q && q.quoteNextSeason === true && !q.convertedToCustomerAt);
+}
+
 exports.quoteRespond = onCall({ cors: true }, async (request) => {
   const body = request.data || {};
   const quoteToken = body.quoteToken ? String(body.quoteToken).trim() : '';
@@ -5022,7 +5029,7 @@ exports.quoteRespond = onCall({ cors: true }, async (request) => {
      said no. Now that it does, writing the status by itself would leave them in the
      season and queued to have their lights pulled apart at the same time, which is
      exactly what the 2026-08-19 note warned about. */
-  if (action === 'approve' && memberRef) {
+  if (action === 'approve' && memberRef && !quoteHeldForNextSeasonServer(quoteData)) {
     /* ⚠ AND THE RSVP RESET SWEEP IS WHY THE BADGE HAS TO BE CLEARED HERE TOO, not
        only for a blank status: that sweep deliberately leaves maybeNextYear standing
        while setting everyone to 'unanswered', so somebody who sat last season out can

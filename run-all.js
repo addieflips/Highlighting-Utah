@@ -2103,6 +2103,9 @@ if (JSDOM) {
   /* QT-71: the card asks whether an address-change link is really the same house. Lifted, never stubbed. */
   eval(extractFn(admin, 'requoteSameHouse') + '\nglobal.requoteSameHouse = requoteSameHouse;');
   eval(extractFn(admin, 'quoteLastPrice') + '\nglobal.quoteLastPrice = quoteLastPrice;');
+  /* QT-72: the card asks whether the quote is held for next season, and names the year. Lifted, never stubbed. */
+  eval(extractFn(admin, 'quoteHeldForNextSeason') + '\nglobal.quoteHeldForNextSeason = quoteHeldForNextSeason;');
+  eval(extractFn(admin, 'nextSeasonYear') + '\nglobal.nextSeasonYear = nextSeasonYear;');
 
   // Sliced through the end of renderQuoteRows (not just up to innerHTML) so
   // the data-pricingtoggle click handler is actually live for the toggle test.
@@ -5994,7 +5997,7 @@ suite('10a. Start New Season keeps the books');
     check('season-reset', 'the Check First handler was found to run', !!body);
     /* [[WH-51]] the report names how many have changes saved for next season — the REAL
        rule is lifted, never stubbed, and run against an empty book so the counts above are unchanged. */
-    const nsLift = ['nextSeasonHasChanges', 'nextSeasonHouses'].map((n) => extractFn(admin, n) || '').join('\n') + '\n';
+    const nsLift = ['nextSeasonHasChanges', 'nextSeasonHouses', 'quoteHeldForNextSeason', 'quotesHeldForNextSeason'].map((n) => extractFn(admin, n) || '').join('\n') + '\n';
     if (body) {
       const els = {};
       const el = (id) => els[id] || (els[id] = { id: id, innerHTML: '', textContent: '', style: {} });
@@ -34554,7 +34557,8 @@ suite('Suite 70. An existing member is asked what is changing, not handed the ne
       'a status-only write leaves them in the season AND queued for recycle');
 
     check('S70', 'and only ever for somebody who is already a customer',
-      /if \(action === 'approve' && memberRef\)/.test(seasonBlock),
+      /* QT-72 added a second condition (not a quote held for next season); memberRef is still required. */
+      /if \(action === 'approve' && memberRef(?: && !quoteHeldForNextSeasonServer\(quoteData\))?\)/.test(seasonBlock),
       'a new lead has no season to be in yet — they join when the office converts them');
 
     check('S70', 'a failed write never fails the approval',

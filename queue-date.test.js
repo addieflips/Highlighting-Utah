@@ -1448,6 +1448,13 @@ check('the path still has every step in it',
       'for the whole book, so on a path it would stamp the same row on every customer ' +
       'including everybody not yet emailed',
 
+    /* [[QT-72]] the next-season hold on a quote. A hold is a state the card shows, not a step: the
+       step that matters is the conversion it waits for (convertedToCustomerAt). */
+    quoteNextSeasonAt: 'the office marking a quote for next season — a hold on the quote that the ' +
+      'card shows; the step it waits for is convertedToCustomerAt',
+    quoteNextSeasonReleasedAt: 'Start New Season taking the next-season hold off a quote — ' +
+      'bookkeeping on the quote; the step after it is convertedToCustomerAt',
+
     /* --- the crew portal, dormant this season --- */
     fixFlaggedAt: 'the crew portal raising a fault; fixRaisedAt is the step, and the portal ' +
       'is not in use this season',
