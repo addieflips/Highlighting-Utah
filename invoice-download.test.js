@@ -287,6 +287,18 @@ check('the handler sends no email', !/emailjs/.test(handler));
   check('the 7 PM run reads the ticks', /where\('resendInvoiceTonight', '==', true\)/.test(fns));
 }
 
+/* ---- 4d. The same two controls beside Open invoice on Edit Customer ([[MON-94]], [[MON-95]]).
+   Addie: "in costumers at the top we can push open invoice can we make it so we can download and
+   mark email for 7 PM as well". ---- */
+{
+  check('Edit Customer offers Download beside Open invoice', /data-ectdownload="' \+ esc\(key\)/.test(admin));
+  check('and the 7 PM tick, shown ticked when the bill already is', /data-ectresend="' \+ esc\(key\) \+ '"' \+ \(\(inv\.data \|\| \{\}\)\.resendInvoiceTonight === true/.test(admin));
+  const clk = stripComments(fnOf(admin, 'editCustTabsClick'));
+  check('the buttons call the same functions as the Invoice List row',
+    /invDownloadOne\(dl\.dataset\.ectdownload, dl\)/.test(clk) && /setInvoiceResend\(rs\.dataset\.ectresend, rs\.checked, rs\)/.test(clk));
+  check('the tick is not read as an unsaved change to the form', /el\.dataset\.ectresend !== undefined\) return '';/.test(fnOf(admin, 'editCustSnapshot')));
+}
+
 /* ---- 5. Open invoice on Edit Customer lands on the Invoice List, RUN. After a visit to
    Import / Export the Invoices panel used to reopen there, so the bill searched for sat on
    a tab nobody was looking at. ---- */
