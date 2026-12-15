@@ -3275,6 +3275,13 @@ touched in the four source files against this table, and every name in
 - **The page is `buildInvoiceDocHtml`, the same document as everywhere else**, given an optional second argument (the share). Without it nothing about that document changed.
 - ⚠ **Edit Customer's Open invoice always lands on the Invoice List** (`editCustTabsClick` calls `switchInvTab('list')`). The Invoices panel reopens whichever sub-tab was used last, so after a download it opened on Import / Export instead of that customer's invoice. Addie: *"When I click on view invoice it takes me here now. I just want to go to individuals person invoice."* invoice-download.test.js §5 runs it.
 
+### One person's invoice: download it, or email it again at 7 PM (added 2026-12-15, [[MON-94]], [[MON-95]])
+
+Two controls on every **Invoice List** row.
+
+- **⇩ Download** saves that one bill's invoice as a printable file (Print → Save as PDF). It is `invDownloadPlan(false, true, key)` — the bulk download narrowed to one bill, with *Everyone* on — built through `buildInvoiceDocHtml`, so it cannot say a different amount from the zip or the email. A shared account downloads as it is billed: the payer's one page, or one page per house in the one file when it is ticked *Send each house its own invoice*. Read from the live invoice, so a price changed a moment ago is what prints. Reads only (`invDownloadOne`).
+- **Email them their updated invoice at 7 PM** sets `resendInvoiceTonight` on the INVOICE (`setInvoiceResend`). That night `runInvoiceBatch` reads the ticks with one query and treats every house on that bill as waiting, so the bill walks the ordinary path — the same hold, the same guarded billing writes (nothing is charged twice), the same email built from the bill as it stands — **even if it was already sent**. The tick overrules *Invoice given by hand* for that night. After a successful send it is cleared and `resendInvoiceSentAt` stamped (the row then says when); a send that fails keeps the tick for tomorrow; a bill with no email anywhere clears it and is named in the no-email list. ⚠ It only goes if the nightly invoice automation is switched on. nightly-invoice.test.js RUNS it.
+
 ### Schedule V2 — one authority, and the rules it now proves (2026-09-30)
 
 Rulings [[SCH-102]] to [[SCH-105]]. Everything below is built ON the scheduler described in the
