@@ -6426,7 +6426,7 @@ function ownerHouseSummaryServer(ownerName, houses, rows) {
 }
 async function runInvoiceBatch(triggeredBy) {
   const todayStr = todayStrInDenver();
-  let sentCount = 0, skippedNeedsFix = 0, skippedNotDone = 0, errorCount = 0;
+  let sentCount = 0, skippedNeedsFix = 0, skippedNotDone = 0, errorCount = 0, resentCount = 0;
   let sentByHandCount = 0;
   const sentByHandNames = [];
   // Payers with an installed house and no email address anywhere in their
@@ -6551,6 +6551,17 @@ async function runInvoiceBatch(triggeredBy) {
       return cust.chargeNewMemberFee === true;
     }
 
+    /* ⭐ "EMAIL THEM THEIR UPDATED INVOICE AT 7 PM" ([[MON-95]]). Addie: "even if it already went
+       out with updated price if the price got changed". The office ticks it on the Invoice List;
+       it is `resendInvoiceTonight` on the INVOICE. Read once, by one single-field query (no
+       composite index), so an ordinary night costs one read rather than one per bill.
+       ⛔ A FAILED READ RESENDS NOBODY and never stops the run: the bills that are due still go. */
+    const resendKeys = new Set();
+    try {
+      const rsSnap = await db.collection('invoices').where('resendInvoiceTonight', '==', true).get();
+      rsSnap.forEach(function (d) { resendKeys.add(d.id); });
+    } catch (e) { console.error('Nightly invoice: could not read the resend ticks, so none were resent tonight', e); }
+
     for (const [invoiceKey, houses] of payerGroups) {
       try {
         /* Who is on this bill at all — see houseIsOnTheBillServer. A house sitting
@@ -6560,7 +6571,13 @@ async function runInvoiceBatch(triggeredBy) {
         if (!active.length) continue;
 
         // Nothing to do unless at least one of them is waiting on its first bill.
-        const unbilled = active.filter(function (h) { return !h.data.invoiceEmailSent; });
+        let unbilled = active.filter(function (h) { return !h.data.invoiceEmailSent; });
+        /* ⭐ A RESEND TREATS EVERY HOUSE AS WAITING ([[MON-95]]), so it walks the ordinary path:
+           the same hold, the same billing writes (each is guarded, so a second pass charges
+           nothing twice — the join fee by newMemberFeeApplied, carried charges and credits by
+           being zeroed when drawn), and the same email, built from the bill as it stands now. */
+        const resend = resendKeys.has(invoiceKey);
+        if (resend) unbilled = active;
         if (!unbilled.length) continue;      // this payer was billed on an earlier run
 
         /* Whose bill this is — see payerHouseOfServer. Resolved BEFORE the hold
@@ -6861,7 +6878,8 @@ async function runInvoiceBatch(triggeredBy) {
            invoice is exactly who this is for, and they must stop being named nightly.
            ⚠ invoiceEmailSentAt IS NOT STAMPED: nothing was emailed by this run, and the
            history line built from that date says "Invoice emailed to them". */
-        if (active.some(function (h) { return h.data.invoiceSentByHand === true; })) {
+        /* ⚠ A RESEND TICK OVERRULES IT FOR TONIGHT ([[MON-95]]): ticking both is asking for the email. */
+        if (!resend && active.some(function (h) { return h.data.invoiceSentByHand === true; })) {
           for (const h of (separate ? readySeparate : active)) {
             await h.ref.update({ invoiceEmailSent: true });
           }
@@ -6877,6 +6895,8 @@ async function runInvoiceBatch(triggeredBy) {
         }
 
         if (!email) {
+          /* A resend with nowhere to go is over: it is named below as no-email, like any bill. */
+          if (resend) await tryFirestore('resend flag clear (no email)', () => invRef.update({ resendInvoiceTonight: false }));
           skippedNoEmail++;
           noEmailNames.push(payer.data.name || payer.data.address || payer.id);
           /* ⭐ AND IT LANDS ON THE CUSTOMER, NOT ONLY IN LAST NIGHT'S TEXT
@@ -7203,6 +7223,15 @@ async function runInvoiceBatch(triggeredBy) {
             errors.push('The paid / not paid summary for ' + (payer.data.name || payer.id) + ' did not send: ' + sres.why);
           }
         }
+        /* The resend is done: cleared only here, after the send, so a send that throws leaves
+           the tick on and tomorrow's run tries again. */
+        if (resend) {
+          resentCount++;
+          await tryFirestore('resend flag clear', () => invRef.update({
+            resendInvoiceTonight: false,
+            resendInvoiceSentAt: admin.firestore.FieldValue.serverTimestamp()
+          }));
+        }
       } catch (err) {
         errorCount++;
         errors.push(String((err && err.message) || err));
@@ -7212,7 +7241,7 @@ async function runInvoiceBatch(triggeredBy) {
     const result = {
       dateStr: todayStr, sentCount, skippedNeedsFix, skippedNotDone,
       skippedNoEmail, noEmailNames: noEmailNames.slice(0, 20), heldNames: heldNames,
-      sentByHandCount, sentByHandNames: sentByHandNames.slice(0, 20),
+      sentByHandCount, sentByHandNames: sentByHandNames.slice(0, 20), resentCount,
       errorCount, errors: errors.slice(0, 10), triggeredBy
     };
     await logNightlyInvoiceRun(result);

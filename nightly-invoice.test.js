@@ -146,7 +146,14 @@ function makeDb(seed) {
           id: id, ref: docApi(col, id), data: () => store[col][id], exists: true }));
         return { docs: rows, forEach: f => rows.forEach(f), empty: !rows.length, size: rows.length };
       },
-      where: () => ({ get: async () => empty, limit: () => ({ get: async () => empty }) })
+      /* ⚠ ONE where IS ANSWERED FOR REAL: the resend ticks ([[MON-95]]). Every other one still
+         answers empty, exactly as before, so no older check changes what it proves. */
+      where: (f, op, val) => {
+        if (f !== 'resendInvoiceTonight') return { get: async () => empty, limit: () => ({ get: async () => empty }) };
+        const rows = () => Object.keys(store[col] || {}).filter(id => (store[col][id] || {})[f] === val)
+          .map(id => ({ id: id, ref: docApi(col, id), data: () => store[col][id], exists: true }));
+        return { get: async () => { const r = rows(); return { docs: r, forEach: fn => r.forEach(fn), empty: !r.length, size: r.length }; } };
+      }
     })
   };
 }
@@ -1053,6 +1060,37 @@ const notesRaised = db => db.writes.filter(w => w.col === 'messages').map(w => w
     check('portalInvoice asks it before reading the house\'s own invoice',
       portalSrc.indexOf('attachedHouseViewServer(key, token, lastName)') !== -1 &&
       portalSrc.indexOf('attachedHouseViewServer(key, token, lastName)') < portalSrc.indexOf("db.collection('invoices').doc(key).get()"));
+  }
+
+  /* =====================================================================
+     RESEND. "Email them their updated invoice at 7 PM" ([[MON-95]]). Addie: "even if it
+     already went out with updated price if the price got changed". RUN, not matched.
+     ===================================================================== */
+  {
+    const sentBook = (extra) => ({ solo: Object.assign({
+      name: 'Kyle', phone: '8015550444', email: 'kyle@x.com', address: '4 Pine',
+      housePrice: 450, completed: true, completedAt: daysAgo(3), customerNumber: '404',
+      invoiceEmailSent: true, chargeNewMemberFee: true }, extra || {}) });
+    const bill = (extra) => ({ '8015550444': Object.assign({ install: 450 + NEW_MEMBER_FEE, removal: 0, deposit: 0,
+      newMemberFeeApplied: true, name: 'Kyle' }, extra || {}) });
+    const quiet = await runBatch(sentBook(), { invoices: bill() });
+    check('an invoice already sent, with no tick, is not emailed again', quiet.sent.length === 0 && quiet.res.sentCount === 0);
+    const r = await runBatch(sentBook(), { invoices: bill({ install: 450 + NEW_MEMBER_FEE, resendInvoiceTonight: true }) });
+    check('ticked: the already-sent invoice is emailed again tonight', r.sent.length === 1 && r.sent[0].to_email === 'kyle@x.com' && r.res.resentCount === 1,
+      JSON.stringify({ sent: r.sent.length, res: r.res }));
+    const inv = r.db.store.invoices['8015550444'];
+    check('ticked: it carries the bill as it stands now (the changed price)', /\$480\.00/.test(asText(r.sent[0] && r.sent[0].body)), asText(r.sent[0] && r.sent[0].body).slice(0, 400));
+    check('ticked: the join fee is not charged a second time', Number(inv.install) === 450 + NEW_MEMBER_FEE, 'install=' + inv.install);
+    check('ticked: the tick is cleared and the resend dated', inv.resendInvoiceTonight === false && !!inv.resendInvoiceSentAt);
+    const hand = await runBatch(sentBook({ invoiceSentByHand: true }), { invoices: bill({ resendInvoiceTonight: true }) });
+    check('ticked: it overrules "given by hand" for that night', hand.sent.length === 1);
+    const fails = await runBatch(sentBook(), { invoices: bill({ resendInvoiceTonight: true }), mailFails: true });
+    check('a resend that fails to send keeps the tick, so tomorrow tries again',
+      fails.db.store.invoices['8015550444'].resendInvoiceTonight === true && fails.res.resentCount === 0);
+    const other = await runBatch(Object.assign(sentBook(), { b: { name: 'Bea', phone: '8015550555', email: 'b@x.com', address: '5 Ash',
+      housePrice: 300, completed: true, invoiceEmailSent: true, customerNumber: '505' } }),
+      { invoices: Object.assign(bill({ resendInvoiceTonight: true }), { '8015550555': { install: 300, removal: 0, deposit: 0 } }) });
+    check('only the ticked bill is resent', other.sent.length === 1 && other.sent[0].to_email === 'kyle@x.com');
   }
 
   console.log('');

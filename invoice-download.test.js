@@ -131,7 +131,7 @@ check('no bill, no split', shares('k', null, houses3) === null);
     rows[0].due === 390 && rows[1].due === 30 && s[0].deposit === 100, JSON.stringify(rows));
   const plain = sharesHB('k', { install: 805, deposit: 415 }, [H('paul', 490), H('lacey', 315)]);
   check('an unticked account keeps the payer-first split', plain[0].deposit === 415 && plain[1].deposit === 0);
-  const plan = between(admin, 'function invDownloadPlan(separate, everyone){', 'function invDownloadFileName(');
+  const plan = between(admin, 'function invDownloadPlan(separate, everyone, onlyKey){', 'function invDownloadFileName(');
   check('the download splits a ticked account one page per house even when Together is picked',
     /const ownInvoices = ordered\.some\(function\(h\)\{ return \(h\.data \|\| \{\}\)\.separateInvoices === true; \}\);/.test(plan)
       && /if\(\(separate \|\| ownInvoices\) && ordered\.length > 1\)\{/.test(plan));
@@ -200,10 +200,10 @@ function docBuilder(invoices, book) {
 const planSrc = fnOf(admin, 'invDownloadPlan');
 const orderSrc = fnOf(admin, 'invDownloadOrder');
 check('the plan and its ordering were found', planSrc.length > 300 && orderSrc.length > 100);
-function plan(invoices, groups, payers, rsvpd, separate, everyone) {
+function plan(invoices, groups, payers, rsvpd, separate, everyone, onlyKey) {
   return new Function('allInvoicesCache', 'billedHousesFor', 'payerHouseOf', 'invoiceCountsThisSeason', 'invoiceDisplayName', 'invoiceSharesForBill',
     orderSrc + '\n' + planSrc + '\nreturn invDownloadPlan;')(
-    invoices, k => groups[k] || [], k => payers[k] || null, item => rsvpd.indexOf(item.id) !== -1, (k, n) => n || k, shares)(separate, everyone);
+    invoices, k => groups[k] || [], k => payers[k] || null, item => rsvpd.indexOf(item.id) !== -1, (k, n) => n || k, shares)(separate, everyone, onlyKey);
 }
 {
   const a = H('a', 400), b = H('b', 350), c = H('c', 300), d = H('d', 200);
@@ -246,6 +246,46 @@ check('the download writes nothing to Firestore',
   !/\b(updateDoc|setDoc|addDoc|deleteDoc|writeBatch|runTransaction)\b/.test(handler + stripComments(planSrc) + stripComments(shareSrc)));
 check('the handler sends no email', !/emailjs/.test(handler));
 
+
+/* ---- 4b. One person's invoice from their Invoice List row ([[MON-94]]). Addie: "I need to
+   just download 1 persons invoice because I changed his price." RUN, then wired. ---- */
+{
+  const a = H('a', 400), b = H('b', 350), c = H('c', 300);
+  const invoices = [{ id: 'A', data: { install: 750, name: 'Dana' } }, { id: 'C', data: { install: 300, name: 'Carl' } }];
+  const groups = { A: [b, a], C: [c] };
+  const payers = { A: a, C: c };
+  const one = plan(invoices, groups, payers, [], false, true, 'C');
+  check('one bill: only that bill, even with nobody RSVP\'d', one.pages.length === 1 && one.pages[0].key === 'C' && one.pages[0].member === c, JSON.stringify(one.pages.map(p => p.key)));
+  const shared = plan(invoices, groups, payers, [], false, true, 'A');
+  check('one shared bill downloads as billed: the payer\'s one page', shared.pages.length === 1 && shared.pages[0].member === a && shared.pages[0].share === null);
+  const ticked = { A: [Object.assign({}, b, { data: Object.assign({}, b.data, { separateInvoices: true }) }), a], C: [c] };
+  const split = plan(invoices, ticked, payers, [], false, true, 'A');
+  check('a ticked account downloads one page per house, payer first', split.pages.length === 2 && split.pages[0].member === a && split.pages.every(p => p.key === 'A'));
+  check('no key: every bill, exactly as before', plan(invoices, groups, payers, [], false, true).pages.length === 2);
+  const oneSrc = stripComments(fnOf(admin, 'invDownloadOne'));
+  check('invDownloadOne was found', oneSrc.length > 300);
+  check('it narrows the real plan to that bill, everyone on', /invDownloadPlan\(false, true, key\)/.test(oneSrc));
+  check('it builds every page through the real invoice document', /buildInvoiceDocHtml\(pg\.member, pg\.share\)/.test(oneSrc));
+  check('it writes nothing and emails nobody',
+    !/\b(updateDoc|setDoc|addDoc|deleteDoc|writeBatch|runTransaction)\b/.test(oneSrc) && !/emailjs/.test(oneSrc));
+  const row = between(admin, 'function renderInvoicesList(){', 'list.querySelectorAll(\'.copy-field-btn\')');
+  check('every Invoice List row carries a Download button for its own bill', /data-invdownload="'\+esc\(item\.id\)\+'"/.test(row), row.length);
+  check('the button is wired to invDownloadOne', admin.indexOf("btn.addEventListener('click', function(){ invDownloadOne(btn.dataset.invdownload, btn); });") > admin.indexOf("list.querySelectorAll('[data-invdownload]')") && admin.indexOf("list.querySelectorAll('[data-invdownload]')") !== -1);
+}
+
+/* ---- 4c. "Email them their updated invoice at 7 PM" ([[MON-95]]), the office half. The 7 PM
+   half is RUN in nightly-invoice.test.js. ---- */
+{
+  const rowSrc = between(admin, 'function renderInvoicesList(){', "list.querySelectorAll('.copy-field-btn')");
+  check('every Invoice List row carries the 7 PM resend tick', /invoiceResendRowHtml\(item\.id, d\)/.test(rowSrc));
+  const setSrc = stripComments(fnOf(admin, 'setInvoiceResend'));
+  check('the tick writes resendInvoiceTonight on the invoice, and only there',
+    /updateDoc\(doc\(db,'invoices', invoiceKey\), fields\)/.test(setSrc) && /resendInvoiceTonight: true/.test(setSrc) && !/jobAddresses/.test(setSrc));
+  check('the tick sends nothing itself — the 7 PM run does', !/emailjs|fetch\(/.test(setSrc));
+  check('the tick is wired', admin.indexOf("setInvoiceResend(cb.dataset.invresend, cb.checked, cb)") !== -1);
+  const fns = fs.readFileSync(path.join(__dirname, 'functions', 'index.js'), 'utf8');
+  check('the 7 PM run reads the ticks', /where\('resendInvoiceTonight', '==', true\)/.test(fns));
+}
 
 /* ---- 5. Open invoice on Edit Customer lands on the Invoice List, RUN. After a visit to
    Import / Export the Invoices panel used to reopen there, so the bill searched for sat on

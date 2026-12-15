@@ -41419,9 +41419,11 @@ suite('Suite 135. A house that cannot be invoiced is a job, not a statistic');
       const body = 'return (async () => { let skippedNoEmail = 0; const noEmailNames = [];' +
         blk.replace('continue;', '') +
         ' return {skippedNoEmail, noEmailNames}; })();';
-      return new Function('email', 'payer', 'db', 'admin', 'tryFirestore', body)(
+      /* `resend` / `invRef` are the run's own locals ([[MON-95]]): an ordinary night, no resend tick. */
+      return new Function('email', 'payer', 'db', 'admin', 'tryFirestore', 'resend', 'invRef', body)(
         '', { id: 'c1', data: payerData }, db,
-        { firestore: { FieldValue: { serverTimestamp: () => '@ts' } } }, tryFirestore
+        { firestore: { FieldValue: { serverTimestamp: () => '@ts' } } }, tryFirestore,
+        false, { update: () => Promise.resolve() }
       ).then(counts => ({ counts, writes, msgs }));
     };
 
@@ -41466,14 +41468,16 @@ suite('Suite 135. A house that cannot be invoiced is a job, not a statistic');
          one un-billable customer must not stop the other 959 being invoiced. */
       {
         const writes = [];
-        const blown = new Function('email', 'payer', 'db', 'admin', 'tryFirestore',
+        const blown = new Function('email', 'payer', 'db', 'admin', 'tryFirestore', 'resend', 'invRef',
           'return (async () => { let skippedNoEmail = 0; const noEmailNames = [];' +
           blk.replace('continue;', '') + ' return skippedNoEmail; })();')(
           '', { id: 'c1', data: { name: 'X' } },
           { collection: () => ({ doc: () => ({ update: () => Promise.reject(new Error('denied')) }),
                                  add: () => Promise.reject(new Error('denied')) }) },
           { firestore: { FieldValue: { serverTimestamp: () => '@ts' } } },
-          async (l, fn) => { try { return { ok: true, value: await fn() }; } catch (e) { return { ok: false }; } });
+          async (l, fn) => { try { return { ok: true, value: await fn() }; } catch (e) { return { ok: false }; } },
+          /* a resend tick whose clear is refused too ([[MON-95]]) — still reported, never thrown */
+          true, { update: () => Promise.reject(new Error('denied')) });
         const out = await blown.catch(e => 'THREW: ' + e.message);
         check('S135', 'a refused write does not stop the rest of the run',
           out === 1,
