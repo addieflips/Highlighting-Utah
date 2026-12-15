@@ -70,7 +70,10 @@ touching scheduling must know before editing anything:
   printed or checked for tomorrow — a frozen split alone no longer locks a day ([[SCH-140]]); those days are anchored
   to their dates (`fixedOn`) so no layout can slide them; worked out once per press and per sync (`refreshLockedDates`), then `routeDayIsLocked` answers
   from it. No mover may put a house on, take one off, or reorder a locked day, and a locked day's crew split is frozen
-  (`frozenCrewSplit`). Only **⚙ Recalculate including the next two days** resets them.
+  (`frozenCrewSplit`). Only **⚙ Recalculate including the next two days** resets them. ⚠ THE ONE THING THAT LEAVES A
+  LOCKED DAY is a house whose customer is off the schedule — a Warehouse list ([[SCH-113]]/[[SCH-117]]) and, since
+  2026-11-30, a No, a Back Next Year or pending too ([[SCH-172]]): removal only, today or later, through
+  `takeOffPrintedDay`, with an Inbox note naming who, which day and why.
 - **`houseMayGoOn` is the one legality check** (working day, `houseEarliestDay`, `houseDeadline`, away,
   pin). **`validateSeasonPlan`** proves twelve invariants on every Recalculate.
 - **A new scheduling rule that should keep somebody OFF the schedule changes their badge**
