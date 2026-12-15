@@ -1224,6 +1224,8 @@ check('the path still has every step in it',
     lastPaymentAt: 'payments are their own ledger with a row each — the same reason paidAt ' +
       'is not a step',
     receiptSentAt: 'a receipt follows a payment, and the payment is already a row',
+    resendInvoiceRequestedAt: 'the office ticking a bill to be emailed again at 7 PM ([[MON-95]]) — a request sitting on the INVOICE, cleared when the run sends it, not a stage of the customer',
+    resendInvoiceSentAt: 'an invoice emailed a second time after a change ([[MON-95]]) — stored on the INVOICE, and the bill itself was already a row when it first went out',
     receiptErrorAt: 'a receipt that failed to send is an office problem, not a stage of ' +
       'the customer\'s journey — it belongs in the error log',
     /* ⛔ smsOptedOutAt AND quoteSmsSentAt CAME OFF THIS LIST ON 2026-09-12 ([[QT-41]]), and

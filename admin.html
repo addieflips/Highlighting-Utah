@@ -25735,9 +25735,11 @@ function invoiceSharesForBill(key, inv, orderedHouses){
   return shares;
 }
 /* Which bills, and the page(s) each becomes. `separate` decides shared accounts. */
-function invDownloadPlan(separate, everyone){
+function invDownloadPlan(separate, everyone, onlyKey){
   const pages = [], skipped = [];
   (allInvoicesCache || []).forEach(function(item){
+    /* onlyKey: the one bill a row's Download button asked for ([[MON-94]]). */
+    if(onlyKey != null && item.id !== onlyKey) return;
     const inv = item.data || {};
     if(inv.archived) return;
     const charged = (Number(inv.install)||0) + (Number(inv.removal)||0) + (Number(inv.changeFees)||0);
@@ -25824,6 +25826,45 @@ async function invDownloadAll(){
   }
 }
 document.getElementById('invDownloadAllBtn')?.addEventListener('click', invDownloadAll);
+/* ⭐ DOWNLOAD ONE PERSON'S INVOICE (2026-12-15, [[MON-94]]). Addie: "I need to just download 1
+   persons invoice because I changed his price. Can we make it so I can just download individual
+   invoices on each persons invoice account". A Download button on every Invoice List row.
+   ⛔ IT IS THE SAME PAGE AS THE BULK DOWNLOAD — invDownloadPlan narrowed to this one bill, built
+   through buildInvoiceDocHtml — so a single invoice can never say a different amount from the
+   zip or the email. Read straight from allInvoicesCache, which the invoices listener keeps live,
+   so a price changed a moment ago is what prints.
+   ⚠ BILLED AS IT IS BILLED: a shared account is one page for the payer, unless it is ticked
+   "Send each house its own invoice", in which case it is one page per house in the one file.
+   ⚠ EVERYONE IS ON: the row is on screen, so whether they RSVP'd must not decide it.
+   ⛔ IT READS AND NEVER WRITES, and emails nobody. */
+function invDownloadOne(key, btn){
+  const fail = function(t){ toast(t); };
+  if(!(jobAddresses || []).length){ fail('Customers have not loaded yet — give it a moment and press again.'); return; }
+  billingGroupsMemo.depth++;
+  try{
+    const plan = invDownloadPlan(false, true, key);
+    if(!plan.pages.length){
+      fail(plan.skipped.length ? 'This bill’s phone or email matches no customer record, so there is no invoice to build.' : 'Nothing is charged on this bill, so there is no invoice to download.');
+      return;
+    }
+    const docs = plan.pages.map(function(pg){ return buildInvoiceDocHtml(pg.member, pg.share); });
+    const name = (plan.pages[0].member.data || {}).name || '';
+    const file = invDownloadFileName(name, new Set());
+    const url = URL.createObjectURL(new Blob([invDownloadPageHtml('Invoice — ' + name, docs)], {type: 'text/html'}));
+    const a = document.createElement('a');
+    a.href = url; a.download = file;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function(){ URL.revokeObjectURL(url); }, 60000);
+    logActivity('Downloaded the invoice for ' + (name || key), 'invoices', '');
+    toast('Downloaded ' + file + (docs.length > 1 ? ' (' + docs.length + ' houses, one page each)' : '') + '. Open it and press Print → Save as PDF for a PDF.');
+  } catch(err){
+    console.error('single invoice download failed', err);
+    fail('The download failed: ' + ((err && err.message) || err));
+  } finally {
+    billingGroupsMemo.depth--;
+    if(!billingGroupsMemo.depth){ billingGroupsMemo.arr = null; billingGroupsMemo.groups = null; }
+  }
+}
 /* ⭐ AN ADDRESS THAT IS ONE LETTER WRONG (2026-08-25). Owner: "I can't get a test
    invoice sent to me." Nothing was broken. The address typed into the box was
    …@gmai.com — one letter short of gmail.com — so the mail was handed to a domain
@@ -33327,6 +33368,45 @@ function invoiceByHandRowHtml(invoiceKey){
     '<span style="color:var(--slate); font-size:12px;">'+esc(note)+'</span>'+
   '</div>';
 }
+/* ⭐ EMAIL THEM THEIR UPDATED INVOICE AT 7 PM (2026-12-15, [[MON-95]]). Addie: "Can we also make it
+   so a new invoice email goes out for an individual person and the invoice if we mark that on there
+   invoice account?", "it will go out at 7", "even if it already went out with updated price if the
+   price got changed". A tick on the Invoice List row sets `resendInvoiceTonight` on the INVOICE;
+   runInvoiceBatch emails that bill's current invoice that night even if one already went, then
+   clears it and stamps `resendInvoiceSentAt`.
+   ⛔ ONE FLAG, ON THE BILL, NOT THE HOUSES: it is a request about one invoice, and putting it on the
+   houses would leave a sibling's copy behind to send the bill a second time.
+   ⚠ IT OVERRULES "Invoice given by hand" FOR THAT ONE NIGHT — ticking both is asking for the email. */
+function invoiceResendRowHtml(invoiceKey, d){
+  if(!billedHousesFor(invoiceKey).length) return '';
+  const on = d.resendInvoiceTonight === true;
+  const last = d.resendInvoiceSentAt && d.resendInvoiceSentAt.toDate ? niceDate(d.resendInvoiceSentAt.toDate()) : '';
+  const note = on ? 'Will be emailed at 7 PM tonight with what this bill says then'
+    : (last ? 'Updated invoice last emailed ' + last : '');
+  return '<div class="rtext" style="margin-top:4px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">'+
+    '<label style="display:inline-flex; align-items:center; gap:6px; cursor:pointer; font-weight:600;">'+
+      '<input type="checkbox" data-invresend="'+esc(invoiceKey)+'"'+(on ? ' checked' : '')+' style="width:auto;">'+
+      'Email them their updated invoice at 7 PM</label>'+
+    (note ? '<span style="color:var(--slate); font-size:12px;">'+esc(note)+'</span>' : '')+
+  '</div>';
+}
+async function setInvoiceResend(invoiceKey, on, box){
+  const fields = on
+    ? { resendInvoiceTonight: true, resendInvoiceRequestedAt: serverTimestamp() }
+    : { resendInvoiceTonight: false, resendInvoiceRequestedAt: null };
+  try{
+    await updateDoc(doc(db,'invoices', invoiceKey), fields);
+    const rec = allInvoicesCache.find(function(i){ return i.id === invoiceKey; });
+    if(rec) rec.data.resendInvoiceTonight = !!on;
+    toast(on ? 'Their updated invoice will be emailed at 7 PM tonight.' : 'Taken off tonight’s 7 PM run.');
+    return true;
+  }catch(err){
+    console.error('Could not save the 7 PM resend tick:', err);
+    if(box) box.checked = !on;
+    toast('That did not save: ' + ((err && err.message) || err));
+    return false;
+  }
+}
 async function setInvoiceSentByHand(invoiceKey, on, box, opts){
   const houses = billedHousesFor(invoiceKey);
   if(!houses.length){
@@ -33436,6 +33516,7 @@ function renderInvoicesList(){
         (d.lastPaymentMethod === 'paypal' && !d.tipTotal ? '<div class="rtext" style="color:var(--slate); font-size:12px;">Last payment: PayPal'+(d.lastPaymentAt && d.lastPaymentAt.toDate ? ', '+fmtDate(d.lastPaymentAt) : '')+'</div>' : '')+
         billedNote+
         invoiceByHandRowHtml(item.id)+
+        invoiceResendRowHtml(item.id, d)+
         '<div id="invoiceeditpanel-'+item.id+'" style="display:none; margin-top:12px; padding-top:12px; border-top:1px solid var(--line);"></div>'+
       '</div>'+
       '<div class="row-actions">'+
@@ -33443,11 +33524,15 @@ function renderInvoicesList(){
         '<select class="paystatus-select" data-setpaystatus="'+item.id+'" data-total="'+((item.data.install||0)+(item.data.removal||0)+(item.data.changeFees||0)-(item.data.credits||0))+'" style="border-radius:8px; border:1px solid var(--line); padding:6px 10px; font-size:12px; font-weight:600; background:var(--snow); color:var(--ink);">'+
           ['Unpaid','Partial Payment','Paid in Full'].map(function(opt){ return '<option value="'+opt+'"'+(liveStatus===opt?' selected':'')+'>'+opt+'</option>'; }).join('')+
         '</select>'+
+        '<button type="button" class="icon-btn" data-invdownload="'+esc(item.id)+'" title="Download this invoice (open it and Print → Save as PDF)" style="width:auto; padding:0 10px; font-size:11.5px; font-weight:700;">&#8681; Download</button>'+
         '<button class="icon-btn" data-edit="invoices" data-id="'+item.id+'">'+editIcon()+'</button>'+
       '</div>'+
     '</div>';
   });
   list.innerHTML = html;
+  list.querySelectorAll('[data-invdownload]').forEach(function(btn){
+    btn.addEventListener('click', function(){ invDownloadOne(btn.dataset.invdownload, btn); });
+  });
   // Ensure dropdown values match current status
   list.querySelectorAll('.paystatus-select').forEach(function(sel){
     const invoiceId = sel.dataset.setpaystatus;
@@ -33467,6 +33552,9 @@ function renderInvoicesList(){
   });
   list.querySelectorAll('[data-invbyhand]').forEach(function(cb){
     cb.addEventListener('change', function(){ setInvoiceSentByHand(cb.dataset.invbyhand, cb.checked, cb); });
+  });
+  list.querySelectorAll('[data-invresend]').forEach(function(cb){
+    cb.addEventListener('change', function(){ setInvoiceResend(cb.dataset.invresend, cb.checked, cb); });
   });
   list.querySelectorAll('[data-approveprice]').forEach(function(btn){
     btn.addEventListener('click', function(){
