@@ -65731,6 +65731,8 @@ function editCustSnapshot(){
     /* The one-invoice-or-one-per-house tick saves the moment it is pressed, so it is never
        an unsaved change ([[MON-87]]). */
     if(el.dataset && el.dataset.ectseparate !== undefined) return '';
+    /* Nor the 7 PM resend tick, which saves on the invoice when pressed ([[MON-95]]). */
+    if(el.dataset && el.dataset.ectresend !== undefined) return '';
     if(el.type === 'checkbox' || el.type === 'radio') return el.checked ? '1' : '0';
     return String(el.value == null ? '' : el.value);
   }));
@@ -66005,6 +66007,17 @@ function editCustRenderHouseTabs(){
   if(key){
     bits.push('<button type="button" class="btn btn-outline btn-sm" data-ectinvoice="' + esc(key) +
       '" style="padding:2px 10px; font-size:11.5px;">Open invoice</button>');
+  }
+  /* ⭐ THE SAME TWO CONTROLS AS THE INVOICE LIST ROW (2026-12-15, [[MON-94]], [[MON-95]]). Addie:
+     "in costumers at the top we can push open invoice can we make it so we can download and mark
+     email for 7 PM as well". The same functions the row calls — invDownloadOne and
+     setInvoiceResend — so the two screens cannot do different things. Only where a bill exists. */
+  if(key && inv){
+    bits.push('<button type="button" class="btn btn-outline btn-sm" data-ectdownload="' + esc(key) +
+      '" style="padding:2px 10px; font-size:11.5px;">&#8681; Download invoice</button>');
+    bits.push('<label style="display:inline-flex; align-items:center; gap:5px; cursor:pointer;">' +
+      '<input type="checkbox" data-ectresend="' + esc(key) + '"' + ((inv.data || {}).resendInvoiceTonight === true ? ' checked' : '') + '> ' +
+      'Email them their updated invoice at 7 PM</label>');
   }
   line.style.display = 'flex';
   line.style.flexWrap = 'wrap';
@@ -66338,6 +66351,10 @@ function editCustTabsClick(e){
   if(split){ editCustSplitOff(); return; }
   const sep = e.target.closest && e.target.closest('[data-ectseparate]');
   if(sep && e.target === sep){ setSeparateInvoices(sep.dataset.ectseparate, sep.checked, sep); return; }
+  const dl = e.target.closest && e.target.closest('[data-ectdownload]');
+  if(dl){ invDownloadOne(dl.dataset.ectdownload, dl); return; }
+  const rs = e.target.closest && e.target.closest('[data-ectresend]');
+  if(rs && e.target === rs){ setInvoiceResend(rs.dataset.ectresend, rs.checked, rs); return; }
   const openInv = e.target.closest && e.target.closest('[data-ectinvoice]');
   if(openInv){
     /* Leaving the form open behind the Invoices panel would put two editors on
