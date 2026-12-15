@@ -487,7 +487,7 @@ check('the card reads the customer record, not the notice, for the answer',
          (addCustSaveBusyMessage, 2026-10-29) — lifted with its module state declared
          idle, exactly as the page is when nothing is saving. */
       ["let addCustSubmitGuard = null; let addCustSavingName = '';", lift('addCustSaveBusyMessage'),
-       lift('convertWireOptionsHtml'), lift('applyConvertWirePick'), lift('showConvertQuoteChoice')]
+       lift('convertWireOptionsHtml'), lift('applyConvertWirePick'), lift('quoteHeldForNextSeason'), lift('showConvertQuoteChoice')]
         .join('\n') + '\nreturn {open: showConvertQuoteChoice};')(
       function (s) {
         return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {

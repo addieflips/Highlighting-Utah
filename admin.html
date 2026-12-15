@@ -12286,6 +12286,12 @@ document.getElementById('ssnCheckBtn')?.addEventListener('click', function(){
         ' customer'+(nextSeasonHouses().length===1?' has':'s have')+' changes saved for next season (Warehouse \u203a '+
         nextSeasonYear()+' tab). They are written onto the customer and queued for Build or Color Change.</div>'
       : '')+
+    /* ⭐ [[QT-72]] NAMED BEFORE IT HAPPENS: quotes held for next season come back to convert. */
+    (quotesHeldForNextSeason().length
+      ? '<div style="font-size:13px; margin-bottom:8px; color:var(--dusk);">'+quotesHeldForNextSeason().length+
+        ' quote'+(quotesHeldForNextSeason().length===1?' is':'s are')+' marked for next season. The mark comes off, so '+
+        (quotesHeldForNextSeason().length===1?'it':'they')+' can be converted for the new season (Quotes › Ready to Convert once approved).</div>'
+      : '')+
     (plan.noLongerNew.length
       ? '<div style="font-size:13px; margin-bottom:8px; color:var(--dusk);">'+plan.noLongerNew.length+
         ' customer'+(plan.noLongerNew.length===1?'':'s')+' stop'+(plan.noLongerNew.length===1?'s':'')+
@@ -12545,6 +12551,24 @@ document.getElementById('ssnRunBtn')?.addEventListener('click', async function()
       ? nsApplied + ' change' + (nsApplied === 1 ? '' : 's') + ' saved for this season put on the customer' +
         (nsFailed ? ' (' + nsFailed + ' could not be saved \u2014 run Start New Season again to finish them)' : '') + '; '
       : '';
+    /* ⭐ [[QT-72]] QUOTES HELD FOR NEXT SEASON ARE RELEASED. After the customer reset, for the same reason
+       as the changes above. One write per quote; a failure is counted and named, and pressing again
+       finishes the rest, because a released quote is no longer held and cannot be released twice. */
+    let qnsReleased = 0, qnsFailed = 0;
+    for(const q of quotesHeldForNextSeason()){
+      try{
+        await updateDoc(doc(db,'quotes', q.id), {quoteNextSeason: false, quoteNextSeasonReleasedAt: serverTimestamp()});
+        q.data.quoteNextSeason = false;
+        qnsReleased++;
+      }catch(err){
+        console.error('A quote held for next season could not be released:', err);
+        qnsFailed++;
+      }
+    }
+    const qnsLine = (qnsReleased || qnsFailed)
+      ? qnsReleased + ' quote' + (qnsReleased === 1 ? '' : 's') + ' held for this season can now be converted' +
+        (qnsFailed ? ' (' + qnsFailed + ' could not be saved — run Start New Season again to finish them)' : '') + '; '
+      : '';
     /* ⭐ A NEW REFERRAL LINK FOR EVERYBODY (2026-09-07, REF-28). Addie: "Can we just have
        a button we can push that says start new season and it will update everything?"
        This is that — one press now hands out the new season's links too, rather than a
@@ -12592,7 +12616,7 @@ document.getElementById('ssnRunBtn')?.addEventListener('click', async function()
     }
     const rotateLine = rotated + ' new referral link' + (rotated === 1 ? '' : 's') +
       (rotateFailed ? ' (' + rotateFailed + ' could not be saved — run Start New Season again to finish them)' : '') + '; ';
-    status.textContent = '✓ New season started — ' + nsLine + rotateLine + plan.houses.length + ' customers now owe this year’s charge; ' +
+    status.textContent = '✓ New season started — ' + nsLine + qnsLine + rotateLine + plan.houses.length + ' customers now owe this year’s charge; ' +
       fmtMoney(plan.totalArchive) + ' banked to the Dashboard. Last season’s payment record for ' + snapRows.length +
       ' invoice(s) is saved under Snapshots ' + seasonYear + '. Each bills again the night their lights go back up.';
     document.getElementById('ssnReport').innerHTML = '';
@@ -14755,6 +14779,8 @@ let quoteSendSub = 'all';
 /* Which half of the Quotes tab is showing: 'all' (everything still to price and send) or
    'pictures' (the ones the office has emailed asking for photos). [[QT-58]]. */
 let quoteNewSub = 'all';
+/* Ready to Convert: 'all' or 'nextseason' (approved quotes held for next season). [[QT-72]]. */
+let quoteFormSub = 'all';
 let quoteTextWaitDays = 10;   // follows settings/quoteNudgeAutomation.waitDays once loaded
 /* Days since a quote FIRST went out — the same clock the server's ladder and 30-day archive
    read ([[QT-52]], [[QT-53]]): quoteFirstSentAt, else the earlier of the two send dates. */
@@ -15257,6 +15283,23 @@ function quoteRequoteCustomer(d){
   if(id && typeof custById !== 'undefined' && custById.has(id)) return custById.get(id);
   return typeof quoteExistingCustomer === 'function' ? quoteExistingCustomer(d) : null;
 }
+/* ⭐ A QUOTE FOR NEXT SEASON ([[QT-72]], 2026-12-14). Addie: "Do we have a quote for 2027 button
+   that won't charge for this year?" — the half of [[WH-51]] ("or quoting for 2027") that was never built.
+   ⭐ ONE MARK ON THE QUOTE, `quoteNextSeason: true`, set and cleared by the office from the card. While it
+   stands the quote is priced, sent, nudged and answered exactly as any other, and NOTHING about this season
+   moves: Convert to Customer and Apply Re-quote refuse (so no customer number, invoice, warehouse build or
+   route), and an approval — from the customer's own link or Mark Approved here — does not put an existing
+   member in for this season. Start New Season clears the mark, and the card is then an ordinary Ready to
+   Convert card for the new season.
+   ⚠ THE YEAR IS NOT STORED. Like `nextSeasonChanges` it means "the next Start New Season", which is the
+   only thing that releases it; the label reads nextSeasonYear().
+   ⚠ A CONVERTED QUOTE IS NEVER HELD — the mark cannot undo a customer who already exists. */
+function quoteHeldForNextSeason(d){
+  return !!(d && d.quoteNextSeason === true && !d.convertedToCustomerAt);
+}
+function quotesHeldForNextSeason(){
+  return (typeof quotesCache !== 'undefined' ? quotesCache : []).filter(function(q){ return q && q.data && quoteHeldForNextSeason(q.data); });
+}
 function quoteNotUrgent(d){
   if(!d || quoteStage(d) !== 'new' || !isRequote(d)) return false;
   const c = quoteRequoteCustomer(d);
@@ -15574,6 +15617,25 @@ function renderQuoteStageControls(){
         : '');
     el.querySelectorAll('[data-quotenewsub]').forEach(function(b){
       b.addEventListener('click', function(){ quoteNewSub = b.dataset.quotenewsub; renderQuotesList(); });
+    });
+    return;
+  }
+  if(quoteStageFilter === 'form'){
+    /* ⭐ READY TO CONVERT › FOR NEXT SEASON ([[QT-72]]). Approved quotes marked for next season cannot be
+       converted until Start New Season, so they wait on their own sub-tab rather than sitting among the
+       ones to convert now. One rule (quoteHeldForNextSeason) decides the list and the counts. */
+    const inForm = quotesCache.filter(function(q){ return quoteFolder(q.data) === 'form'; });
+    const held = inForm.filter(function(q){ return quoteHeldForNextSeason(q.data); }).length;
+    el.innerHTML =
+      '<div style="display:flex; gap:8px; margin-bottom:10px; flex-wrap:wrap;">'+
+        '<button type="button" class="btn btn-sm '+(quoteFormSub === 'all' ? 'btn-gold' : 'btn-outline')+'" data-quoteformsub="all">Ready to convert ('+(inForm.length - held)+')</button>'+
+        '<button type="button" class="btn btn-sm '+(quoteFormSub === 'nextseason' ? 'btn-gold' : 'btn-outline')+'" data-quoteformsub="nextseason">For '+nextSeasonYear()+' ('+held+')</button>'+
+      '</div>'+
+      (quoteFormSub === 'nextseason'
+        ? '<div class="rtext" style="color:var(--slate); margin-top:-4px; margin-bottom:6px;">Approved quotes for '+nextSeasonYear()+'. Nothing is charged, built or scheduled for them this season. Start New Season moves them back to Ready to convert.</div>'
+        : '');
+    el.querySelectorAll('[data-quoteformsub]').forEach(function(b){
+      b.addEventListener('click', function(){ quoteFormSub = b.dataset.quoteformsub; renderQuotesList(); });
     });
     return;
   }
@@ -16833,7 +16895,7 @@ document.getElementById('qBuildTestBtn').addEventListener('click', async functio
   }
   btn.disabled = false;
 });
-/* ⭐ WEBSITE QUOTES ON/OFF ([[QT-67]], 2026-12-08). Addie: "we should be able to close our quotes on
+/* ⭐ WEBSITE QUOTES ON/OFF ([[QT-72]], 2026-12-08). Addie: "we should be able to close our quotes on
    the admin page with just a switch and turn it back on." Writes `quotesOpen` to siteContent/main,
    the public document index.html already listens to, so a visitor's open page follows it live.
    ⚠ UNSET MEANS THE QT-66 DATE STILL DECIDES (closed until 1 October 2027); `quotesSwitchState`
@@ -17011,6 +17073,10 @@ function renderQuotesList(){
       ? quoteNotUrgent(item.data)
       : (quoteNewSub === 'pictures') === quoteWaitingForPictures(item.data) && !quoteNotUrgent(item.data));
   }
+  if(quoteStageFilter === 'form'){
+    /* [[QT-72]]: a quote held for next season sits under Ready to Convert › For next season. */
+    filtered = filtered.filter(item => (quoteFormSub === 'nextseason') === quoteHeldForNextSeason(item.data));
+  }
   if(quoteStageFilter === 'send'){
     /* ⭐ NOTHING IS FOLDED AWAY HERE ANY MORE (2026-08-25). This tab used to be a
        to-do list of quotes to send, so the ones already sent were hidden behind a
@@ -17053,7 +17119,7 @@ function renderQuotesList(){
           ? 'No re-quotes for customers who are already installed or said Back Next Year.'
           : 'Nothing here to price or send.',
       send: quoteQuietDays > 0 ? 'Nobody has been quiet that long. Lower the number to see everyone.' : 'Nothing waiting on a customer right now.',
-      form: 'Nobody has finished their form yet.',
+      form: quoteFormSub === 'nextseason' ? 'No approved quotes waiting for next season.' : 'Nobody has finished their form yet.',
       closed: showArchivedQuotes ? 'Nothing archived.' : 'Nothing closed yet.'
     }[quoteStageFilter] || 'No quote requests match this view.';
     list.innerHTML = '<div class="empty-note">'+(quoteFilter==='flagged' ? 'Nothing flagged in this tab.' : emptyMsg)+'</div>';
@@ -19720,6 +19786,14 @@ function testQuoteFieldsFor(stage){
   return Object.assign({}, testQuoteCreateFields(), testQuoteStageUpdates(stage));
 }
 function showConvertQuoteChoice(quoteId, d){
+  /* ⛔ [[QT-72]] A QUOTE FOR NEXT SEASON IS NOT CONVERTED OR APPLIED THIS SEASON. Converting makes the
+     number, the invoice, the build and the route; applying a re-quote changes the price this season is
+     billed at. Both wait for Start New Season, which clears the mark. Every door into a conversion and
+     an apply comes through here (the card button and closing an approved re-quote). */
+  if(quoteHeldForNextSeason(d)){
+    toast('This quote is for ' + nextSeasonYear() + '. It can be converted after Start New Season — or press "For ' + nextSeasonYear() + ' · undo" on the card to do it this season.');
+    return;
+  }
   /* ⚠ A RE-QUOTE NEVER REACHES THE REST OF THIS FUNCTION. Everything below
      builds a NEW customer, which for somebody already on the books is a second
      copy of them - the exact mistake that put ~944 duplicates in this book once
@@ -20471,6 +20545,8 @@ function renderQuoteRows(filtered){
                  can have been deleted since the re-quote was raised, and building them
                  again IS converting. Same test showConvertQuoteChoice makes before it
                  diverts, so the label and the behaviour cannot disagree. */
+              : quoteHeldForNextSeason(d)
+                ? '<span class="rtext" style="margin-right:6px; color:#8A6100; font-weight:600; font-size:11.5px;">Converts after Start New Season</span>'
               : (function(){
                   const stillOne = d.existingCustomerId &&
                     (jobAddresses || []).some(function(a){ return a.id === d.existingCustomerId; });
@@ -20480,6 +20556,11 @@ function renderQuoteRows(filtered){
                     : 'Convert to Customer';
                   return '<button type="button" class="icon-btn" data-converttocust="'+item.id+'" title="'+tip+'" style="width:auto; padding:0 10px; font-size:11.5px; font-weight:700; color:var(--gold-dim);">'+label+'</button>';
                 })())+
+            (d.convertedToCustomerAt ? '' :
+              /* [[QT-72]] Quote for next season: set or take back the mark. */
+              (quoteHeldForNextSeason(d)
+                ? '<button type="button" class="icon-btn" data-quotenextseason="'+item.id+'" data-value="off" title="Take it back to this season" style="width:auto; padding:0 10px; font-size:11.5px; font-weight:700; color:#8A6100;">&#9203; For '+nextSeasonYear()+' &middot; undo</button>'
+                : '<button type="button" class="icon-btn" data-quotenextseason="'+item.id+'" data-value="on" title="Nothing is charged, built or scheduled this season" style="width:auto; padding:0 10px; font-size:11.5px; font-weight:700; color:var(--slate);">Quote for '+nextSeasonYear()+'</button>'))+
             '<button type="button" class="icon-btn" data-archivequote="'+item.id+'" title="Archive this quote" style="width:auto; padding:0 10px; font-size:11.5px; font-weight:700; color:var(--slate);">Archive</button>')+
         '<select data-id="'+item.id+'" class="quoteStatusSelect" style="border-radius:8px; border:1px solid var(--line); padding:6px 8px; font-size:12.5px;">'+
           '<option value="new"'+(status==='new'?' selected':'')+'>New</option>'+
@@ -21538,7 +21619,10 @@ function renderQuoteRows(filtered){
           const q = quotesCache.find(function(x){ return x.id === id; });
           const linkedId = q && (q.data.convertedToCustomerId || q.data.existingCustomerId);
           const cust = linkedId ? jobAddresses.find(function(a){ return a.id === linkedId; }) : null;
-          if(cust){
+          /* ⛔ [[QT-72]] an approval of a quote for next season is not a yes to THIS season. */
+          if(cust && quoteHeldForNextSeason(q.data)){
+            alsoIn = ' It is for ' + nextSeasonYear() + ', so ' + (cust.data.name || 'they') + ' are not put in for this season.';
+          } else if(cust){
             const seasonUpdates = seasonYesUpdates(cust.data || {}, serverTimestamp);
             try{
               await updateDoc(doc(db,'jobAddresses', cust.id), seasonUpdates);
@@ -21601,6 +21685,30 @@ function renderQuoteRows(filtered){
       } catch(err){
         console.error('Could not clear waiting for pictures:', err);
         toast('Could not move it back \u2014 ' + ((err && err.message) || err));
+      }
+    });
+  });
+  /* ⭐ QUOTE FOR NEXT SEASON ([[QT-72]]). The office's own mark; nothing else sets it. */
+  list.querySelectorAll('[data-quotenextseason]').forEach(function(btn){
+    btn.addEventListener('click', async function(){
+      const id = btn.dataset.quotenextseason;
+      const on = btn.dataset.value === 'on';
+      const patch = on
+        ? {quoteNextSeason: true, quoteNextSeasonAt: serverTimestamp()}
+        : {quoteNextSeason: false};
+      try{
+        await updateDoc(doc(db,'quotes', id), patch);
+        const item = quotesCache.find(function(q){ return q.id === id; });
+        const approved = item && item.data.approvalStatus === 'approved';
+        if(on && quoteFolder(Object.assign({}, item ? item.data : {}, patch)) === 'form') quoteFormSub = 'nextseason';
+        if(!on) quoteFormSub = 'all';
+        followQuoteToItsStage(id, on ? {quoteNextSeason: true, quoteNextSeasonAt: new Date()} : patch);
+        toast(on
+          ? 'Marked for ' + nextSeasonYear() + '. Nothing is charged, built or scheduled for it this season; Start New Season brings it back to convert.'
+          : 'Back to this season. It can be converted now.' + (approved && isRequote(item.data) ? ' They already approved — press Mark Approved Again if they should be in for this season.' : ''));
+      } catch(err){
+        console.error('Could not change the next-season mark on the quote:', err);
+        toast('Could not save that — ' + ((err && err.message) || err));
       }
     });
   });
