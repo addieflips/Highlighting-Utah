@@ -1628,6 +1628,8 @@ module.exports = [
         allow: [
           { file: 'admin', fn: 'seasonHold', why: 'Why a house is held off — names the reason; the hold itself is decided elsewhere.' },
           { file: 'admin', fn: 'backInYearOf', why: 'Which year they said they are back — a different question.' },
+          { file: 'admin', fn: 'yesNextSeasonYearOf', why: 'Whether Back Next Year was said AFTER their lights went up, which makes it a yes for the season after ([[RS-86]]). Decides nothing about this season.' },
+          { file: 'admin', fn: 'yesNextSeasonUpdates', why: 'What the next RSVP round writes for those people: a yes, with the flag and its date cleared in the same write ([[RS-86]]).' },
           { file: 'admin', fn: 'townFillCandidates', why: 'Skips houses sitting out when filling a blank town. Harmless either way.' },
           { file: 'admin', near: '{tab: "Yes", label: "confirmed",', why: 'The Yes tab of the master sheet.' },
           { file: 'admin', near: '{tab: "Contact 2027", label: "maybe next year",', why: 'The Contact 2027 tab — reads the flag AND the status.' },

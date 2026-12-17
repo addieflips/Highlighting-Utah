@@ -67157,13 +67157,54 @@ suite('360. Phone batches are kept, and each one can be ticked as sent');
  * ===================================================================== */
 suite('362. Back Next Year can name the year they come back');
 {
-  const names = ['backNextYearStampYear', 'backInYearOf', 'backInYearHasCome', 'backNextYearLabel', 'editCustSyncBackInYearRow', 'editCustFillBackInYear'];
+  /* RS-86 (2026-12-17): the label and the picker now ask the after-install rule too — lifted, never stubbed. */
+  const names = ['backNextYearStampYear', 'backInYearOf', 'backInYearHasCome', 'backNextYearStampMs', 'installSeasonOf',
+    'yesNextSeasonYearOf', 'yesNextSeasonHasCome', 'yesNextSeasonUpdates', 'backNextYearLabel', 'editCustSyncBackInYearRow', 'editCustFillBackInYear'];
   const srcs = names.map(n => extractFn(admin, n));
   check('S362', 'the year rules and the picker were found', srcs.every(Boolean),
     'a gate that cannot find its target must FAIL, never skip');
   if (srcs.every(Boolean)) {
     const api = new Function('document', srcs.join('\n') +
-      ';return { backInYearOf, backInYearHasCome, backNextYearLabel, editCustFillBackInYear };')({ getElementById: () => null });
+      ';return { backInYearOf, backInYearHasCome, backNextYearLabel, editCustFillBackInYear, installSeasonOf, yesNextSeasonYearOf, yesNextSeasonHasCome, yesNextSeasonUpdates };')({ getElementById: () => null });
+    /* ---- RS-86: Back Next Year said AFTER the lights went up is a Yes for next season ---- */
+    const hung = new Date(2026, 10, 12), after = new Date(2026, 11, 10), before = new Date(2026, 8, 20);
+    check('S362', 'RS-86: said after the install date is a yes for the next season, by flag or by link answer',
+      api.yesNextSeasonYearOf({ maybeNextYear: true, maybeNextYearAt: after, completed: true, completedAt: hung }) === 2027 &&
+      api.yesNextSeasonYearOf({ rsvpStatus: 'backnextyear', rsvpRespondedAt: { seconds: after.getTime() / 1000 }, completedAt: { toDate: () => hung } }) === 2027,
+      'owner: "Anyone that marks back next year after there lights have been installed means we will Mark them yes for 2027"');
+    check('S362', 'RS-86: said in January, with the lights still up, is still a yes for THAT year — not the one after',
+      api.yesNextSeasonYearOf({ maybeNextYear: true, maybeNextYearAt: new Date(2027, 0, 8), completed: true, completedAt: hung }) === 2027);
+    check('S362', 'RS-86: it survives Start New Season clearing the completed flag, because the date is kept',
+      api.yesNextSeasonYearOf({ maybeNextYear: true, maybeNextYearAt: after, completed: false, completedAt: hung, seasonResetAt: new Date(2027, 7, 20) }) === 2027);
+    check('S362', 'RS-86: said BEFORE the install date, or never hung, is ordinary Back Next Year',
+      api.yesNextSeasonYearOf({ maybeNextYear: true, maybeNextYearAt: before, completed: true, completedAt: hung }) === 0 &&
+      api.yesNextSeasonYearOf({ maybeNextYear: true, maybeNextYearAt: before }) === 0 &&
+      api.yesNextSeasonYearOf({ maybeNextYear: true, completed: true, completedAt: hung }) === 0,
+      'failing this way sends a crew to somebody who never said yes');
+    check('S362', 'RS-86: last season\'s install date does not turn THIS season\'s Back Next Year into a yes',
+      api.yesNextSeasonYearOf({ maybeNextYear: true, maybeNextYearAt: new Date(2027, 8, 15), completedAt: hung }) === 0 &&
+      api.yesNextSeasonYearOf({ maybeNextYear: true, maybeNextYearAt: new Date(2027, 5, 20), completedAt: hung, seasonResetAt: new Date(2027, 5, 1) }) === 0,
+      'completedAt is never cleared — without the season bound everybody ever hung reads as a yes');
+    check('S362', 'RS-86: somebody not on Back Next Year is never one of these, hung or not',
+      api.yesNextSeasonYearOf({ rsvpStatus: 'yes', rsvpRespondedAt: after, completed: true, completedAt: hung }) === 0 &&
+      api.yesNextSeasonYearOf({ rsvpStatus: 'no', rsvpRespondedAt: after, completed: true, completedAt: hung }) === 0 &&
+      api.yesNextSeasonYearOf(null) === 0);
+    check('S362', 'RS-86: an install ticked with no date on it counts on the flag; a later year the office picked wins',
+      api.yesNextSeasonYearOf({ maybeNextYear: true, maybeNextYearAt: after, completed: true }) === 2027 &&
+      api.yesNextSeasonYearOf({ maybeNextYear: true, maybeNextYearAt: after, completed: true, completedAt: hung, backInYear: 2029 }) === 2029 &&
+      api.yesNextSeasonYearOf({ maybeNextYear: true, maybeNextYearAt: after, completed: true, completedAt: hung, backInYear: 2027 }) === 2027);
+    check('S362', 'RS-86: their year has come in that year and not before, and the badge says Yes for it',
+      api.yesNextSeasonHasCome({ maybeNextYear: true, maybeNextYearAt: after, completedAt: hung }, 2027) &&
+      !api.yesNextSeasonHasCome({ maybeNextYear: true, maybeNextYearAt: after, completedAt: hung }, 2026) &&
+      api.backNextYearLabel({ maybeNextYear: true, maybeNextYearAt: after, completedAt: hung }) === 'Yes for 2027' &&
+      api.backNextYearLabel({ maybeNextYear: true, maybeNextYearAt: before, completedAt: hung }) === 'Back in 2027');
+    {
+      const u = api.yesNextSeasonUpdates(() => 'TS');
+      check('S362', 'RS-86: the write is a real yes with the Back Next Year pair cleared, and stamps nobody as a rejoiner',
+        u.rsvpStatus === 'yes' && u.rsvpRespondedAt === 'TS' && u.maybeNextYear === false && u.maybeNextYearAt === null &&
+        u.backInYear === null && !('needsDayAssignedAt' in u) && !('cameBackThisSeasonAt' in u) && !('needsLightRecycle' in u),
+        'a yes with no reply date does not count as an answer (RS-19), and these people never left the season');
+    }
     check('S362', 'a stored year is read, and junk is not a year',
       api.backInYearOf({ backInYear: 2028 }) === 2028 && api.backInYearOf({ backInYear: '2029' }) === 2029 &&
       api.backInYearOf({}) === 0 && api.backInYearOf({ backInYear: 'soon' }) === 0 && api.backInYearOf(null) === 0);
@@ -67224,6 +67265,12 @@ suite('362. Back Next Year can name the year they come back');
     /: \{rsvpStatus: 'unanswered', rsvpRespondedAt: null\};/.test(reset) &&
     /const back = backInYearHasCome\(item\.data \|\| \{\}, thisYear\);/.test(reset),
     'a missionary whose year has not come would be put back in a year early');
+  check('S362', 'RS-86: the new round writes a Yes for them instead of Unanswered, and the confirm names them first',
+    /const yes = yesNextSeasonHasCome\(item\.data \|\| \{\}, thisYear\);/.test(reset) &&
+    /if\(yes\) upd = yesNextSeasonUpdates\(/.test(reset) &&
+    reset.indexOf('if(yes) upd = yesNextSeasonUpdates(') < reset.indexOf('await updateDoc(') &&
+    reset.indexOf('alreadyYes.length') !== -1 && reset.indexOf('alreadyYes.length') < reset.indexOf('updateDoc('),
+    'asked again, somebody who already told us yes can answer nothing and drop out of the season');
   check('S362', 'the confirm names who is coming back before anything is written',
     reset.indexOf('comingBack.length') !== -1 && reset.indexOf('comingBack.length') < reset.indexOf('updateDoc('));
   const save = stripped.slice(stripped.indexOf('const seasonMaybeChosen ='));

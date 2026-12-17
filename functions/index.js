@@ -3551,7 +3551,14 @@ exports.portalRsvp = onCall({ cors: true }, async (request) => {
         : ' answered BACK NEXT YEAR. They are off every upcoming route' +
           (removedFrom ? ' (' + removedFrom + ' removed)' : '') +
           ' and nothing is being built for them this season, but they are still on the ' +
-          'books — they have not cancelled.');
+          'books — they have not cancelled.' +
+          /* [[RS-86]] (2026-12-17). Owner: "Anyone that marks back next year after there lights
+             have been installed means we will Mark them yes for 2027." The office page derives
+             it from the dates (yesNextSeasonYearOf in admin.html); this only says so in the note. */
+          (oldData.completed === true
+            ? ' Their lights were already installed this season, so they count as a YES for next ' +
+              'season: they are marked Yes, not asked again, when the next RSVP round is started.'
+            : ''));
     try {
       await tellOfficeServer({
         customer_name: oldData.name || '', customer_phone: oldData.phone || '',

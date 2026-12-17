@@ -59302,7 +59302,75 @@ function backInYearHasCome(d, year){
   const y = backInYearOf(d);
   return !!y && y <= Math.floor(Number(year) || 0);
 }
+/* ⭐ BACK NEXT YEAR, SAID AFTER THEIR LIGHTS WENT UP, IS A YES FOR NEXT SEASON ([[RS-86]], 2026-12-17).
+   Owner: "Anyone that marks back next year after there lights have been installed means we will Mark
+   them yes for 2027." Somebody whose house is already hung is not sitting anything out — they are
+   telling us they want lights again. So when the next RSVP round starts (Move everyone to Unanswered)
+   they are written as a Yes instead of being asked, and until then the badge says so.
+   ⭐ DERIVED FROM DATES ALREADY ON THE RECORD, NEVER STORED: the day the lights went up (completedAt)
+   and the day they said it (maybeNextYearAt, else rsvpRespondedAt). So it is right for everybody who
+   had already answered before this rule existed, and it survives Start New Season, which clears the
+   `completed` flag and leaves completedAt standing.
+   ⚠ "AFTER" IS THE WHOLE RULE. Said BEFORE the install date, or with no date to compare, is ordinary
+   Back Next Year: they are asked like everybody else. Failing that way costs one RSVP email; failing
+   the other way sends a crew to somebody who never said yes.
+   ⚠ AND ONLY THAT SEASON'S ANSWER. completedAt is never cleared, so an answer given once the next
+   season is being asked about (after Start New Season stamped seasonResetAt, or from July on) is about
+   sitting THAT season out and is not a yes for it.
+   ⚠ A LATER YEAR PICKED BY THE OFFICE WINS ([[RS-76]]): a missionary hung this year and back in 2029
+   is a yes for 2029, not for next year. */
+function backNextYearStampMs(v){
+  if(!v) return 0;
+  if(typeof v.toDate === 'function') return v.toDate().getTime() || 0;
+  if(typeof v.seconds === 'number') return v.seconds * 1000;
+  if(v instanceof Date) return v.getTime() || 0;
+  if(typeof v === 'number') return v;
+  return Date.parse(String(v)) || 0;
+}
+/* The season (its year) whose install is the one standing at atMs, else 0. An install from August on
+   belongs to that year's season. */
+function installSeasonOf(d, atMs){
+  const dd = d || {};
+  const hungMs = backNextYearStampMs(dd.completedAt);
+  if(!hungMs || !atMs || atMs < hungMs) return 0;
+  const h = new Date(hungMs);
+  const season = h.getMonth() >= 7 ? h.getFullYear() : h.getFullYear() - 1;
+  if(atMs >= new Date(season + 1, 6, 1).getTime()) return 0;
+  const resetMs = backNextYearStampMs(dd.seasonResetAt);
+  if(resetMs > hungMs && atMs >= resetMs) return 0;
+  return season;
+}
+function yesNextSeasonYearOf(d){
+  const dd = d || {};
+  const sittingOut = dd.maybeNextYear === true || String(dd.rsvpStatus || '').trim().toLowerCase() === 'backnextyear';
+  if(!sittingOut) return 0;
+  const saidMs = backNextYearStampMs(dd.maybeNextYearAt) || backNextYearStampMs(dd.rsvpRespondedAt);
+  if(!saidMs) return 0;
+  let season = installSeasonOf(dd, saidMs);
+  if(!season){
+    /* An install ticked with no date on it (an imported record): the flag is the evidence. */
+    if(backNextYearStampMs(dd.completedAt) || dd.completed !== true) return 0;
+    const s = new Date(saidMs);
+    season = s.getMonth() >= 7 ? s.getFullYear() : s.getFullYear() - 1;
+  }
+  const picked = Math.floor(Number(dd.backInYear) || 0);
+  return (picked > season + 1 && picked <= 2100) ? picked : season + 1;
+}
+function yesNextSeasonHasCome(d, year){
+  const y = yesNextSeasonYearOf(d);
+  return !!y && y <= Math.floor(Number(year) || 0);
+}
+/* What the new RSVP round writes for them: a real yes, with the Back Next Year pair cleared in the
+   same write (two fields describing one fact). ⚠ NOT seasonYesUpdates: that stamps a rejoiner
+   (needsDayAssignedAt, cameBackThisSeasonAt), and these people never left — it would hand each of
+   them a day ahead of the builder and badge them as having changed their mind. */
+function yesNextSeasonUpdates(ts){
+  return {rsvpStatus: 'yes', rsvpRespondedAt: ts(), maybeNextYear: false, maybeNextYearAt: null,
+          backInYear: null, askSameAsLastYear: false};
+}
 function backNextYearLabel(d){
+  const yes = yesNextSeasonYearOf(d);
+  if(yes) return 'Yes for ' + yes;
   const y = backInYearOf(d);
   return y ? 'Back in ' + y : 'Back Next Year';
 }
@@ -59318,7 +59386,10 @@ function editCustFillBackInYear(d){
   if(!sel) return;
   const now = new Date().getFullYear();
   /* RS-79: opens on their year, else next year — never blank. */
-  const have = backInYearOf(d) || (now + 1);
+  /* RS-86: a house hung this season opens on the season after that install — in January that is
+     this calendar year, not the next one. */
+  const hungSeason = installSeasonOf(d, Date.now());
+  const have = backInYearOf(d) || (hungSeason ? hungSeason + 1 : 0) || (now + 1);
   const years = [];
   for(let y = now + 1; y <= now + 6; y++) years.push(y);
   if(years.indexOf(have) === -1) years.unshift(have);
@@ -64090,7 +64161,9 @@ document.getElementById('rsvpResetBtn')?.addEventListener('click', async functio
     const d = a.data || {};
     return String(d.rsvpStatus || '') !== 'unanswered' || backInYearHasCome(d, thisYear);
   });
-  const comingBack = who.filter(function(a){ return backInYearHasCome(a.data || {}, thisYear); });
+  /* RS-86: said Back Next Year after their lights were up — a Yes for this season, not a question. */
+  const alreadyYes = who.filter(function(a){ return yesNextSeasonHasCome(a.data || {}, thisYear); });
+  const comingBack = who.filter(function(a){ return backInYearHasCome(a.data || {}, thisYear) && alreadyYes.indexOf(a) === -1; });
   if(!who.length){ statusEl.textContent = 'Everybody is already Unanswered.'; return; }
   /* Say what is about to be thrown away, in the words on the cards above. */
   const tally = {};
@@ -64105,23 +64178,32 @@ document.getElementById('rsvpResetBtn')?.addEventListener('click', async functio
       ' or earlier come back into the season and will get the RSVP: ' +
       comingBack.slice(0, 8).map(function(a){ return (a.data || {}).name || '(no name)'; }).join(', ') +
       (comingBack.length > 8 ? ' and others' : '') + '.\n\n' : '') +
+    (alreadyYes.length ? (comingBack.length ? '' : '\n\n') + alreadyYes.length + ' customer(s) said Back Next Year AFTER their lights were ' +
+      'installed. They are marked YES for ' + thisYear + ' and are not asked again: ' +
+      alreadyYes.slice(0, 8).map(function(a){ return (a.data || {}).name || '(no name)'; }).join(', ') +
+      (alreadyYes.length > 8 ? ' and others' : '') + '.\n\n' : '') +
     'Everyone else on Back Next Year, and the recycle queue, is left alone.')) return;
-  let done = 0, failed = 0, returned = 0;
+  let done = 0, failed = 0, returned = 0, markedYes = 0;
   for(const item of who){
     statusEl.textContent = 'Moving ' + (done + failed + 1) + ' of ' + who.length + '…';
     try{
       const back = backInYearHasCome(item.data || {}, thisYear);
-      const upd = back
+      const yes = yesNextSeasonHasCome(item.data || {}, thisYear);
+      let upd = back
         ? {rsvpStatus: 'unanswered', rsvpRespondedAt: null, maybeNextYear: false, maybeNextYearAt: null, backInYear: null}
         : {rsvpStatus: 'unanswered', rsvpRespondedAt: null};
+      if(yes) upd = yesNextSeasonUpdates(function(){ return serverTimestamp(); });
       await updateDoc(doc(db, 'jobAddresses', item.id), upd);
       Object.assign(item.data, upd);
-      if(back) returned++;
+      /* The local copy needs a date it can read, not the write sentinel. */
+      if(yes){ item.data.rsvpRespondedAt = new Date(); markedYes++; }
+      else if(back) returned++;
       done++;
     } catch(err){ failed++; }
   }
   if(done) logActivity('Started a new RSVP round: ' + done + ' customer(s) moved to Unanswered', 'customers', '');
-  statusEl.textContent = done + ' moved to Unanswered' + (returned ? ' (' + returned + ' back from Back Next Year because their year has come)' : '') +
+  statusEl.textContent = (done - markedYes) + ' moved to Unanswered' +
+    (markedYes ? ', ' + markedYes + ' marked Yes (they said Back Next Year after their lights were installed)' : '') + (returned ? ' (' + returned + ' back from Back Next Year because their year has come)' : '') +
     (failed ? ', ' + failed + ' could not be' : '') + '.';
   document.getElementById('rsvpResetConfirmInput').value = '';
   document.getElementById('rsvpResetBtn').disabled = true;
